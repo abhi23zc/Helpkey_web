@@ -1,3 +1,4 @@
+import { taxClassificationSchema, priceAddOnTax, taxCalculationFacts, type TaxSnapshot } from "../finance-settings/booking-tax";
 import { prepareServiceAgreements } from "../booking-finance/service-agreements";
 import { todayTransaction } from "@/lib/partner/today/cache";
 import { customerOwnsBooking } from "@/lib/booking/customer-access";
@@ -68,6 +69,7 @@ const decision = z
     ]),
     quoteVersion: z.number().int().positive().optional(),
     amountPaise: z.number().int().nonnegative().max(100000000).optional(),
+    gstClassification: taxClassificationSchema.optional(),
     scope: z.string().trim().max(1500).optional(),
     conditions: z.string().trim().max(1000).optional(),
     expiresAt: z.string().datetime({ offset: true }).optional(),
@@ -200,9 +202,22 @@ export async function decideRequest(
         throw new Error(
           "Choose a quote expiry after now and no later than the service time or booked departure.",
         );
+      const roomTax = (b.quoteSnapshot?.roomTaxSnapshot ?? b.roomTaxSnapshot) as TaxSnapshot | undefined;
+      let taxSnapshot;
+      if (roomTax && amount > 0) {
+        const classification = r.gstClassification ?? input.gstClassification;
+        try {
+          const supplyAt = r.inputs?.serviceAt ?? (roomTax.rule.amendmentDateBasis === "original_supply" ? roomTax.supplyAt : b.startAt);
+          const saved = priceAddOnTax(r, roomTax.rule, b.bookingMode ?? "overnight", supplyAt, classification, input.action === "approve_price" ? undefined : amount);
+          taxSnapshot = taxCalculationFacts(saved);
+        } catch {
+          throw Error("This paid add-on needs an approved GST classification and price band before quoting.");
+        }
+      }
       next = quotedPrice(next, {
         version: (r.quote?.version ?? 0) + 1,
-        amountPaise: amount,
+        amountPaise: taxSnapshot?.totalPaise ?? amount,
+        ...(taxSnapshot ? { taxSnapshot } : {}),
         scope,
         conditions:
           input.conditions ||

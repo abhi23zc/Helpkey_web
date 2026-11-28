@@ -1,3 +1,9 @@
+import { taxRuleSchema } from "../finance-settings/taxes";
+import { approvedRule, priceRoomTax } from "../finance-settings/booking-tax";
+import { policySchema, resolvePolicy } from "../finance-settings/domain";
+import { applyGuestPaymentPolicy } from "../finance-settings/payments";
+import { duesRestriction, type EnforcementBalance } from "../dues/enforcement-domain";
+import { enforcementCollection } from "../dues/enforcement";
 import { datePriceId, priceDates } from "./date-prices";
 import "server-only";
 import type { Firestore, QueryDocumentSnapshot, DocumentReference } from "firebase-admin/firestore";
@@ -14,7 +20,7 @@ export type OfferOptions = {
   preloaded?: { rates: FirebaseFirestore.QueryDocumentSnapshot[]; rooms: Documents; policies: Documents };
 };
 
-const unavailable = new Set(["CHILDREN_NOT_ALLOWED", "STAY_LENGTH_NOT_ALLOWED", "ROOM_CAPACITY_EXCEEDED", "RATE_NOT_AVAILABLE", "BOOKING_MODE_NOT_AVAILABLE", "CHECK_IN_IN_PAST", "ARRIVAL_TOO_FAR_AHEAD", "ARRIVAL_WEEKDAY_NOT_ALLOWED", "OUTSIDE_ARRIVAL_WINDOW", "OUTSIDE_OPERATING_WINDOW", "MIDNIGHT_CROSSING_NOT_ALLOWED", "RATE_DURATION_MISMATCH", "DURATION_NOT_PRICED", "WHOLE_HOUR_DURATION_REQUIRED", "INVALID_DURATION_PRICES", "INVALID_RATE_CONFIGURATION", "INVALID_MONEY", "INVALID_LOCAL_TIME", "AMBIGUOUS_LOCAL_TIME", "NONEXISTENT_LOCAL_TIME"]);
+const unavailable = new Set(["ROOM_GST_CATEGORY_REQUIRES_REVIEW", "TAX_CLASSIFICATION_REQUIRES_REVIEW", "TAX_BAND_REQUIRES_REVIEW", "TAX_RULE_OUTSIDE_EFFECTIVE_DATES","HOTEL_PAYMENT_OPTION_NOT_AVAILABLE","CHILDREN_NOT_ALLOWED", "STAY_LENGTH_NOT_ALLOWED", "ROOM_CAPACITY_EXCEEDED", "RATE_NOT_AVAILABLE", "BOOKING_MODE_NOT_AVAILABLE", "CHECK_IN_IN_PAST", "ARRIVAL_TOO_FAR_AHEAD", "ARRIVAL_WEEKDAY_NOT_ALLOWED", "OUTSIDE_ARRIVAL_WINDOW", "OUTSIDE_OPERATING_WINDOW", "MIDNIGHT_CROSSING_NOT_ALLOWED", "RATE_DURATION_MISMATCH", "DURATION_NOT_PRICED", "WHOLE_HOUR_DURATION_REQUIRED", "INVALID_DURATION_PRICES", "INVALID_RATE_CONFIGURATION", "INVALID_MONEY", "INVALID_LOCAL_TIME", "AMBIGUOUS_LOCAL_TIME", "NONEXISTENT_LOCAL_TIME"]);
 
 export function isUnavailableOfferError(error: unknown) {
   return error instanceof Error && (unavailable.has(error.message) || ["SOLD_OUT_FOR_DATES", "PROPERTY_NOT_AVAILABLE", "ROOM_NOT_AVAILABLE", "INVENTORY_CUTOVER_REQUIRED"].includes(error.message));
@@ -46,13 +52,26 @@ export async function availableOffers(db: Firestore, property: QueryDocumentSnap
   const policies = options.preloaded?.policies ?? await readDocuments(db, policyRefs);
   const overrideDates = priceDates(input);
   const datePrices = await readDocuments(db, eligible.filter(rate => rate.get("datePricingEnabled")).flatMap(rate => overrideDates.map(date => db.collection("rateDatePrices").doc(datePriceId(property.id, rate.id, date)))));
+  const [globalFinance, hotelFinance, enforcement] = await db.getAll(
+    db.collection("hotelFinanceSettingsV1").doc("global"),
+    db.collection("hotelFinanceSettingsV1").doc(`hotel_${property.id}`),
+    db.collection(enforcementCollection).doc(property.id),
+  );
+  const finance = resolvePolicy(policySchema.parse(globalFinance.get("settings") ?? {}), policySchema.parse(hotelFinance.get("settings") ?? {})).effective;
+  const restriction = duesRestriction(finance, enforcement.exists ? enforcement.data() as EnforcementBalance : null);
+  if (!restriction.allowPrepaid) return [];
   const now = Date.now();
+  const previousGst = taxRuleSchema.safeParse(hotelFinance.get("gstPreviousRule"));
+  const taxRule = approvedRule(finance, now, previousGst.success ? previousGst.data : null);
   const candidates = eligible.flatMap(rate => {
     const room = rooms.get(db.collection("roomTypes").doc(rate.get("roomTypeId")).path);
     const roomData = room?.data();
     if (!room?.exists || !roomData || roomData.propertyId !== property.id || roomData.status !== "active") return [];
     try {
-      const stay = evaluateStay(input, settings, roomData, { ...rate.data(), datePrices: Object.fromEntries(overrideDates.flatMap(date => { const doc = datePrices.get(`rateDatePrices/${datePriceId(property.id, rate.id, date)}`); return doc?.exists ? [[date, doc.data()!]] : []; })) }, now);
+      const datedRate = { ...rate.data(), datePrices: Object.fromEntries(overrideDates.flatMap(date => { const doc = datePrices.get(`rateDatePrices/${datePriceId(property.id, rate.id, date)}`); return doc?.exists ? [[date, doc.data()!]] : []; })) };
+      const rawStay = evaluateStay(input, settings, roomData, { ...datedRate, taxBasisPoints: 0 }, now);
+      const stay = applyGuestPaymentPolicy(priceRoomTax(rawStay, datedRate, taxRule), finance);
+      if (stay.payableNowPaise < stay.totalPaise && !restriction.allowDeferred) return [];
       const policy = policies.get(`cancellationPolicies/${rate.get("cancellationPolicyId")}`)?.data();
       if (rate.get("cancellationPolicyId") && (!policy || policy.status !== "active" || policy.propertyId !== property.id)) return [];
       const terms = cancellationTerms(policy?.status === "active" && policy.propertyId === property.id ? policy : null, stay.startAt, now);
@@ -64,7 +83,7 @@ export async function availableOffers(db: Firestore, property: QueryDocumentSnap
       const offer: SearchOffer = {
         roomTypeId: room.id, ratePlanId: rate.id, roomName: typeof roomData.name === "string" ? roomData.name : null,
         beds: Array.isArray(roomData.bedConfigurations) ? roomData.bedConfigurations.filter((bed: { bedType?: unknown; count?: unknown }) => typeof bed.bedType === "string" && Number.isInteger(bed.count) && Number(bed.count) > 0).map((bed: { bedType: string; count: number }) => ({ bedType: bed.bedType, count: bed.count })) : [],
-        amenityCodes, payableNowPaise: stay.payableNowPaise, balanceDuePaise: stay.balanceDuePaise, totalPaise: stay.totalPaise, subtotalPaise: stay.subtotalPaise, taxPaise: stay.taxPaise, customerFeePaise: stay.customerFeePaise,
+        amenityCodes, payableNowPaise: stay.payableNowPaise, balanceDuePaise: stay.balanceDuePaise, totalPaise: stay.totalPaise, subtotalPaise: stay.subtotalPaise, taxPaise: stay.taxPaise, taxBasisPoints: stay.taxBasisPoints, customerFeePaise: stay.customerFeePaise,
         breakfastIncluded: rate.get("breakfastIncluded") === true, cancellation: terms,
         startAt: stay.startAt, endAt: stay.endAt, timezone: stay.timezone, nights: stay.nights, durationMinutes: stay.durationMinutes, bookingMode: stay.bookingMode, validUntil,
       };

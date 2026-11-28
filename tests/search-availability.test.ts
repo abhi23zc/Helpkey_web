@@ -18,8 +18,8 @@ function fixture(interval = false) {
   const getAll = vi.fn(async (...refs: { path: string }[]) => refs.map(ref => snapshot(ref.path, records.get(ref.path))));
   const query = { where: () => query, limit: () => query, get };
   const collection = vi.fn((name: string) => {
-    if (!["ratePlans", "roomTypes", "inventoryCalendars", "roomNightInventory", "cancellationPolicies"].includes(name)) throw new Error(`UNEXPECTED_READ:${name}`);
-    return { ...query, doc: (id: string) => ({ path: `${name}/${id}` }) };
+    if (!["ratePlans", "roomTypes", "inventoryCalendars", "roomNightInventory", "cancellationPolicies", "hotelFinanceSettingsV1", "hotelDuesEnforcementV1"].includes(name)) throw new Error(`UNEXPECTED_READ:${name}`);
+    return { ...query, doc: (id: string) => ({ path: `${name}/${id}`, get: async () => snapshot(`${name}/${id}`, records.get(`${name}/${id}`)) }) };
   });
   return { db: { collection, getAll } as unknown as Firestore, property: snapshot("properties/hotel", settings) as unknown as QueryDocumentSnapshot, records, room, rates, settings, get, getAll };
 }
@@ -27,12 +27,36 @@ function fixture(interval = false) {
 describe("live search availability", () => {
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-01-01T00:00Z")); });
   afterEach(() => vi.useRealTimers());
-  it("matches quote pricing including taxes/fees and reads shared room/inventory once per request", async () => {
+  it("ignores legacy room tax, includes the booking fee and reads shared room/inventory once per request", async () => {
     const f = fixture();
-    expect(await minimumAvailablePrice(f.db, f.property, input)).toBe(evaluateStay(input, f.settings, f.room, f.rates[0]).totalPaise);
-    expect(f.getAll.mock.calls.map(args => args.map(ref => ref.path))).toEqual([["roomTypes/room"], ["roomNightInventory/hotel_room_2026-02-01"]]);
+    expect(await minimumAvailableOffer(f.db, f.property, input)).toMatchObject({ taxPaise: 0, customerFeePaise: 500, totalPaise: 10500 });
+    expect(f.getAll.mock.calls.map(args => args.map(ref => ref.path))).toEqual([["roomTypes/room"], ["hotelFinanceSettingsV1/global", "hotelFinanceSettingsV1/hotel_hotel", "hotelDuesEnforcementV1/hotel"], ["roomNightInventory/hotel_room_2026-02-01"]]);
     f.records.set("roomNightInventory/hotel_room_2026-02-01", { reserved: 1 });
     expect(await minimumAvailablePrice(f.db, f.property, input)).toBeNull();
+  });
+  it("uses hotel advances in search and omits forbidden payment modes", async () => {
+    const f = fixture();
+    Object.assign(f.rates[0], { paymentMode: "deposit", depositBasisPoints: 2500 });
+    f.records.set("hotelFinanceSettingsV1/hotel_hotel", { settings: { paymentPolicyEnabled: true, guestPaymentOptions: ["partial_advance"], advance: { type: "fixed", amountPaise: 10000 } } });
+    expect(await minimumAvailableOffer(f.db, f.property, input)).toMatchObject({ ratePlanId: "0", payableNowPaise: 10000, balanceDuePaise: 500 });
+    f.records.set("hotelFinanceSettingsV1/hotel_hotel", { settings: { paymentPolicyEnabled: true, guestPaymentOptions: ["at_hotel"] } });
+    expect(await minimumAvailableOffer(f.db, f.property, input)).toBeNull();
+  });
+  it("omits deferred marketplace offers at the dues limit and prepaid offers after grace", async () => {
+    const f = fixture();
+    Object.assign(f.rates[0], { paymentMode: "pay_at_property" });
+    f.records.set("hotelFinanceSettingsV1/hotel_hotel", { settings: { duesEnforcementEnabled: true, duesLimit: { type: "limited", amountPaise: 10000 }, duesGraceDays: 2 } });
+    f.records.set("hotelDuesEnforcementV1/hotel", { activatedAt: "2025-01-01T00:00:00Z", countedPaise: 10000, limitReachedAt: "2025-12-31T00:00:00Z" });
+    expect(await minimumAvailableOffer(f.db, f.property, input)).toMatchObject({ ratePlanId: "1" });
+    vi.setSystemTime(new Date("2026-01-02T00:00:00Z"));
+    expect(await minimumAvailableOffer(f.db, f.property, input)).toBeNull();
+  });
+  it("keeps a capped full advance available as prepaid during dues grace", async () => {
+    const f = fixture();
+    Object.assign(f.rates[0], { paymentMode: "deposit" });
+    f.records.set("hotelFinanceSettingsV1/hotel_hotel", { settings: { paymentPolicyEnabled: true, guestPaymentOptions: ["partial_advance"], advance: { type: "fixed", amountPaise: 50000 }, duesEnforcementEnabled: true, duesLimit: { type: "limited", amountPaise: 10000 }, duesGraceDays: 2 } });
+    f.records.set("hotelDuesEnforcementV1/hotel", { activatedAt: "2025-01-01T00:00:00Z", countedPaise: 10000, limitReachedAt: "2025-12-31T00:00:00Z" });
+    expect(await minimumAvailableOffer(f.db, f.property, input)).toMatchObject({ ratePlanId: "0", payableNowPaise: 10500, balanceDuePaise: 0 });
   });
   it("checks every night and excludes inactive, foreign and over-capacity rooms", async () => {
     const f = fixture();
@@ -46,7 +70,7 @@ describe("live search availability", () => {
   });
   it("honors interval reservations, blocks, stop-sell and cleaning buffers", async () => {
     const f = fixture(true);
-    expect(await minimumAvailablePrice(f.db, f.property, input)).toBe(11500);
+    expect(await minimumAvailablePrice(f.db, f.property, input)).toBe(10500);
     const stay = evaluateStay(input, f.settings, f.room, f.rates[0]);
     const last = allocateIntervals(stay.startAt, stay.inventoryEndAt, stay.timezone).at(-1)!;
     const path = `inventoryCalendars/hotel_room_${last.date}`;
@@ -59,7 +83,7 @@ describe("live search availability", () => {
     const f = fixture(true);
     const hourly = { ...input, bookingMode: "hourly" as const, arrivalTime: "10:00", durationMinutes: 120 };
     Object.assign(f.rates[0], { bookingMode: "hourly", pricingModel: "duration", durationPrices: [{ hours: 2, pricePaise: 30000 }] });
-    expect(await minimumAvailablePrice(f.db, f.property, hourly)).toBe(33500);
+    expect(await minimumAvailablePrice(f.db, f.property, hourly)).toBe(30500);
     expect(await minimumAvailablePrice(f.db, f.property, { ...hourly, durationMinutes: 180 })).toBeNull();
     f.settings.inventoryEngine = undefined;
     expect(await minimumAvailablePrice(f.db, f.property, hourly)).toBeNull();
@@ -72,7 +96,7 @@ describe("live search availability", () => {
     f.records.set("cancellationPolicies/paid", { propertyId: "hotel", status: "active", refundableUntilHours: 24, cancellationFeePercent: 50 });
     f.records.set("cancellationPolicies/free", { propertyId: "hotel", status: "active", refundableUntilHours: 24, cancellationFeePercent: 0 });
     const standard = await minimumAvailableOffer(f.db, f.property, input);
-    expect(standard).toMatchObject({ ratePlanId: "0", roomName: "Twin room", beds: [{ bedType: "single", count: 2 }], totalPaise: 11500, breakfastIncluded: false, cancellation: { freeCancellation: false } });
+    expect(standard).toMatchObject({ ratePlanId: "0", roomName: "Twin room", beds: [{ bedType: "single", count: 2 }], totalPaise: 10500, breakfastIncluded: false, cancellation: { freeCancellation: false } });
     const flexible = await minimumAvailableOffer(f.db, f.property, input, { freeCancellation: true, amenities: ["wifi"], codesById: new Map() });
     expect(flexible).toMatchObject({ ratePlanId: "1", totalPaise: 20000, breakfastIncluded: true, amenityCodes: ["wifi"], cancellation: { freeCancellation: true } });
     expect(await minimumAvailableOffer(f.db, f.property, input, { amenities: ["swimming_pool"] })).toBeNull();
@@ -87,7 +111,7 @@ describe("live search availability", () => {
   });
   it("omits malformed rates while keeping usable alternatives", async () => {
     const f = fixture();
-    Object.assign(f.rates[0], { taxBasisPoints: -100 });
+    Object.assign(f.rates[0], { basePricePaise: -100 });
     expect((await minimumAvailableOffer(f.db, f.property, input))?.totalPaise).toBe(20000);
   });
   it("propagates infrastructure errors instead of reporting sold out", async () => {

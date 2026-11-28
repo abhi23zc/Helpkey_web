@@ -22,6 +22,7 @@ import type {
 } from "@/lib/finances/service";
 import type { OwnerDuesReportDto } from "@/lib/dues/report-domain";
 import {
+  bookingStatusPresentation,
   formatCurrency,
   formatHotelDate,
   formatHotelDateTime,
@@ -44,6 +45,7 @@ export function BookingSettlementDetailDrawer({
 }) {
   if (!booking) return null;
   const stage = stagePresentation(booking.stage);
+  const bookingStatus = bookingStatusPresentation(booking.bookingStatus);
   const reservationHref = `/partner/reservations?${new URLSearchParams({
     propertyId,
     bookingId: booking.bookingId,
@@ -57,13 +59,22 @@ export function BookingSettlementDetailDrawer({
       open={!!booking}
       onClose={onClose}
       title={`Booking ${booking.reference}`}
-      description={`Relevant date: ${formatHotelDate(booking.relevantDate, timezone)} (${timezone})`}
+      description={`Stay / settlement date: ${formatHotelDate(booking.relevantDate, timezone)}`}
       badge={
-        <span
-          className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${stage.tone}`}
-        >
-          {stage.label}
-        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span
+            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${stage.tone}`}
+          >
+            {stage.label}
+          </span>
+          {bookingStatus && (
+            <span
+              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${bookingStatus.tone}`}
+            >
+              {bookingStatus.label}
+            </span>
+          )}
+        </div>
       }
     >
       <div className="space-y-5 p-4 sm:p-6">
@@ -92,18 +103,22 @@ export function BookingSettlementDetailDrawer({
           <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">
             Financial breakdown
           </h3>
-          <div className="flex items-center justify-between py-1">
-            <span className="text-slate-600">Online collected (Helpkey)</span>
-            <span className="font-semibold text-[#061224]">
-              {formatCurrency(booking.amounts.onlineCollectedPaise)}
-            </span>
-          </div>
-          <div className="flex items-center justify-between py-1">
-            <span className="text-slate-600">Collected at hotel</span>
-            <span className="font-semibold text-[#061224]">
-              {formatCurrency(booking.amounts.hotelCollectedPaise)}
-            </span>
-          </div>
+          {booking.amounts.onlineCollectedPaise > 0 && (
+            <div className="flex items-center justify-between py-1">
+              <span className="text-slate-600">Online collected (Helpkey)</span>
+              <span className="font-semibold text-[#061224]">
+                {formatCurrency(booking.amounts.onlineCollectedPaise)}
+              </span>
+            </div>
+          )}
+          {booking.amounts.hotelCollectedPaise > 0 && (
+            <div className="flex items-center justify-between py-1">
+              <span className="text-slate-600">Collected at hotel</span>
+              <span className="font-semibold text-[#061224]">
+                {formatCurrency(booking.amounts.hotelCollectedPaise)}
+              </span>
+            </div>
+          )}
           <div className="flex items-center justify-between py-1">
             <span className="text-slate-600">Helpkey commission</span>
             <span className="font-semibold text-[#061224]">
@@ -112,26 +127,36 @@ export function BookingSettlementDetailDrawer({
                 : "Not finalized"}
             </span>
           </div>
-          <div className="flex items-center justify-between py-1">
-            <span className="text-slate-600">
-              Payable before deductions
-            </span>
-            <span className="font-semibold text-[#061224]">
-              {booking.amounts.grossPayablePaise !== null
-                ? formatCurrency(booking.amounts.grossPayablePaise)
-                : "Not available"}
-            </span>
-          </div>
-          <div className="flex items-center justify-between py-1">
-            <span className="text-slate-600">Deductions</span>
-            <span
-              className={`font-semibold ${booking.amounts.deductionsPaise === null ? "text-amber-800" : "text-[#061224]"}`}
-            >
-              {booking.amounts.deductionsPaise !== null
-                ? formatCurrency(booking.amounts.deductionsPaise)
-                : "Not reviewed yet"}
-            </span>
-          </div>
+          {booking.amounts.grossPayablePaise !== null && (
+            <div className="flex items-center justify-between py-1">
+              <span className="text-slate-600">
+                Payable before deductions
+              </span>
+              <span className="font-semibold text-[#061224]">
+                {formatCurrency(booking.amounts.grossPayablePaise)}
+              </span>
+            </div>
+          )}
+          {(booking.amounts.deductionsPaise !== null ||
+            booking.beforeUnassessedDeductions ||
+            booking.stage === "awaiting_deduction_review") && (
+            <div className="flex items-center justify-between py-1">
+              <span className="text-slate-600">Deductions</span>
+              <span
+                className={`font-semibold ${booking.amounts.deductionsPaise === null ? "text-amber-800" : "text-[#061224]"}`}
+              >
+                {booking.amounts.deductionsPaise !== null
+                  ? formatCurrency(booking.amounts.deductionsPaise)
+                  : "Not reviewed yet"}
+              </span>
+            </div>
+          )}
+          {booking.amounts.deductionBreakdown?.map(item => (
+            <div key={item.label} className="flex items-center justify-between py-1 text-sm">
+              <span>{item.label}</span>
+              <span>{item.amountPaise !== null ? formatCurrency(item.amountPaise) : item.status === "not_applicable" ? "Does not apply" : "Needs review"}</span>
+            </div>
+          ))}
           <div className="flex items-center justify-between border-t border-slate-100 pt-2.5">
             <span className="font-semibold text-[#061224]">
               Final payable to hotel
@@ -144,22 +169,23 @@ export function BookingSettlementDetailDrawer({
                   : "Not finalized"}
             </span>
           </div>
-          <div className="flex items-center justify-between pt-1">
-            <span className="text-slate-600">Dues owed to Helpkey</span>
-            <span className="font-semibold text-[#061224]">
-              {booking.amounts.duesPaise !== null
-                ? formatCurrency(booking.amounts.duesPaise)
-                : "Not available"}
-            </span>
-          </div>
-          <div className="flex items-center justify-between pt-1">
-            <span className="text-slate-600">Outstanding guest balance</span>
-            <span className="font-semibold text-[#061224]">
-              {booking.amounts.guestOutstandingPaise !== null
-                ? formatCurrency(booking.amounts.guestOutstandingPaise)
-                : "Not available"}
-            </span>
-          </div>
+          {booking.amounts.duesPaise !== null && booking.amounts.duesPaise > 0 && (
+            <div className="flex items-center justify-between pt-1">
+              <span className="text-slate-600">Dues owed to Helpkey</span>
+              <span className="font-semibold text-[#061224]">
+                {formatCurrency(booking.amounts.duesPaise)}
+              </span>
+            </div>
+          )}
+          {booking.amounts.guestOutstandingPaise !== null &&
+            booking.amounts.guestOutstandingPaise > 0 && (
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-slate-600">Outstanding guest balance</span>
+                <span className="font-semibold text-[#061224]">
+                  {formatCurrency(booking.amounts.guestOutstandingPaise)}
+                </span>
+              </div>
+            )}
           {(booking.amounts.pendingOnlinePaise > 0 ||
             booking.amounts.pendingHotelPaise > 0) && (
             <div className="flex items-center justify-between pt-1 text-xs text-sky-900">

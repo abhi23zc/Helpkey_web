@@ -54,7 +54,7 @@ describe("hotel detail contracts and evaluation", () => {
   afterEach(() => vi.useRealTimers());
   it("matches authoritative stay math for every rate, including paise and deposits", async () => {
     const result = (await loadBookableProperty("garden", stay))!;
-    const expected = evaluateStay(stay, settings, room, rate);
+    const expected = evaluateStay(stay, settings, room, { ...rate, taxBasisPoints: 0 });
     expect(result.rooms[0].rates.find(item => item.id === "flexible")).toMatchObject({ totalPaise: expected.totalPaise, subtotalPaise: expected.subtotalPaise, taxPaise: expected.taxPaise, customerFeePaise: 99, payableNowPaise: expected.payableNowPaise, balanceDuePaise: expected.balanceDuePaise, startAt: expected.startAt, endAt: expected.endAt, nights: 2 });
     expect(formatMoney(12345)).toBe("₹123.45");
     expect(result.expiresAt).toBe(Date.now() + 30_000);
@@ -96,7 +96,7 @@ describe("hotel detail contracts and evaluation", () => {
     const cold = await loadBookableProperty("garden", stay);
     expect(fixture.queries.length).toBe(4);
     const coldReads = fixture.reads.flat().length;
-    expect(coldReads).toBe(4); // One cover and three unique inventory calendars.
+    expect(coldReads).toBe(7); // One cover, three inventory calendars, two policy scopes and the dues balance.
     fixture.queries = []; fixture.reads = [];
     expect(await loadBookableProperty("garden", stay)).toEqual(cold);
     expect(fixture.queries).toEqual([]); expect(fixture.reads).toEqual([]);
@@ -147,9 +147,9 @@ describe("Category 9 hourly public availability", () => {
   });
   afterEach(() => vi.useRealTimers());
   it.each(["full", "deposit", "pay_at_property"])("returns exact zero-night totals and split for %s", async paymentMode => {
-    fixture.records.set("ratePlans/hourly", { ...hourlyRate, paymentMode });
+    fixture.records.set("ratePlans/hourly", { ...hourlyRate, paymentMode, taxBasisPoints: 0 });
     const result = (await loadBookableProperty("garden", hourly))!;
-    const expected = evaluateStay(hourly, settings, room, { ...hourlyRate, paymentMode });
+    const expected = evaluateStay(hourly, settings, room, { ...hourlyRate, paymentMode, taxBasisPoints: 0 });
     expect(result.rooms[0].rates[0]).toMatchObject({ nights: 0, durationMinutes: 180, totalPaise: expected.totalPaise, payableNowPaise: expected.payableNowPaise, balanceDuePaise: expected.balanceDuePaise, endAt: expected.endAt });
     expect(result.arrivalStepMinutes).toBe(15);
     expect(result.hourlyDurations[0].prices).toEqual(hourlyRate.durationPrices);

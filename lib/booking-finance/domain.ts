@@ -26,6 +26,8 @@ export type Agreement = {
   activeAccommodationRevision?: string;
   agreementVersion: 1;
   calculationVersion: 1;
+  guestTaxRuleVersion?: string;
+  guestTaxCalculationVersion?: number;
   bookingId: string;
   propertyId: string;
   ownerId: string | null;
@@ -168,7 +170,7 @@ export function captureAgreement(
     ...originalExtras(b).map((r): Charge => {
       const o = offerings.find((o) => o.id === r.offeringId);
       const amount = money(r.totalPaise);
-      // Catalog prices currently carry no explicit extra tax breakdown. Keep that unknown.
+      // Legacy paid extras may lack a verified pre-tax price.
       const preTax = amount === 0 ? 0 : money(r.preTaxPaise);
       return {
         id: r.id,
@@ -285,6 +287,7 @@ export function captureAgreement(
   return {
     agreementVersion: 1,
     calculationVersion: 1,
+    ...(b.roomTaxSnapshot ? { guestTaxRuleVersion: b.roomTaxSnapshot.ruleVersion, guestTaxCalculationVersion: b.roomTaxSnapshot.calculationVersion } : {}),
     bookingId,
     propertyId: b.propertyId,
     ownerId,
@@ -313,13 +316,23 @@ export const unassessedItems = [
   "Gateway fees",
   "Other adjustments",
 ];
+export type SettlementResolution = {
+  decision?: "release_to_hotel" | "hold_for_refund" | string;
+  note?: string;
+  resolvedBy?: string;
+  resolvedAt?: unknown;
+} | null;
+
 export function resolveBookingFinance(
   b: RecordData,
   agreement: Agreement | null,
   proof: CheckoutProof | null,
   sources: Sources,
+  resolution?: SettlementResolution,
 ) {
-  const supportedRevision = !!agreement?.activeAccommodationAgreement && agreement.activeAccommodationRevision === b.accommodationRevision;
+  const supportedRevision =
+    !!agreement?.activeAccommodationAgreement &&
+    agreement.activeAccommodationRevision === b.accommodationRevision;
   if (supportedRevision) agreement = agreement!.activeAccommodationAgreement!;
   if (!agreement)
     return {
@@ -354,7 +367,11 @@ export function resolveBookingFinance(
     sources.events?.some(
       (e) =>
         /amend|stay_change|extend|credit|refund/.test(e.type ?? "") &&
-        !(supportedRevision && e.type === "customer_amendment_applied" && e.agreementRevision) &&
+        !(
+          supportedRevision &&
+          e.type === "customer_amendment_applied" &&
+          e.agreementRevision
+        ) &&
         !/^stay_quote_|^stay_request_/.test(e.type ?? "") &&
         !(
           e.refundId &&
@@ -379,17 +396,23 @@ export function resolveBookingFinance(
       ));
   if (invalidProof)
     reviews.push("Checkout calculation differs from the original agreement.");
-  const completed = ["checked_out", "completed"].includes(b.bookingStatus);
-  if (completed && !proof)
+    const releasedException =
+      resolution?.decision === "release_to_hotel" &&
+      ["cancelled", "no_show"].includes(b.bookingStatus);
+  const completed =
+    ["checked_out", "completed"].includes(b.bookingStatus) || releasedException;
+  if (["checked_out", "completed"].includes(b.bookingStatus) && !proof)
     reviews.push("Validated checkout proof is unavailable.");
-  const noEarning = [
-    "pending_payment",
-    "payment_failed",
-    "failed",
-    "expired",
-    "cancelled",
-    "no_show",
-  ].includes(b.bookingStatus);
+  const noEarning =
+    !releasedException &&
+    [
+      "pending_payment",
+      "payment_failed",
+      "failed",
+      "expired",
+      "cancelled",
+      "no_show",
+    ].includes(b.bookingStatus);
   const knownLifecycle =
     noEarning ||
     completed ||
@@ -410,7 +433,9 @@ export function resolveBookingFinance(
         supplemental.issues.length > 0 ||
         calculationUnreliable ||
         agreement.commissionPaise === null ||
-        (completed && (!proof || invalidProof))
+        (!releasedException &&
+          ["checked_out", "completed"].includes(b.bookingStatus) &&
+          (!proof || invalidProof))
       ? ("review" as const)
       : completed
         ? ("earned" as const)
@@ -520,6 +545,7 @@ export function resolveBookingFinance(
       )
       .map((r: RecordData) => ({ id: r.id, quoteVersion: r.quote.version })),
     serviceAgreements: sources.serviceAgreements ?? [],
+    supplementalPreTaxPaise: supplemental.preTaxPaise,
     reviewIssues: supplemental.issues,
     totalCommissionPaise:
       agreement.commissionPaise === null

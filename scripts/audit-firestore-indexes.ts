@@ -2,7 +2,7 @@ import { recoveryQueries } from "../lib/background/recovery";
 /** Read-only: lists index metadata and optionally explains query plans; never creates/deletes indexes or reads result documents. */
 import { readFileSync, writeFileSync } from "node:fs";
 import { getApp } from "firebase-admin/app";
-import { Timestamp, type Firestore, type Query } from "firebase-admin/firestore";
+import { AggregateField, Timestamp, type Firestore, type Query } from "firebase-admin/firestore";
 type Index = { name?: string; collectionGroup?: string; queryScope: string; fields: { fieldPath: string; order?: string; arrayConfig?: string }[]; state?: string };
 export function normalizedIndex(index: Index) {
   const fields = [...index.fields];
@@ -10,7 +10,8 @@ export function normalizedIndex(index: Index) {
   return JSON.stringify({ collectionGroup: index.collectionGroup ?? index.name?.split("/collectionGroups/")[1]?.split("/")[0], queryScope: index.queryScope, fields });
 }
 function queries(db: Firestore) {
-  const output: { label: string; source: string; query: Query }[] = [];
+  type Explainable = { explain(options: {analyze: boolean}): Promise<{metrics: {planSummary: unknown}}> };
+  const output: { label: string; source: string; query: Explainable }[] = [];
   const add = (label: string, source: string, query: Query) => output.push({ label, source, query: query.limit(1) });
   const value = "__index_audit__", now = Timestamp.now();
   const base = () => db.collection("properties").where("status", "==", "active").where("approvalStatus", "==", "approved").where("isBookable", "==", true);
@@ -74,8 +75,26 @@ function queries(db: Firestore) {
   add("finances.bookings-dirty", "lib/finances/projections.ts", db.collection("hotelOwnerFinanceBookingsV1").where("propertyId", "==", value).where("dirty", "==", true));
   add("finances.bookings-waiting-expired", "lib/finances/projections.ts", db.collection("hotelOwnerFinanceBookingsV1").where("propertyId", "==", value).where("waitingPeriodPending", "==", true).where("eligibleAt", "<=", "2026-01-01T00:00:00Z"));
   add("finances.bookings-list", "lib/finances/service.ts", db.collection("hotelOwnerFinanceBookingsV1").where("propertyId", "==", value).orderBy("sortAt", "desc").orderBy("__name__", "desc"));
+  add("finances.bookings-search", "lib/admin-finances/service.ts", db.collection("hotelOwnerFinanceBookingsV1").where("propertyId", "==", value).where("searchTokens", "array-contains", value).orderBy("sortAt", "desc").orderBy("__name__", "desc"));
   add("finances.activity-list", "lib/finances/service.ts", db.collection("hotelOwnerFinanceActivityV1").where("propertyId", "==", value).orderBy("sortAt", "desc").orderBy("__name__", "desc"));
+  add("finances.activity-search", "lib/admin-finances/service.ts", db.collection("hotelOwnerFinanceActivityV1").where("propertyId", "==", value).where("searchTokens", "array-contains", value).orderBy("sortAt", "desc").orderBy("__name__", "desc"));
   add("finances.dues-reports-list", "lib/dues/reports.ts", db.collection("hotelDuesReportsV1").where("propertyId", "==", value).orderBy("submittedAt", "desc").orderBy("__name__", "desc"));
+  for (const field of ["normalizedHotelName", "readyForPaymentPaise", "duesPaise", "reviewItemsCount"]) {
+    const dir = field === "normalizedHotelName" ? "asc" : "desc";
+    add(`admin-finances.directory.${field}`, "lib/admin-finances/service.ts", db.collection("hotelAdminFinanceSummaryV1").orderBy(field, dir).orderBy("__name__", "asc"));
+    add(`admin-finances.directory-search.${field}`, "lib/admin-finances/service.ts", db.collection("hotelAdminFinanceSummaryV1").where("searchTokens", "array-contains", value).orderBy(field, dir).orderBy("__name__", "asc"));
+  }
+  add("admin-finances.queue-all", "lib/admin-finances/service.ts", db.collection("hotelAdminFinanceQueueV1").orderBy("categoryPriority", "asc").orderBy("createdAt", "asc").orderBy("__name__", "asc"));
+  add("admin-finances.queue-hotel", "lib/admin-finances/service.ts", db.collection("hotelAdminFinanceQueueV1").where("propertyId", "==", value).orderBy("categoryPriority", "asc").orderBy("createdAt", "asc").orderBy("__name__", "asc"));
+  add("admin-finances.queue-category", "lib/admin-finances/service.ts", db.collection("hotelAdminFinanceQueueV1").where("category", "==", "payment_report").orderBy("createdAt", "asc").orderBy("__name__", "asc"));
+  add("admin-finances.queue-hotel-category", "lib/admin-finances/service.ts", db.collection("hotelAdminFinanceQueueV1").where("propertyId", "==", value).where("category", "==", "payment_report").orderBy("createdAt", "asc").orderBy("__name__", "asc"));
+  const summaries = db.collection("hotelAdminFinanceSummaryV1");
+  const aggregates = [
+    ["totals", summaries.aggregate({count: AggregateField.count(), preparedPaise: AggregateField.sum("preparedPayoutsPaise"), preparedCount: AggregateField.sum("preparedPayoutsCount"), duesPaise: AggregateField.sum("duesPaise"), duesBookingsCount: AggregateField.sum("collectibleDuesBookingsCount")})],
+    ["pending", summaries.aggregate({pendingReportsPaise: AggregateField.sum("pendingReportsPaise"), pendingReportsCount: AggregateField.sum("pendingReportsCount"), reviewItemsCount: AggregateField.sum("reviewItemsCount"), processingCount: AggregateField.sum("processingCount"), staleCount: AggregateField.sum("staleCount")})],
+    ["verified", summaries.where("coverageComplete", "==", true).where("freshness", "==", "fresh").where("globalPolicyRevision", "==", 0).where("projectionVersion", "==", 2).where("nextRefreshAt", ">", new Date().toISOString()).aggregate({count: AggregateField.count(), readyForPaymentPaise: AggregateField.sum("readyForPaymentPaise")})],
+  ] as const;
+  for (const [label, query] of aggregates) output.push({label: `admin-finances.aggregate.${label}`, source: "lib/admin-finances/service.ts", query});
   return output;
 }
 async function main() {
@@ -104,7 +123,8 @@ async function main() {
         report.cloudNotInLocal = actual.filter(index => !local.some(other => normalizedIndex(other) === normalizedIndex(index)));
       }
       if (explain) {
-        const inventory = queries(db), plans: unknown[] = [];
+        const prefix = process.argv.find((arg) => arg.startsWith("--label-prefix="))?.slice(15);
+        const inventory = queries(db).filter((q) => !prefix || q.label.startsWith(prefix)), plans: unknown[] = [];
         for (let offset = 0; offset < inventory.length; offset += 3) {
           const batch = await Promise.all(inventory.slice(offset, offset + 3).map(async ({ label, source, query }) => {
             try { const result = await query.explain({ analyze: false }); return { label, source, plan: result.metrics.planSummary }; }

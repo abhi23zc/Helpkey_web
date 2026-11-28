@@ -14,7 +14,7 @@ export function DurationPriceEditor({ initialPrices = [], onChange, compact = fa
   const input = "mt-1 block w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm";
   return <fieldset className={compact ? "min-w-0 space-y-3" : "min-w-0 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4"}>
     <legend className="mb-2 text-xs font-semibold text-slate-700">Hourly duration prices</legend>
-    <p className="text-xs text-slate-600">Each price is the total for that duration. Tax and additional charges are added separately.</p>
+    <p className="text-xs text-slate-600">Each price covers the full duration. Additional booking charges are separate.</p>
     <input type="hidden" name="durationPrices" value={JSON.stringify(prices)} />
     {rows.map((row, index) => <div key={index} className="flex items-end gap-2 rounded-xl bg-slate-50/80 p-2.5">
       <label className="min-w-0 flex-1 text-xs font-semibold">Hours<select aria-label={`Hours ${index + 1}`} value={row.hours} onChange={e => update(rows.map((r, i) => i === index ? { ...r, hours: Number(e.target.value) } : r))} className={input}>{Array.from({ length: 24 }, (_, i) => i + 1).map(hours => <option key={hours} value={hours} disabled={rows.some((r, i) => i !== index && r.hours === hours)}>{hours} {hours === 1 ? "hour" : "hours"}</option>)}</select></label>

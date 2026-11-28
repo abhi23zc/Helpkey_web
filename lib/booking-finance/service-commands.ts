@@ -5,6 +5,7 @@ import { authorizeFinanceAdmin } from "../finance-settings/service";
 import { ApiException } from "../api/errors";
 import { hash } from "../accounting/domain";
 import { enqueueAccounting } from "../accounting/enqueue";
+import { markOwnerFinanceDirty } from "../finances/projections";
 import { prepareServiceAgreements } from "./service-agreements";
 import { createServiceAgreement } from "./services";
 import { offeringCategories } from "../stay/contracts";
@@ -133,6 +134,9 @@ export async function serviceCommand(
     }
     write();
     enqueueAccounting(db, tx, input.bookingId);
+    markOwnerFinanceDirty(db, tx, propertyId, [input.bookingId], {
+      processing: true,
+    });
     const result = { accepted: true, action: input.action };
     tx.create(receiptRef, {
       fingerprint,

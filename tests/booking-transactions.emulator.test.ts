@@ -39,6 +39,8 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("booking transactions (Fir
       }
       const projections = await db.collection("projectionOutbox").where("entityId", "==", propertyId).get();
       for (const doc of projections.docs) await doc.ref.delete();
+      await db.recursiveDelete(db.collection("hotelFinanceSettingsV1").doc(`hotel_${propertyId}`));
+      await db.recursiveDelete(db.collection("hotelDuesEnforcementV1").doc(propertyId));
       await db.collection("properties").doc(propertyId).delete();
     }
   }, 30000);
@@ -53,11 +55,123 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("booking transactions (Fir
     const input = { propertySlug: propertyId, roomTypeId, ratePlanId, checkIn, arrivalTime: "10:00", durationMinutes: 180, bookingMode: "hourly" as const, adults: 1, children: 0, infants: 0, paymentMethod: online ? "online" : "pay_at_property", leadEmail: "guest@example.com", leadPhone: "+919876543210", adultGuestNames: ["Test Guest"] };
     return { propertyId, input };
   }
+  it("enforces hotel payment options on direct booking calls and refreshes changed advances", async () => {
+    const { propertyId, input } = await fixture(true);
+    const config = db.collection("hotelFinanceSettingsV1").doc(`hotel_${propertyId}`);
+    await db.collection("ratePlans").doc(input.ratePlanId).update({ paymentMode: "deposit", depositBasisPoints: 2500 });
+    await config.set({ revision: 1, settings: { paymentPolicyEnabled: true, guestPaymentOptions: ["partial_advance"], advance: { type: "fixed", amountPaise: 10000 } } });
+    const quote = await bookings.quote(input);
+    expect(quote.payableNowPaise).toBe(10000);
+    await config.update({ revision: 2, "settings.advance.amountPaise": 20000 });
+    await expect(bookings.createBooking("guest", { ...input, quoteFingerprint: quote.fingerprint }, "changed-advance")).rejects.toThrow("QUOTE_CHANGED");
+    providerFetch.mockResolvedValueOnce(Response.json({ id: "order_hotel_advance" }));
+    const created = await bookings.createBooking("guest", input, "hotel-advance");
+    expect(created.razorpay?.amount).toBe(20000);
+    await config.update({ revision: 3, "settings.guestPaymentOptions": ["full_online"] });
+    await expect(bookings.createBooking("guest", { ...input, arrivalTime: "15:00" }, "forbidden-deposit")).rejects.toThrow("HOTEL_PAYMENT_OPTION_NOT_AVAILABLE");
+    // Existing payment recovery retains the saved amount even after policy changes.
+    expect((await db.collection("bookings").doc(created.bookingId).get()).get("payableNowPaise")).toBe(20000);
+  });
+  it("cannot bypass authoritative dues limits by creating a deferred booking directly", async () => {
+    const { propertyId, input } = await fixture();
+    await db.collection("hotelFinanceSettingsV1").doc(`hotel_${propertyId}`).set({ revision: 1, settings: { duesEnforcementEnabled: true, duesLimit: { type: "limited", amountPaise: 10000 }, duesGraceDays: 7 } });
+    const balance = db.collection("hotelDuesEnforcementV1").doc(propertyId);
+    await balance.set({ activatedAt: "2026-01-01T00:00:00Z", countedPaise: 10000, limitReachedAt: new Date().toISOString() });
+    await expect(bookings.createBooking("guest", input, "dues-blocked")).rejects.toThrow("HOTEL_DUES_PAYMENT_RESTRICTED");
+    await balance.update({ countedPaise: 9999, limitReachedAt: null });
+    const created = await bookings.createBooking("guest", input, "dues-restored");
+    expect(created.requiresPayment).toBe(false);
+    expect((await db.collection("bookings").doc(created.bookingId).get()).get("financeConfirmedAt")).toBeTruthy();
+  });
+  it("allows an advance capped at the full amount as fully prepaid during dues grace", async () => {
+    const { propertyId, input } = await fixture(true);
+    await db.collection("ratePlans").doc(input.ratePlanId).update({ paymentMode: "deposit" });
+    await db.collection("hotelFinanceSettingsV1").doc(`hotel_${propertyId}`).set({ revision: 1, settings: {
+      paymentPolicyEnabled: true, guestPaymentOptions: ["partial_advance"], advance: { type: "fixed", amountPaise: 500000 },
+      duesEnforcementEnabled: true, duesLimit: { type: "limited", amountPaise: 10000 }, duesGraceDays: 7,
+    } });
+    await db.collection("hotelDuesEnforcementV1").doc(propertyId).set({ activatedAt: "2026-01-01T00:00:00Z", countedPaise: 10000, limitReachedAt: new Date().toISOString() });
+    providerFetch.mockResolvedValueOnce(Response.json({ id: "order_capped_full" }));
+    const created = await bookings.createBooking("guest", input, "capped-full-prepaid");
+    expect(created.razorpay?.amount).toBe(120000);
+  });
+  it("allocates an advance smaller than booked add-ons without recording more than was collected", async () => {
+    const { propertyId, input } = await fixture(true);
+    const extra = db.collection("properties").doc(propertyId).collection("stayCustomizations").doc("extra");
+    await extra.set({ propertyId, version: 1, name: "Stay add-on", description: "A paid add-on", kind: "service", travelerCategories: [], roomTypeIds: [], bookingModes: ["hourly"], unitPricePaise: 20000, maxQuantity: 1, advanceNoticeMinutes: 0, confirmation: "immediate", variants: [], status: "active" });
+    try {
+      await db.collection("ratePlans").doc(input.ratePlanId).update({ paymentMode: "deposit" });
+      await db.collection("hotelFinanceSettingsV1").doc(`hotel_${propertyId}`).set({ revision: 1, settings: {
+        paymentPolicyEnabled: true, guestPaymentOptions: ["partial_advance"], advance: { type: "fixed", amountPaise: 10000 },
+      } });
+      providerFetch.mockResolvedValueOnce(Response.json({ id: "order_small_advance" }));
+      const result = await bookings.createBooking("guest", { ...input, customizationSelections: [{ offeringId: "extra", variantId: null, quantity: 1 }] }, "small-advance");
+      expect(result.razorpay?.amount).toBe(10000);
+      providerFetch.mockResolvedValueOnce(Response.json({ id: "pay_small_advance", order_id: "order_small_advance", amount: 10000, currency: "INR", status: "captured", captured: true }));
+      await bookings.confirmPaidBooking(result.bookingId, { actorId: "system", orderId: "order_small_advance", paymentId: "pay_small_advance", source: "reconciliation" });
+      const receipts = await db.collection("paymentAttempts").where("bookingId", "==", result.bookingId).get();
+      expect(receipts.docs.map(doc => doc.data())).toEqual([expect.objectContaining({ amountPaise: 10000, serviceAmountPaise: 10000 })]);
+    } finally {
+      await extra.delete();
+    }
+  });
+  it("uses the approved GST version in an hourly booking and rejects an expired reviewed quote", async () => {
+    const { propertyId, input } = await fixture();
+    const rate = db.collection("ratePlans").doc(input.ratePlanId);
+    await rate.update({ gstClassification: { categoryId: "old-category", priceTreatment: "included" }, taxBasisPoints: 2500 });
+    await db.collection("propertyMemberships").doc(`${propertyId}_partner`).set({ propertyId, userId: "partner", role: "owner", status: "active" });
+    const settings = db.collection("hotelFinanceSettingsV1").doc(`hotel_${propertyId}`);
+    await settings.set({ revision: 1, settings: { hotelGstEnabled: true, taxTemplate: {
+      version: "approved-hourly", approvalReference: "Accountant sandbox approval", effectiveFrom: "2020-01-01T00:00:00Z", effectiveUntil: null,
+      registrationTreatment: "registered", supplyDetails: "Hotel test supply", amendmentDateBasis: "original_supply",
+      categories: [{ id: "hour", kind: "room", stayModes: ["hourly"], pricingBasis: "unit", bandPriceBasis: "configured_price", bands: [
+        { fromPaise: 0, toPaiseExclusive: null, basisPoints: 2000, components: [{ name: "IGST", basisPoints: 2000 }] },
+      ] }],
+    } } });
+    const quote = await bookings.quote(input);
+    expect(quote).toMatchObject({ totalPaise: 120000, subtotalPaise: 100000, taxPaise: 20000, roomTaxSnapshot: { ruleVersion: "approved-hourly" } });
+    const pms = await bookings.quoteManualReservation("partner", { ...input, propertyId, guestName: "Test Guest" });
+    expect(pms).toMatchObject({ totalPaise: quote.totalPaise, taxPaise: quote.taxPaise });
+    await expect(bookings.createBooking("guest", { ...input, quoteFingerprint: quote.fingerprint, quoteExpiresAt: "2020-01-01T00:00:00Z" }, "expired-gst-quote")).rejects.toThrow("QUOTE_CHANGED");
+    const result = await bookings.createBooking("guest", { ...input, quoteFingerprint: quote.fingerprint, quoteExpiresAt: quote.expiresAt }, "gst-quote");
+    const saved = await db.collection("bookings").doc(result.bookingId).get();
+    expect(saved.get("roomTaxSnapshot.rule.version")).toBe("approved-hourly");
+    expect(saved.get("totalPaise")).toBe(120000);
+    expect(result.quote).toMatchObject({ roomTaxSnapshot: { ruleVersion: "approved-hourly" } });
+    expect(result.quote).not.toHaveProperty("roomTaxSnapshot.rule");
+  });
+  it.each([
+    { treatment: "extra", subtotalPaise: 110000, taxPaise: 11000, totalPaise: 121000 },
+    { treatment: "included", subtotalPaise: 100000, taxPaise: 10000, totalPaise: 110000 },
+  ])("reconciles overnight guest, PMS, and invoice amounts with tax $treatment", async ({ treatment, ...expected }) => {
+    const { propertyId, input } = await fixture();
+    const checkOut = new Date(Date.parse(input.checkIn) + 86400000).toISOString().slice(0, 10);
+    const overnight = { ...input, bookingMode: "overnight" as const, checkOut, arrivalTime: undefined, durationMinutes: undefined };
+    await db.collection("propertyMemberships").doc(`${propertyId}_partner`).set({ propertyId, userId: "partner", role: "owner", status: "active" });
+    await db.collection("ratePlans").doc(input.ratePlanId).update({
+      bookingMode: "overnight", pricingModel: "nightly", basePricePaise: 110000, gstPriceTreatment: treatment, taxBasisPoints: 2500,
+    });
+    await db.collection("hotelFinanceSettingsV1").doc(`hotel_${propertyId}`).set({ settings: { hotelGstEnabled: true, taxTemplate: {
+      version: "approved-overnight", approvalReference: "Sandbox approval", effectiveFrom: "2020-01-01T00:00:00Z", effectiveUntil: null,
+      registrationTreatment: "registered", supplyDetails: "Hotel test supply", amendmentDateBasis: "original_supply",
+      categories: [{ id: "nights", kind: "room", stayModes: ["overnight"], pricingBasis: "unit", bandPriceBasis: "configured_price", bands: [
+        { fromPaise: 0, toPaiseExclusive: null, basisPoints: 1000, components: [{ name: "IGST", basisPoints: 1000 }] },
+      ] }],
+    } } });
+    expect(await bookings.quote(overnight)).toMatchObject(expected);
+    expect(await bookings.quoteManualReservation("partner", { ...overnight, propertyId, guestName: "Test Guest" })).toMatchObject(expected);
+    const created = await bookings.createBooking("guest", overnight, "overnight-gst");
+    const saved = (await db.collection("bookings").doc(created.bookingId).get()).data()!;
+    expect(saved).toMatchObject(expected);
+    const { documentSources } = await import("@/lib/partner/invoices/domain");
+    expect(documentSources(saved, [])).toMatchObject([{ amountPaise: expected.totalPaise, savedTax: { igstPaise: expected.taxPaise } }]);
+  }, 30000);
   it.each(["full", "deposit", "pay_at_property"])("retains reviewed hourly amount, fingerprint and payment split for %s", async paymentMode => {
     const { input } = await fixture(paymentMode !== "pay_at_property");
     await db.collection("ratePlans").doc(input.ratePlanId).update({ paymentMode, depositBasisPoints: 2500, taxBasisPoints: 1200, customerFeePaise: 99 });
     const quoted = await bookings.quote(input);
     expect(quoted.nights).toBe(0);
+    expect(quoted).toMatchObject({ taxPaise: 0, totalPaise: 120099 });
     const online = paymentMode !== "pay_at_property";
     const reviewed = { ...input, expectedTotalPaise: quoted.totalPaise, quoteFingerprint: quoted.fingerprint };
     if (online) providerFetch.mockResolvedValueOnce(Response.json({ id: `order_${paymentMode}` }));
@@ -298,7 +412,14 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("booking transactions (Fir
   it("reserves manual bookings with audited negotiated prices and server-calculated tax", async () => {
     const { input, propertyId } = await fixture();
     await db.collection("propertyMemberships").doc(`${propertyId}_partner`).set({ propertyId, userId: "partner", role: "owner", status: "active" });
-    await db.collection("ratePlans").doc(input.ratePlanId).update({ taxBasisPoints: 1800 });
+    await db.collection("ratePlans").doc(input.ratePlanId).update({ taxBasisPoints: 2500 });
+    await db.collection("hotelFinanceSettingsV1").doc(`hotel_${propertyId}`).set({ settings: { hotelGstEnabled: true, taxTemplate: {
+      version: "approved-manual-hourly", approvalReference: "Sandbox approval", effectiveFrom: "2020-01-01T00:00:00Z", effectiveUntil: null,
+      registrationTreatment: "registered", supplyDetails: "Hotel test supply", amendmentDateBasis: "original_supply",
+      categories: [{ id: "hourly", kind: "room", stayModes: ["hourly"], pricingBasis: "unit", bandPriceBasis: "configured_price", bands: [
+        { fromPaise: 0, toPaiseExclusive: null, basisPoints: 1800, components: [{ name: "IGST", basisPoints: 1800 }] },
+      ] }],
+    } } });
     // Cash collection always requires an open cashier shift.
     const shifts = await import("@/lib/partner/closing/shifts");
     await shifts.commandShift("partner", propertyId, { action: "open", openingPaise: 500 }, "manual-shift");

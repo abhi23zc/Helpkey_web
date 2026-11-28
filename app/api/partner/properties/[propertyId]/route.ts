@@ -1,3 +1,4 @@
+import { roomGstPriceTreatment } from "@/lib/finance-settings/booking-tax";
 import { loadRoomAmenityOptions } from "@/lib/partner/room-amenities-server";
 import { invalidatePublic } from "@/lib/api/cache";
 import { withApiHandler } from "@/lib/api/handler";
@@ -150,7 +151,7 @@ const rawGET = async function GET(request: Request, { params }: RouteContext<"/a
           breakfastIncluded: rate.breakfastIncluded === true,
           cancellationPolicyId: rate.cancellationPolicyId,
           paymentMode: rate.paymentMode ?? null,
-          taxBasisPoints: rate.taxBasisPoints ?? 0,
+          gstPriceTreatment: roomGstPriceTreatment(rate),
           customerFeePaise: rate.customerFeePaise ?? 0,
           depositBasisPoints: rate.depositBasisPoints ?? 2500,
           minimumNights: rate.stayRules?.minimumNights ?? 1,

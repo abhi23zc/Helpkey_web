@@ -1,3 +1,5 @@
+import { bookingFinancePolicy } from "@/lib/finance-settings/booking-policy";
+import { approvedRule, priceRoomTax, validateRoomRatePolicy } from "@/lib/finance-settings/booking-tax";
 import { todayTransaction } from "@/lib/partner/today/cache";
 import { operationalAccess, propertyAccess } from "@/lib/partner/pms/access";
 import "server-only";
@@ -211,6 +213,7 @@ async function readBulk(
     ...[...new Map(refs.map((r) => [r.path, r])).values()],
   );
   const map = new Map(docs.map((d) => [d.ref.path, d]));
+  const { effective: finance, previousGst } = await bookingFinancePolicy(propertyId, tx);
   const seen = new Set<string>();
   for (const c of cells) {
     if (Date.parse(c.date) > Date.now() + 366 * 86400000)
@@ -263,6 +266,11 @@ async function readBulk(
           : !c.basePricePaise || c.durationPrices !== undefined)
       )
         throw new Error("INVALID_RATE_CONFIGURATION");
+      if (!c.clearPrice) {
+        validateRoomRatePolicy(finance, previousGst, { ...rate,
+          ...(c.durationPrices ? { durationPrices: c.durationPrices } : { basePricePaise: c.basePricePaise }),
+        });
+      }
     }
   }
   return { cells, fingerprint: fingerprint([prop, ...docs]) };
@@ -594,10 +602,11 @@ export async function pricingPreview(
   await propertyAccess(uid, propertyId, "rooms.read");
   const { bookingInput } = await import("@/lib/booking/contracts");
   const input = bookingInput.omit({ propertySlug: true }).parse(raw);
-  const [property, room, rate] = await Promise.all([
+  const [property, room, rate, finance] = await Promise.all([
     adminDb.collection("properties").doc(propertyId).get(),
     adminDb.collection("roomTypes").doc(input.roomTypeId).get(),
     adminDb.collection("ratePlans").doc(input.ratePlanId).get(),
+    bookingFinancePolicy(propertyId),
   ]);
   if (
     room.get("propertyId") !== propertyId ||
@@ -624,16 +633,18 @@ export async function pricingPreview(
     durationPrices.some(
       (p: { hours: number }) => p.hours * 60 === input.durationMinutes,
     );
+  const stay = evaluateStay(
+    requestedDurationPriced
+      ? input
+      : { ...input, durationMinutes: durationPrices[0]?.hours * 60 },
+    property.data()!,
+    room.data()!,
+    { ...effective, taxBasisPoints: 0 },
+  );
+  const { roomTaxSnapshot: _taxEvidence, ...price } = priceRoomTax(stay, effective, approvedRule(finance.effective, Date.now(), finance.previousGst));
   return {
     requestedDurationPriced,
-    ...evaluateStay(
-      requestedDurationPriced
-        ? input
-        : { ...input, durationMinutes: durationPrices[0]?.hours * 60 },
-      property.data()!,
-      room.data()!,
-      effective,
-    ),
+    ...price,
     durationPrices:
       effective.datePrices[input.checkIn]?.durationPrices ||
       rate.get("durationPrices") ||

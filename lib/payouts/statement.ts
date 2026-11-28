@@ -1,5 +1,6 @@
+import { csvCell } from "../partner/reservations/domain";
 import { businessAddressText } from "../payout-readiness/domain";
-import { categories, categoryLabels } from "./deductions";
+import { categories, deductionCategories, deductionItem, categoryLabels } from "./deductions";
 import type { Payout } from "./service";
 
 const amount = (value: unknown): number | null =>
@@ -25,6 +26,7 @@ function deduction(label: string, value: unknown): Deduction {
 
 /** Explicit allowlist: statements never contain internal assessment reasons, notes or audit fields. */
 export function settlementStatement(p: Payout & { reviewWarnings?: string[] }) {
+  const statementCategories = categories.filter(k => p.bookings.some(b => deductionCategories(b.assessment.items).includes(k)));
   const bookings = (p.bookings ?? []).map((b) => ({
     reference: b.reference,
     onlinePaise: amount(b.verifiedOnlinePaise),
@@ -33,11 +35,11 @@ export function settlementStatement(p: Payout & { reviewWarnings?: string[] }) {
     grossPaise: amount(b.grossPaise),
     deductionsPaise: amount(b.deductionsPaise),
     finalPaise: amount(b.finalPaise),
-    deductions: categories.map((k) =>
-      deduction(categoryLabels[k], b.assessment?.items?.[k]),
+    deductions: statementCategories.map((k) =>
+      deduction(categoryLabels[k], deductionItem(b.assessment.items, k)),
     ),
   }));
-  const deductions = categories.map((k, index): Deduction => {
+  const deductions = statementCategories.map((k, index): Deduction => {
     const items = bookings.map((b) => b.deductions[index]);
     if (!items.length || items.some((i) => i.status === "not_reviewed"))
       return {
@@ -83,6 +85,22 @@ export function settlementStatement(p: Payout & { reviewWarnings?: string[] }) {
   };
 }
 export type SettlementStatement = ReturnType<typeof settlementStatement>;
+/** Saved assessments only; unknown statutory amounts remain visibly unresolved. */
+export function accountantCsv(p: Payout) {
+  const statutory = (b: Payout["bookings"][number], key: "tcs" | "tds") => {
+    const item = b.assessment.items[key];
+    return [item?.status ?? "historical_unsplit", item?.status === "amount" ? item.amountPaise / 100 : "", item && item.status !== "unknown" ? item.reason : "", item && item.status !== "unknown" ? item.reference ?? "" : ""];
+  };
+  const rows: unknown[][] = [["Payout", "Status", "Booking", "Gross INR", "Deductions INR", "Net INR", "TCS status", "TCS INR", "TCS explanation", "TCS reference", "TDS status", "TDS INR", "TDS explanation", "TDS reference", "Assessment actor", "Assessed at"]];
+  for (const b of p.bookings) rows.push([p.reference, p.status, b.reference, b.grossPaise / 100, b.deductionsPaise / 100, b.finalPaise / 100, ...statutory(b, "tcs"), ...statutory(b, "tds"), b.assessment.actorId, b.assessment.assessedAt]);
+  return rows.map(row => row.map(csvCell).join(",")).join("\r\n");
+}
+export function accountantCsvResponse(p: Payout) {
+  return new Response(accountantCsv(p), { headers: {
+    "Content-Type": "text/csv; charset=utf-8", "Cache-Control": "private, no-store",
+    "Content-Disposition": 'attachment; filename="helpkey-settlement.csv"', "X-Content-Type-Options": "nosniff",
+  } });
+}
 const escape = (value: unknown) =>
   String(value ?? "Not available").replace(
     /[&<>"']/g,

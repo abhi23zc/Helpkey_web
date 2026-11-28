@@ -59,7 +59,7 @@ const sections = [
     title: "Guest payments",
     description: "Payment options and the advance required from guests.",
     icon: CreditCard,
-    fields: ["guestPaymentOptions", "advance"],
+    fields: ["guestPaymentOptions", "advance", "paymentPolicyEnabled"],
   },
   {
     id: "payouts",
@@ -75,8 +75,11 @@ const sections = [
       "duesLimit",
       "duesWarningPaise",
       "duesGraceDays",
+      "duesEnforcementEnabled",
     ],
   },
+  { id: "taxes", title: "Taxes", description: "Set up guest GST, then review settlement taxes separately.", icon: ShieldCheck, fields: ["taxTemplate", "hotelGstEnabled", "statutoryRules"] },
+  { id: "settlement", title: "Settlement charges", description: "Hotel settlement deductions, separate from guest-facing fees.", icon: Percent, fields: ["settlementCharges", "settlementChargesEnabled"] },
 ] satisfies {
   id: string;
   title: string;
@@ -85,6 +88,7 @@ const sections = [
   fields: Field[];
 }[];
 const hints: Partial<Record<Field, string>> = {
+  settlementChargesEnabled: "Applies the saved charge rules to new bookings for this hotel.",
   commissionBasisPoints:
     "A percentage of eligible charges before guest taxes. Zero is allowed.",
   commissionBasis: "Guest taxes are excluded from the commission calculation.",
@@ -94,7 +98,7 @@ const hints: Partial<Record<Field, string>> = {
     "Reservations created by the hotel, separate from Helpkey marketplace bookings.",
   walkInCommission: "Guests who book directly at the property.",
   guestPaymentOptions:
-    "Choose at least one option. Existing rate-plan terms still determine checkout payments.",
+    "Choose permitted options. Activate enforcement for this hotel to apply them to new marketplace bookings.",
   advance:
     "Required when partial advance is allowed. A fixed advance is capped at the amount owed.",
   payoutDelayDays:
@@ -104,11 +108,98 @@ const hints: Partial<Record<Field, string>> = {
   minimumPayoutPaise:
     "The combined final payout must reach this amount. Smaller balances can wait for the next payout.",
   duesLimit:
-    "A tracking policy. Saving does not automatically restrict bookings.",
+    "Only bookings confirmed after hotel enforcement activation count. Older dues remain payable.",
   duesWarningPaise: "Cannot exceed a configured rupee dues limit.",
   duesGraceDays:
     "Whole days allowed by the dues policy. No automatic collection is triggered.",
 };
+const fieldExamples: Record<Field, string> = {
+  commissionBasisPoints:
+    "Example: At 10%, a ₹2,000 eligible room charge gives Helpkey ₹200 commission.",
+  commissionBasis:
+    "Example: Room ₹2,000 + Breakfast ₹400 + Tax ₹288. With 'Room charges only', commission applies only to ₹2,000.",
+  eligibleExtraCategories:
+    "Example: Select 'Meals' so ₹400 breakfast is included in commission, while spa or parking extras are excluded.",
+  marketplaceCommission:
+    "Example: Applies to guests who book through Helpkey. Turn on if marketplace bookings pay commission.",
+  directCommission:
+    "Example: Applies only if the hotel manually enters a reservation in the Helpkey console.",
+  walkInCommission:
+    "Example: Set to 'Does not apply' if guests who walk into reception without booking online owe 0% commission.",
+  guestPaymentOptions:
+    "Example: Select 'Full online payment' and 'Partial advance' to stop offering pay-at-hotel on Helpkey.",
+  advance:
+    "Example: Set 25% so a ₹4,000 booking collects ₹1,000 online at booking and ₹3,000 at check-in.",
+  paymentPolicyEnabled:
+    "Example: Set to 'Applies' to enforce this hotel's allowed payment options on new Helpkey bookings.",
+  payoutDelayDays:
+    "Example: Set to 2 days so a guest checking out on 10 Nov becomes eligible for payout on 12 Nov.",
+  payoutCycle:
+    "Example: Choose 'Weekly' to group eligible payouts once a week, or 'Daily' for daily payout batches.",
+  payoutWeekday:
+    "Example: Choose 'Friday' so weekly payout batches are prepared every Friday.",
+  minimumPayoutPaise:
+    "Example: Set to ₹500 so a ₹300 balance waits and combines with future bookings until it reaches ₹500.",
+  duesLimit:
+    "Example: Set ₹5,000 limit so new pay-at-hotel bookings are blocked once unpaid commission dues cross ₹5,000.",
+  duesWarningPaise:
+    "Example: With a ₹5,000 limit, set warning to ₹3,500 to alert the hotel before bookings are restricted.",
+  duesGraceDays:
+    "Example: Set 7 days so the hotel gets 7 days after crossing the dues limit before restrictions take effect.",
+  duesEnforcementEnabled:
+    "Example: Set to 'Applies' to actively pause pay-at-hotel bookings when this hotel exceeds its dues limit.",
+  statutoryRules:
+    "Example: Stores your accountant's sign-off reference (e.g. 'ACC-2026-04') for TCS/TDS deductions.",
+  taxTemplate:
+    "Enter your accountant-approved room and add-on tax rates. Check an example before saving. Version history is automatic.",
+  hotelGstEnabled:
+    "Example: Turn on once GST details and template are verified so new bookings apply hotel GST.",
+  settlementCharges:
+    "Example: Configure gateway fee (e.g. 2% of online collections) or commission GST deducted during settlement.",
+  settlementChargesEnabled:
+    "Example: Set to 'Applies' so settlement charge deductions are calculated on new bookings for this hotel.",
+};
+
+function FieldHeadingWithInfo({
+  fieldKey,
+  label,
+  headingClassName,
+}: {
+  fieldKey: Field;
+  label: string;
+  headingClassName: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const example = fieldExamples[fieldKey];
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center gap-1.5">
+        <h3 className={headingClassName}>{label}</h3>
+        {example && (
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={`Example for ${label}`}
+            onClick={() => setOpen((v) => !v)}
+            className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
+              open
+                ? "border-[#9a6b18] bg-[#fbf5e8] text-[#755a1a]"
+                : "border-slate-200 bg-slate-50 text-slate-500 hover:border-slate-300 hover:text-slate-800"
+            }`}
+          >
+            <Info className="h-3 w-3" />
+          </button>
+        )}
+      </div>
+      {open && example && (
+        <p className="rounded-lg border border-[#e6c277]/60 bg-[#fbf5e8]/70 px-2.5 py-1.5 text-xs leading-5 text-[#5c4514]">
+          {example}
+        </p>
+      )}
+    </div>
+  );
+}
 type HistoryEvent = {
   revision: number;
   actorId: string;
@@ -125,24 +216,34 @@ type History = { events: HistoryEvent[]; nextCursor: string | null };
 export function FinanceWorkspace({
   propertyId = null,
   owner = false,
+  embedded = false,
+  onDirtyChange,
 }: {
   propertyId?: string | null;
   owner?: boolean;
+  embedded?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   return (
     <FinanceWorkspaceContent
       key={`${owner}:${propertyId}`}
       propertyId={propertyId}
       owner={owner}
+      embedded={embedded}
+      onDirtyChange={onDirtyChange}
     />
   );
 }
 function FinanceWorkspaceContent({
   propertyId,
   owner,
+  embedded,
+  onDirtyChange,
 }: {
   propertyId: string | null;
   owner: boolean;
+  embedded: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const url = owner
     ? `/api/partner/properties/${propertyId}/finance-settings`
@@ -171,7 +272,9 @@ function FinanceWorkspaceContent({
   const pending = useRef<{ body: string; id: string } | null>(null);
   const saveLock = useRef(false);
   const dirty = !owner && !!data && canonical(draft) !== canonical(data.stored);
+  useEffect(() => { onDirtyChange?.(dirty); return () => onDirtyChange?.(false); }, [dirty, onDirtyChange]);
   const dirtyRef = useRef(false);
+  const modalReturnFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {
     dirtyRef.current = dirty;
   }, [dirty]);
@@ -397,6 +500,7 @@ function FinanceWorkspaceContent({
           : "No policy changes were needed.",
       );
       setReason("");
+      setEditing(null);
       pending.current = null;
       await load(true);
       if (history) await readHistory();
@@ -446,6 +550,62 @@ function FinanceWorkspaceContent({
           canonical(draft[key]) !== canonical(data.stored[key]),
       )
     : [];
+  const closeModal = useCallback(() => {
+    if (saving) return;
+    if (
+      dirtyRef.current &&
+      !window.confirm("Discard all unsaved finance settings?")
+    ) {
+      return;
+    }
+    if (dirtyRef.current && data) {
+      setDraft(data.stored);
+      setReason("");
+      setError("");
+      setFieldErrors({});
+      pending.current = null;
+    }
+    setEditing(null);
+  }, [data, saving]);
+
+  useEffect(() => {
+    if (!editing) {
+      if (!saving && !loading) {
+        if (modalReturnFocus.current?.isConnected) modalReturnFocus.current.focus();
+        modalReturnFocus.current = null;
+      }
+      return;
+    }
+    const prevOverflow = document.body.style.overflow;
+    modalReturnFocus.current ??= document.activeElement as HTMLElement | null;
+    const dialog = document.getElementById("finance-edit-modal");
+    const focusable = () => Array.from(dialog?.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex='0']") ?? [])
+      .filter(el => el.getClientRects().length > 0 && !el.closest("fieldset[disabled]"));
+    document.body.style.overflow = "hidden";
+    (focusable()[0] ?? dialog)?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeModal();
+      }
+      if (e.key === "Tab") {
+        const items = focusable();
+        const first = items[0], last = items.at(-1);
+        if (!first) { e.preventDefault(); dialog?.focus(); }
+        else if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog)) { e.preventDefault(); last?.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [closeModal, editing, saving, loading]);
+
+  const editingSection =
+    !owner && editing ? sections.find((s) => s.id === editing) ?? null : null;
+
   const inactiveStored = data
     ? fieldNames.filter(
         (key) =>
@@ -461,49 +621,82 @@ function FinanceWorkspaceContent({
       aria-label="Finance Settings"
       className={`mx-auto min-w-0 max-w-7xl space-y-6 text-slate-900 ${propertyId ? "" : "p-4 sm:p-6 lg:p-8"}`}
     >
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-amber-700">
-            Commercial terms
-          </p>
-          <h2 className="text-3xl font-semibold tracking-tight">
-            {owner ? "Effective agreement" : "Finance Settings"}
-          </h2>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
-            {owner
-              ? "Your hotel’s effective commercial agreement. Only HelpKey administrators can change these terms."
-              : propertyId
-                ? "Set this hotel’s terms. Settings without an override follow the global defaults."
-                : "Set the default terms hotels inherit, unless they have their own agreement."}
-          </p>
-        </div>
-        {!owner && data && (
-          <button
-            className={button}
-            disabled={saving || loading}
-            onClick={() => {
-              if (
-                !dirty ||
-                window.confirm(
-                  "Discard your draft and load the latest saved finance settings?",
+      {embedded ? (
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              Commercial terms & overrides
+            </h2>
+            <p className="text-xs text-slate-500">
+              Unset fields inherit global defaults. Existing bookings keep their saved agreements.
+            </p>
+          </div>
+          {!owner && data && (
+            <button
+              className={`${button} !min-h-9 px-3 py-1.5 text-xs`}
+              disabled={saving || loading}
+              onClick={() => {
+                if (
+                  !dirty ||
+                  window.confirm(
+                    "Discard your draft and load the latest saved finance settings?",
+                  )
                 )
-              )
-                void load();
-            }}
-          >
-            <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
-            Refresh saved settings
-          </button>
-        )}
-      </header>
-      <div className="flex items-start gap-3 rounded-xl border border-amber-100 bg-amber-50/70 p-4 text-sm leading-6 text-amber-900">
-        <ShieldCheck className="mt-1 size-4 shrink-0" />
-        <p>
-          {owner
-            ? "These terms describe your agreement. Payout availability is shown in Payouts."
-            : "Changes are saved only when you choose Save finance settings. Saving does not transfer money or automatically restrict bookings."}
-        </p>
-      </div>
+                  void load();
+              }}
+            >
+              <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
+              Refresh settings
+            </button>
+          )}
+        </header>
+      ) : (
+        <>
+          <header className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-amber-700">
+                Commercial terms
+              </p>
+              <h2 className="text-3xl font-semibold tracking-tight">
+                {owner ? "Effective agreement" : "Finance Settings"}
+              </h2>
+              <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
+                {owner
+                  ? "Your hotel’s effective commercial agreement. Only HelpKey administrators can change these terms."
+                  : propertyId
+                    ? "Set this hotel’s terms. Settings without an override follow the global defaults."
+                    : "Set the default terms hotels inherit, unless they have their own agreement."}
+              </p>
+            </div>
+            {!owner && data && (
+              <button
+                className={button}
+                disabled={saving || loading}
+                onClick={() => {
+                  if (
+                    !dirty ||
+                    window.confirm(
+                      "Discard your draft and load the latest saved finance settings?",
+                    )
+                  )
+                    void load();
+                }}
+              >
+                <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
+                Refresh saved settings
+              </button>
+            )}
+          </header>
+          <div className="flex items-start gap-3 rounded-xl border border-amber-100 bg-amber-50/70 p-4 text-sm leading-6 text-amber-900">
+            <ShieldCheck className="mt-1 size-4 shrink-0" />
+            <p>
+              {owner
+                ? "These terms describe your agreement. Payout availability is shown in Payouts."
+                : "Changes are saved only when you choose Save finance settings. Saving does not transfer money or automatically restrict bookings."}
+            </p>
+          </div>
+        </>
+      )}
       {loading && (
         <p
           role="status"
@@ -513,7 +706,7 @@ function FinanceWorkspaceContent({
           Loading finance settings…
         </p>
       )}
-      {error && (
+      {error && !editingSection && (
         <div
           role="alert"
           ref={errorRef}
@@ -549,26 +742,20 @@ function FinanceWorkspaceContent({
           )}
           <div className="space-y-5">
             {sections.map((section) => {
-              const open = editing === section.id,
-                Icon = section.icon;
-              const edited = section.fields.filter((key) =>
-                changedFields.includes(key),
-              );
+              const Icon = section.icon;
               const visible = section.fields.filter(
                 (key) =>
-                  activeField(key, values as Policy) || !!fieldErrors[key],
+                  (propertyId || !["hotelGstEnabled", "duesEnforcementEnabled", "paymentPolicyEnabled", "settlementChargesEnabled", "statutoryRules"].includes(key)) && (activeField(key, values as Policy) || !!fieldErrors[key]),
               );
               return (
                 <article
-                  className={`overflow-hidden rounded-2xl border bg-white shadow-sm ${open ? "border-amber-300 ring-1 ring-amber-100" : "border-slate-200"}`}
+                  className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
                   key={section.id}
                   aria-labelledby={`finance-section-${section.id}`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 px-5 py-5 sm:px-6">
+                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
                     <div className="flex items-start gap-3">
-                      <span
-                        className={`rounded-xl p-3 ${open ? "bg-[#0b2038] text-amber-300" : "bg-amber-50 text-amber-700"}`}
-                      >
+                      <span className="rounded-xl bg-amber-50 p-2.5 text-amber-700">
                         <Icon className="size-5" />
                       </span>
                       <div>
@@ -578,59 +765,52 @@ function FinanceWorkspaceContent({
                         >
                           {section.title}
                         </h3>
-                        <p className="mt-1 max-w-md text-xs leading-5 text-slate-500">
+                        <p className="mt-0.5 max-w-md text-xs leading-5 text-slate-500">
                           {section.description}
                         </p>
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
-                      {!!edited.length && (
-                        <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800">
-                          {edited.length} unsaved
-                        </span>
-                      )}
                       {!owner && (
                         <button
-                          className={
-                            open
-                              ? button
-                              : `${button} !border-transparent !text-slate-600`
-                          }
-                          aria-label={`${open ? "Close" : "Edit"} ${section.title.toLowerCase()}`}
-                          aria-expanded={open}
-                          aria-controls={`finance-fields-${section.id}`}
+                          type="button"
+                          className={`${button} !min-h-9 !px-3.5 !text-xs`}
+                          aria-label={`Edit ${section.title.toLowerCase()}`}
                           disabled={saving || loading}
-                          onClick={() => setEditing(open ? null : section.id)}
+                          onClick={() => {
+                            setError("");
+                            setNotice("");
+                            setEditing(section.id);
+                          }}
                         >
-                          {open ? (
-                            <X className="size-3.5" />
-                          ) : (
-                            <Pencil className="size-3.5" />
-                          )}
-                          {open ? "Close editor" : "Edit"}
+                          <Pencil className="size-3.5" />
+                          Edit
                         </button>
                       )}
                     </div>
                   </div>
-                  <fieldset
+                  {section.id === "taxes" && data.taxIdentity && (
+                    <div className="border-b border-slate-100 px-5 py-3 text-xs text-slate-600 sm:px-6">
+                      <p>Invoice business details: {data.taxIdentity.legalName ?? "Business name missing — complete Invoice settings"}</p>
+                      <p>Registration: {data.taxIdentity.registration ?? "Missing — complete Invoice settings"} · GSTIN: {data.taxIdentity.gstin ?? (data.taxIdentity.registration === "unregistered" ? "Does not apply" : "Missing — complete Invoice settings")}</p>
+                    </div>
+                  )}
+                  <div
                     id={`finance-fields-${section.id}`}
-                    disabled={saving || loading}
-                    className={`grid min-w-0 gap-x-8 ${open ? "gap-y-4 bg-slate-50/50 p-5 sm:p-6 lg:grid-cols-2" : "px-5 sm:px-6 sm:grid-cols-2"}`}
+                    className="grid min-w-0 gap-x-8 px-5 sm:grid-cols-2 sm:px-6"
                   >
                     {visible.map((key) => {
-                      const configured = key in draft;
                       const source = propertyId
                         ? data.provenance[key]
                         : key in data.stored
                           ? "global"
                           : "unconfigured";
-                      const edited = changedFields.includes(key);
                       return (
                         <Fragment key={key}>
                           {section.id === "payouts" &&
                             (key === "payoutDelayDays" ||
                               key === "duesLimit") && (
-                              <p className="col-span-full mt-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                              <p className="col-span-full mt-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
                                 {key === "duesLimit"
                                   ? "Hotel dues"
                                   : "Payout rules"}
@@ -638,38 +818,26 @@ function FinanceWorkspaceContent({
                             )}
                           <div
                             data-finance-field={key}
-                            key={key}
-                            className={`min-w-0 ${open ? "space-y-3 rounded-xl border border-slate-200 bg-white p-4" : "space-y-1 border-b border-slate-100 py-4 last:border-0"}`}
+                            className="min-w-0 space-y-1 border-b border-slate-100 py-3.5 last:border-0"
                           >
-                            <div>
-                              <h3
-                                className={`text-sm ${open ? "font-semibold text-slate-900" : "font-normal text-slate-500"}`}
+                            <FieldHeadingWithInfo
+                              fieldKey={key}
+                              label={labels[key]}
+                              headingClassName="text-sm font-normal text-slate-500"
+                            />
+                            {propertyId && (
+                              <p
+                                className={`text-xs ${source === "overridden" ? "text-amber-800" : "text-slate-500"}`}
                               >
-                                {labels[key]}
-                              </h3>
-                              {propertyId && (
-                                <p
-                                  className={`mt-1 text-xs ${source === "overridden" ? "text-amber-800" : "text-slate-500"}`}
-                                >
-                                  {source === "overridden"
-                                    ? "Overridden for this hotel"
-                                    : source === "inherited"
-                                      ? "Inherited from global defaults"
-                                      : "Not configured"}
-                                </p>
-                              )}
-                            </div>
-                            <p
-                              className={`break-words text-sm ${open ? "text-slate-500" : "font-medium text-slate-900"}`}
-                            >
-                              {open ? (
-                                <span>
-                                  Saved effective:{" "}
-                                  {displayValue(key, data.values[key])}
-                                </span>
-                              ) : (
-                                displayValue(key, values[key])
-                              )}
+                                {source === "overridden"
+                                  ? "Hotel override"
+                                  : source === "inherited"
+                                    ? "Using global settings"
+                                    : "Not configured"}
+                              </p>
+                            )}
+                            <p className="break-words text-sm font-medium text-slate-900">
+                              {displayValue(key, values[key])}
                             </p>
                             {!activeField(key, values as Policy) && (
                               <p className="text-xs text-amber-800">
@@ -677,151 +845,258 @@ function FinanceWorkspaceContent({
                                 before saving.
                               </p>
                             )}
-                            {edited && (
-                              <p className="text-xs leading-5 text-amber-800">
-                                Unsaved:{" "}
-                                {configured
-                                  ? displayValue(key, draft[key])
-                                  : propertyId
-                                    ? `Use global default · ${displayValue(key, data.global[key])}`
-                                    : "Remove configuration"}
-                              </p>
-                            )}
-                            {open && !owner && (
-                              <>
-                                {hints[key] && (
-                                  <p className="text-xs leading-5 text-slate-500">
-                                    {hints[key]}
-                                  </p>
-                                )}
-                                {configured ? (
-                                  <FieldEditor
-                                    name={key}
-                                    value={draft[key]}
-                                    onChange={(v) => update(key, v)}
-                                  />
-                                ) : (
-                                  <p className="text-xs leading-5 text-slate-500">
-                                    {propertyId
-                                      ? `Global default: ${displayValue(key, data.global[key])}`
-                                      : "Not configured yet. Choose Configure to enter a value."}
-                                  </p>
-                                )}
-                                {fieldErrors[key] && (
-                                  <p
-                                    role="alert"
-                                    className="text-xs leading-5 text-rose-800"
-                                  >
-                                    {fieldErrors[key]}
-                                  </p>
-                                )}
-                                <button
-                                  type="button"
-                                  className={
-                                    configured
-                                      ? "min-h-9 text-xs font-medium text-slate-500 underline decoration-slate-300 underline-offset-4 hover:text-slate-900 disabled:opacity-50"
-                                      : `${button} !min-h-9 !px-3 !text-xs`
-                                  }
-                                  onClick={() => toggle(key)}
-                                >
-                                  {configured
-                                    ? propertyId
-                                      ? "Return to global default"
-                                      : "Remove configuration"
-                                    : propertyId
-                                      ? "Override this setting"
-                                      : "Configure"}
-                                </button>
-                              </>
-                            )}
                           </div>
                         </Fragment>
                       );
                     })}
-                  </fieldset>
-                  {open && (
-                    <p className="border-t border-slate-100 px-5 py-3 text-xs leading-5 text-slate-500 sm:px-6">
-                      {section.id === "commission"
-                        ? "Guest taxes are excluded. Direct reservations and walk-ins can use separate applicability settings."
-                        : section.id === "payments"
-                          ? "Existing room rate-plan terms still control the actual checkout split. These options do not rewrite existing bookings."
-                          : "Payout schedules guide the admin. Eligibility and final deductions are checked in Payouts; dues settings do not automatically collect money or block bookings."}{" "}
-                      Changes in this editor remain a draft until saved.
-                    </p>
-                  )}
+                  </div>
                 </article>
               );
             })}
           </div>
-          {!owner && (
+          {editingSection && (
             <div
-              className={`rounded-2xl border bg-white p-5 shadow-sm sm:p-6 ${dirty ? "sticky bottom-3 z-10 border-amber-200 shadow-lg" : "border-slate-200"}`}
+              className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) closeModal();
+              }}
             >
-              {dirty && (
-                <label className="mb-4 block text-sm font-medium">
-                  Reason for this save
-                  <textarea
-                    className="mt-2 block min-h-20 w-full rounded-xl border border-slate-200 p-3 text-sm font-normal outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-100"
-                    maxLength={500}
-                    value={reason}
-                    disabled={saving || loading}
-                    onChange={(e) => setReason(e.target.value)}
-                    placeholder="Briefly explain the agreement or change (3–500 characters)"
-                  />
-                </label>
-              )}
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <p
-                    className={`flex items-center gap-2 text-sm font-semibold ${dirty ? "text-amber-900" : "text-slate-700"}`}
+              <div
+                id="finance-edit-modal"
+                tabIndex={-1}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="finance-edit-modal-title"
+                className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl"
+              >
+                <div className="flex items-start justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4 sm:px-6">
+                  <div className="flex items-start gap-3">
+                    <span className="rounded-xl bg-[#0b2038] p-2.5 text-amber-300">
+                      <editingSection.icon className="size-5" />
+                    </span>
+                    <div>
+                      <h2
+                        id="finance-edit-modal-title"
+                        className="text-base font-semibold text-slate-900 sm:text-lg"
+                      >
+                        Edit {editingSection.title}
+                      </h2>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        {editingSection.description}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Close ${editingSection.title.toLowerCase()}`}
+                    disabled={saving}
+                    onClick={closeModal}
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50"
                   >
-                    {dirty ? (
-                      <Pencil className="size-4" />
-                    ) : (
-                      <CheckCircle2 className="size-4 text-emerald-600" />
-                    )}
-                    {dirty ? "Unsaved edits" : "No unsaved changes"}
-                  </p>
-                  <p className="mt-1 text-xs leading-5 text-slate-500">
-                    {dirty
-                      ? `${changedFields.length} ${changedFields.length === 1 ? "setting" : "settings"} changed. All edited sections will be saved together.`
-                      : "Open a section to edit its terms. Existing hotel overrides are preserved."}
-                  </p>
+                    <X className="size-4" />
+                  </button>
                 </div>
-                <div className="flex flex-wrap gap-2">
+
+                <div className="flex-1 space-y-4 overflow-y-auto bg-slate-50/50 p-4 sm:p-6">
+                  {error && (
+                    <div
+                      role="alert"
+                      ref={errorRef}
+                      tabIndex={-1}
+                      className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-800"
+                    >
+                      <Info className="mt-0.5 size-4 shrink-0" />
+                      {error}
+                    </div>
+                  )}
+
+                  <fieldset
+                    disabled={saving || loading}
+                    className={`grid min-w-0 gap-4 ${editingSection.id === "taxes" ? "grid-cols-1" : "lg:grid-cols-2"}`}
+                  >
+                    {editingSection.fields
+                      .filter(
+                        (key) =>
+                          (propertyId || !["hotelGstEnabled", "duesEnforcementEnabled", "paymentPolicyEnabled", "settlementChargesEnabled", "statutoryRules"].includes(key)) &&
+                          (activeField(key, values as Policy) || !!fieldErrors[key]),
+                      )
+                      .map((key) => {
+                        const independent = ["hotelGstEnabled", "taxTemplate", "statutoryRules", "duesEnforcementEnabled", "paymentPolicyEnabled", "settlementChargesEnabled"].includes(key);
+                        const configured = key in draft;
+                        const source = propertyId
+                          ? data.provenance[key]
+                          : key in data.stored
+                            ? "global"
+                            : "unconfigured";
+                        const edited = changedFields.includes(key);
+                        return (
+                          <Fragment key={key}>
+                            {editingSection.id === "payouts" &&
+                              (key === "payoutDelayDays" ||
+                                key === "duesLimit") && (
+                                <p className="col-span-full mt-1 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                                  {key === "duesLimit"
+                                    ? "Hotel dues"
+                                    : "Payout rules"}
+                                </p>
+                              )}
+                            <div
+                              data-finance-modal-field={key}
+                              className="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-white p-4"
+                            >
+                              <div>
+                                <FieldHeadingWithInfo
+                                  fieldKey={key}
+                                  label={labels[key]}
+                                  headingClassName="text-sm font-semibold text-slate-900"
+                                />
+                                {propertyId && key !== "taxTemplate" && (
+                                  <p
+                                    className={`mt-1 text-xs ${source === "overridden" ? "text-amber-800" : "text-slate-500"}`}
+                                  >
+                                    {source === "overridden"
+                                      ? "Hotel override"
+                                      : source === "inherited"
+                                        ? "Using global settings"
+                                        : "Not configured"}
+                                  </p>
+                                )}
+                              </div>
+                              {key !== "taxTemplate" && <p className="break-words text-sm text-slate-500">
+                                {editingSection.id === "taxes" ? "Current setup" : "Saved effective"}: {displayValue(key, data.values[key])}
+                              </p>}
+                              {!activeField(key, values as Policy) && (
+                                <p className="text-xs text-amber-800">
+                                  Inactive — complete or remove this draft setting
+                                  before saving.
+                                </p>
+                              )}
+                              {edited && key !== "taxTemplate" && (
+                                <p className="text-xs leading-5 text-amber-800">
+                                  Unsaved:{" "}
+                                  {configured
+                                    ? displayValue(key, draft[key])
+                                    : propertyId
+                                      ? independent ? "Remove hotel configuration" : `Use global default · ${displayValue(key, data.global[key])}`
+                                      : "Remove configuration"}
+                                </p>
+                              )}
+                              {hints[key] && (
+                                <p className="text-xs leading-5 text-slate-500">
+                                  {hints[key]}
+                                </p>
+                              )}
+                              {configured ? (
+                                <FieldEditor
+                                  taxTemplate={propertyId ? data.global.taxTemplate : undefined}
+                                  savedTaxVersion={data.stored.taxTemplate?.version}
+                                  taxIdentity={data.taxIdentity}
+                                  timezone={data.timezone}
+                                  name={key}
+                                  value={draft[key]}
+                                  onChange={(v) => update(key, v)}
+                                />
+                              ) : (
+                                <p className="text-xs leading-5 text-slate-500">
+                                  {propertyId
+                                    ? independent ? "Configure independently for this hotel." : `Global default: ${displayValue(key, data.global[key])}`
+                                    : "Not configured yet. Choose Configure to enter a value."}
+                                </p>
+                              )}
+                              {fieldErrors[key] && (
+                                <p
+                                  role="alert"
+                                  className="text-xs leading-5 text-rose-800"
+                                >
+                                  {fieldErrors[key]}
+                                </p>
+                              )}
+                              <button
+                                type="button"
+                                className={
+                                  configured
+                                    ? "min-h-9 text-xs font-medium text-slate-500 underline decoration-slate-300 underline-offset-4 hover:text-slate-900 disabled:opacity-50"
+                                    : `${button} !min-h-9 !px-3 !text-xs`
+                                }
+                                onClick={() => toggle(key)}
+                              >
+                                {configured
+                                  ? propertyId
+                                    ? independent ? "Remove hotel configuration" : "Return to global default"
+                                    : "Remove configuration"
+                                  : propertyId
+                                    ? independent ? "Configure this hotel" : "Override this setting"
+                                    : "Configure"}
+                              </button>
+                            </div>
+                          </Fragment>
+                        );
+                      })}
+                  </fieldset>
+
+                  <p className="text-xs leading-5 text-slate-500">
+                    {editingSection.id === "commission"
+                      ? "Guest taxes are excluded. Direct reservations and walk-ins can use separate applicability settings."
+                      : editingSection.id === "payments"
+                        ? "When hotel enforcement is active, rate plans must use permitted hotel options and the configured hotel advance. Saved bookings retain their terms."
+                        : editingSection.id === "taxes"
+                          ? "Save your setup first. Turn on hotel GST after checking the tax categories on active room rates and paid add-ons. Existing bookings keep their saved taxes."
+                          : editingSection.id === "settlement"
+                            ? "Review the calculation base, booking sources and refund treatment for every charge. Save the settings after reviewing the examples."
+                            : "Payouts remain manually prepared and confirmed. Dues enforcement activates independently per hotel and excludes older bookings."}{" "}
+                    Changes remain a draft until saved.
+                  </p>
+
                   {dirty && (
+                    <div className="rounded-xl border border-amber-200 bg-white p-4">
+                      <label className="block text-sm font-semibold text-slate-900">
+                        Reason for this save
+                        <textarea
+                          className="mt-2 block min-h-20 w-full rounded-xl border border-slate-200 p-3 text-sm font-normal outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-100"
+                          maxLength={500}
+                          value={reason}
+                          disabled={saving || loading}
+                          onChange={(e) => setReason(e.target.value)}
+                          placeholder="Briefly explain the agreement or change (3–500 characters)"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-3.5 sm:px-6">
+                  <p className="text-xs font-medium text-slate-600">
+                    {dirty ? (
+                      <span className="font-semibold text-amber-900">
+                        {changedFields.length} {changedFields.length === 1 ? "setting" : "settings"} changed
+                      </span>
+                    ) : (
+                      "No unsaved changes"
+                    )}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
+                      type="button"
                       className={button}
                       disabled={saving || loading}
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            "Discard all unsaved finance settings?",
-                          )
-                        ) {
-                          setDraft(data.stored);
-                          setReason("");
-                          setError("");
-                          setFieldErrors({});
-                          pending.current = null;
-                        }
-                      }}
+                      onClick={closeModal}
                     >
-                      Discard edits
+                      {dirty ? "Discard & close" : "Cancel"}
                     </button>
-                  )}
-                  <button
-                    className={primary}
-                    disabled={!dirty || saving || loading}
-                    onClick={() => void save()}
-                  >
-                    {saving ? (
-                      <Loader2 className="size-4 animate-spin" />
-                    ) : (
-                      <CheckCircle2 className="size-4" />
-                    )}
-                    {saving ? "Saving…" : "Save finance settings"}
-                  </button>
+                    <button
+                      type="button"
+                      className={primary}
+                      disabled={!dirty || saving || loading}
+                      onClick={() => void save()}
+                    >
+                      {saving ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="size-4" />
+                      )}
+                      {saving ? "Saving…" : "Save finance settings"}
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -841,10 +1116,9 @@ function FinanceWorkspaceContent({
                 reviewed separately in the payout workflow.
               </p>
               <p>
-                Guest payment options describe when the guest pays; payout
-                settings describe when the hotel may receive money. Existing
-                room rate-plan payment terms still determine actual checkout
-                payments.
+                Guest payment enforcement activates explicitly per hotel. Active
+                rules restrict new marketplace bookings and use the configured hotel
+                advance; saved bookings retain their terms.
               </p>
               <p>
                 Settings stay unconfigured unless explicitly saved. Inactive

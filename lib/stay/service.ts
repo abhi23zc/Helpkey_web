@@ -1,3 +1,5 @@
+import { bookingFinancePolicy } from "@/lib/finance-settings/booking-policy";
+import { validateOfferingTax } from "@/lib/finance-settings/booking-tax";
 import { todayTransaction } from "@/lib/partner/today/cache";
 import { customerOwnsBooking } from "@/lib/booking/customer-access";
 import { operationalAccess } from "@/lib/partner/pms/access";
@@ -110,6 +112,11 @@ export async function saveOffering(
         previous,
       ),
     );
+    const { effective } = await bookingFinancePolicy(propertyId, tx);
+    if (effective.hotelGstEnabled && effective.taxTemplate) {
+      try { validateOfferingTax(effective.taxTemplate, saved); }
+      catch { throw Error("Choose an approved GST category and price treatment covering this add-on."); }
+    }
     tx.set(ref, {
       ...saved,
       category:

@@ -4,7 +4,8 @@ import type { Policy } from "../finance-settings/domain";
 
 export * from "./deductions";
 import {
-  categories,
+  deductionCategories,
+  deductionItem,
   deductionTotal,
   type Assessment,
   type Deductions,
@@ -20,7 +21,15 @@ export function bookingPosition(
   if (!b) throw Error("PAYOUT_BOOKING_NOT_FOUND");
   let expected: ReturnType<typeof assess>;
   try {
-    expected = assess(bookingId, b, agreement, proof, sources);
+    expected = assess(
+      bookingId,
+      b,
+      agreement,
+      proof,
+      sources,
+      state?.settlementResolution,
+        state?.duesAssessment,
+    );
   } catch {
     expected = {
       effects: [],
@@ -35,11 +44,22 @@ export function bookingPosition(
       guestOutstandingPaise: null,
       guestTaxPaise: null,
       reviewIssues: [],
+      duesRecovery: null,
+      configuredItems: null,
+      unresolvedDuesDeductions: false,
     };
   }
+  const { duesRecovery, configuredItems: autoItems, unresolvedDuesDeductions, ...coreExpected } = expected;
   const reasons = [...expected.reasons];
+  const releasedException =
+    state.settlementResolution?.decision === "release_to_hotel" &&
+    ["no_show", "cancelled"].includes(String(b.bookingStatus));
+  const approvedAt = releasedException
+    ? iso(state.settlementResolution.resolvedAt)
+    : null;
   const fingerprint = hash({
-    expected: { ...expected, occurredAt: null },
+    expected: { ...coreExpected, occurredAt: null },
+    ...(autoItems ? { configuredItems: autoItems, duesRecovery, unresolvedDuesDeductions } : {}),
     onlineStatuses: sources.online
       .filter((r) =>
         ["captured", "refund_pending", "refunded"].includes(r.status),
@@ -49,6 +69,7 @@ export function bookingPosition(
     services: sources.serviceAgreements ?? [],
     proof,
     actualCheckOutAt: iso(b.actualCheckOutAt),
+    ...(releasedException ? { settlementApprovedAt: approvedAt } : {}),
     journal: journal
       .filter(
         (j) => !["payout", "dues_payment", "dues_correction"].includes(j.type),
@@ -68,7 +89,7 @@ export function bookingPosition(
     sources.online.some(
       (r) =>
         r.status === "refund_pending" ||
-        (!r.stayQuote && r.status === "refunded"),
+        (!r.stayQuote && r.status === "refunded" && !agreement?.terms.effective.settlementChargesEnabled),
     )
   )
     reasons.push("Payment reconciliation or refund evidence requires review.");
@@ -120,20 +141,25 @@ export function bookingPosition(
   const proofAt = iso(
     (proof as unknown as { createdAt?: unknown } | null)?.createdAt,
   );
-  if (!proofAt) reasons.push("Checkout proof occurrence date is missing.");
-  if (checkoutAt && proofAt && checkoutAt !== proofAt)
+  if (!releasedException && !proofAt) reasons.push("Checkout proof occurrence date is missing.");
+  if (!releasedException && checkoutAt && proofAt && checkoutAt !== proofAt)
     reasons.push(
       "Actual checkout timestamp differs from validated checkout proof.",
     );
   const delay = agreement?.terms.effective.payoutDelayDays;
+  // An approved no-show/cancellation has no checkout proof. Apply the saved
+  // waiting period from the explicit approval, without inventing a checkout.
+  const settlementAt = releasedException ? approvedAt : checkoutAt;
   const eligibleAt =
-    checkoutAt && Number.isInteger(delay) && delay! >= 0 && delay! <= 365
-      ? new Date(Date.parse(checkoutAt) + delay! * 86400000).toISOString()
+    settlementAt && Number.isInteger(delay) && delay! >= 0 && delay! <= 365
+      ? new Date(Date.parse(settlementAt) + delay! * 86400000).toISOString()
       : null;
   if (!eligibleAt)
-    reasons.push("Actual checkout evidence or saved payout delay is missing.");
-  if (checkoutAt && Date.parse(checkoutAt) > now.getTime())
-    reasons.push("Checkout timestamp is in the future.");
+    reasons.push(releasedException
+      ? "Settlement approval date or saved payout delay is missing."
+      : "Actual checkout evidence or saved payout delay is missing.");
+  if (settlementAt && Date.parse(settlementAt) > now.getTime())
+    reasons.push(releasedException ? "Settlement approval date is in the future." : "Checkout timestamp is in the future.");
   if (eligibleAt && Date.parse(eligibleAt) > now.getTime())
     reasons.push("Saved payout waiting period has not elapsed.");
   if (actual.payablePaise <= 0)
@@ -143,7 +169,12 @@ export function bookingPosition(
         : "No outstanding hotel payable.",
     );
   const baseReasons = [...new Set(reasons)];
-  const current = assessment?.fingerprint === fingerprint;
+  const assessmentFingerprint = duesRecovery?.fingerprint ?? fingerprint;
+  if (duesRecovery && state.duesAssessment) assessment = state.duesAssessment;
+  if (autoItems && assessment?.fingerprint !== assessmentFingerprint) assessment = {
+    version: assessment?.version ?? 0, fingerprint: assessmentFingerprint, items: autoItems, actorId: "system:saved-finance-rules", assessedAt: agreement!.calculatedAt,
+  };
+  const current = assessment?.fingerprint === assessmentFingerprint;
   const deductionsPaise =
     current && assessment ? deductionTotal(assessment.items) : null;
   if (!current)
@@ -198,6 +229,10 @@ export function bookingPosition(
     pendingHotelPaise: actual.pendingHotelPaise,
     assessment,
     assessmentCurrent: !!current,
+    automaticItems: autoItems,
+    duesRecovery: !!duesRecovery,
+    assessmentFingerprint,
+    assessmentBlockers: duesRecovery ? baseReasons.filter(reason => !["No outstanding hotel payable.", "Saved payout waiting period has not elapsed.", "Actual checkout evidence or saved payout delay is missing."].includes(reason)) : baseReasons,
     baseReasons,
     reasons: [...new Set(reasons)],
     eligible: reasons.length === 0,
@@ -255,10 +290,9 @@ export function payoutLines(grossPaise: number, items: Deductions) {
   return [
     line("hotel_payable", grossPaise),
     line("external_payment_clearing", 0, grossPaise - deduction),
-    ...categories.flatMap((k) =>
-      items[k].status === "amount" && items[k].amountPaise > 0
-        ? [line(`deduction_${k}`, 0, items[k].amountPaise)]
-        : [],
-    ),
+    ...deductionCategories(items).flatMap((k) => {
+      const item = deductionItem(items, k);
+      return item.status === "amount" && item.amountPaise > 0 ? [line(`deduction_${k}`, 0, item.amountPaise)] : [];
+    }),
   ];
 }

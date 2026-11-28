@@ -392,7 +392,7 @@ function InvoiceWorkspace({
                 Choose the billing recipient explicitly. Confirm seller
                 ownership and exact taxable values with your accountant; these
                 details never change folio charges. Enter original amounts
-                without reversing an inclusive total or splitting aggregate tax.
+                using the saved GST amounts when available.
               </p>
               <button
                 className={button}
@@ -403,7 +403,7 @@ function InvoiceWorkspace({
                     lines: data.remaining.map(
                       (l) =>
                         data.details?.lines.find((p) => p.sourceId === l.id) ??
-                        blankParticular(l.id, l.description),
+                        { ...blankParticular(l.id, l.description), ...l.savedTax },
                     ),
                   });
                 }}
@@ -488,7 +488,7 @@ function InvoiceWorkspace({
                   {data.remaining.map((l) => {
                     const p =
                       draft.lines.find((p) => p.sourceId === l.id) ??
-                      blankParticular(l.id, l.description);
+                      { ...blankParticular(l.id, l.description), ...l.savedTax };
                     return (
                       <fieldset
                         className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/50 p-4"

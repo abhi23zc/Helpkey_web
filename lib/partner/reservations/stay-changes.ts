@@ -325,6 +325,9 @@ async function evaluate(
         "Resolve time-dependent services in Stay requests before shortening this stay.",
       );
   }
+  if (b.roomTaxSnapshot && input.action === "category" && amount > 0) {
+    conflict("TAX_CLASSIFICATION_REQUIRES_REVIEW", "This room category charge needs an approved GST classification. Review the price before collecting it.");
+  }
   if (!Number.isSafeInteger(amount) || Math.abs(amount) > 100_000_000)
     conflict(
       "STAY_AMOUNT_LIMIT",
@@ -376,7 +379,7 @@ async function evaluate(
       !source ||
       source.amountPaise < -amount ||
       !(
-        source.id === "booking" ||
+        source.id === "booking" || source.id.startsWith("booking:gst:") ||
         sources.entries.some(
           (e) => `entry:${e.id}` === source.id && e.stayChangeId,
         )
@@ -408,7 +411,7 @@ async function evaluate(
             explanation: "Agreed stay change",
             ...(price &&
             input.action === "extend" &&
-            input.negotiatedPaise === undefined
+            (input.negotiatedPaise === undefined || price.roomTaxSnapshot)
               ? { pricing: price }
               : {}),
           },

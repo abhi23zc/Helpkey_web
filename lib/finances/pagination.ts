@@ -7,7 +7,7 @@ export async function scanFinancePage<T>(options: {
   fingerprint: string;
   limit: number;
   matches: (row: T) => boolean;
-  sortValues: (row: T) => string[];
+  sortValues: (row: T) => (string | number | null)[];
   maxExamined?: number;
 }) {
   const { query, cursor, fingerprint, limit, matches, sortValues } = options;

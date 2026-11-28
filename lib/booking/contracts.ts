@@ -22,6 +22,7 @@ export const bookingInput = z.object({
 
 export const createBookingInput = bookingInput.extend({
   expectedTotalPaise: z.number().int().nonnegative().optional(),
+  quoteExpiresAt: z.iso.datetime().optional(),
   quoteFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   paymentMethod: z.enum(["online", "pay_at_property"]),
   leadEmail: z.string().trim().email(),

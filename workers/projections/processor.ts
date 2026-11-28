@@ -15,6 +15,9 @@ import { processAccounting } from "../../lib/accounting/posting";
 import {
   ensureFreshOwnerProjections,
 } from "../../lib/finances/projections";
+import {
+  ensureFreshAdminProjections,
+} from "../../lib/admin-finances/projections";
 
 const cacheRedis = new Redis(process.env.REDIS_URL ?? "redis://127.0.0.1:6379", { maxRetriesPerRequest: 1, commandTimeout: 5000 });
 export async function closeProjectionProcessor() { await cacheRedis.quit(); }
@@ -86,7 +89,7 @@ export async function processProjection(job: Job<ProjectionJob>) {
       const bookingDoc = await db.collection("bookings").doc(entityId).get();
       const propertyId = bookingDoc.get("propertyId");
       if (typeof propertyId === "string" && propertyId) {
-        await ensureFreshOwnerProjections(db, propertyId);
+        await ensureFreshAdminProjections(db, propertyId);
       }
     });
     return;
@@ -94,6 +97,13 @@ export async function processProjection(job: Job<ProjectionJob>) {
   if (kind === "owner_finance") {
     await executeOutbox(db, job, "projectionOutbox", "projectionJobs", async () => {
       await ensureFreshOwnerProjections(db, entityId);
+      await ensureFreshAdminProjections(db, entityId);
+    });
+    return;
+  }
+  if (kind === "admin_finance") {
+    await executeOutbox(db, job, "projectionOutbox", "projectionJobs", async () => {
+      await ensureFreshAdminProjections(db, entityId);
     });
     return;
   }

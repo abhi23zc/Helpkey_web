@@ -1,3 +1,4 @@
+import { priceRoomTax, type TaxSnapshot } from "@/lib/finance-settings/booking-tax";
 import { z } from "zod";
 import {
   validDate,
@@ -111,6 +112,7 @@ export function extensionQuote(
     {
       ...rate,
       customerFeePaise: 0,
+      taxBasisPoints: b.taxBasisPoints ?? b.quoteSnapshot?.taxBasisPoints ?? 0,
       stayRules: {
         ...rate.stayRules,
         minimumNights: 1,
@@ -169,9 +171,15 @@ export function extensionQuote(
       );
     else throw new Error("WHOLE_HOUR_DURATION_REQUIRED");
   }
-  return {
-    endAt: new Date(end).toISOString(),
-    price: q,
-    adjustmentPaise: input.negotiatedPaise ?? q.totalPaise,
-  };
+  const original = (b.quoteSnapshot?.roomTaxSnapshot ?? b.roomTaxSnapshot) as TaxSnapshot | null | undefined;
+  if (!original) return { endAt: new Date(end).toISOString(), price: q, adjustmentPaise: input.negotiatedPaise ?? q.totalPaise };
+  const facts = (b.roomTaxSnapshot as TaxSnapshot | undefined)?.lines[0]?.facts ?? original.lines[0].facts;
+  const price = priceRoomTax(q, rate, original.rule, {
+    historicalRule: true,
+    supplyAt: original.rule.amendmentDateBasis === "original_supply" ? original.supplyAt : q.startAt,
+    negotiatedPaise: input.negotiatedPaise,
+    classification: !input.ratePlanId || input.ratePlanId === b.ratePlan?.id
+      ? { categoryId: facts.categoryId, priceTreatment: facts.priceTreatment } : undefined,
+  });
+  return { endAt: new Date(end).toISOString(), price, adjustmentPaise: price.totalPaise };
 }

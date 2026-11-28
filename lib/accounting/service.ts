@@ -1,3 +1,4 @@
+import { prepareEnforcementUpdate } from "../dues/enforcement";
 import { paymentHistory } from "./payments";
 import "server-only";
 import { z } from "zod";
@@ -19,6 +20,8 @@ import {
 } from "./posting";
 import { enqueueAccounting } from "./enqueue";
 import { markOwnerFinanceDirty } from "../finances/projections";
+import { backgroundMode } from "../background/config";
+import { writeProjection } from "../background/enqueue";
 
 const id = z
   .string()
@@ -294,7 +297,15 @@ export async function reconcileAccount(uid: string, propertyId: string) {
         });
         return;
       }
-      const expected = assess(bookingId, b, agreement, proof, sources);
+      const expected = assess(
+        bookingId,
+        b,
+        agreement,
+        proof,
+        sources,
+        state?.settlementResolution,
+        state?.duesAssessment,
+      );
       const add = (message: string) => findings.push({ bookingId, message });
       for (const reason of expected.reasons) add(reason);
       for (const effect of expected.effects) {
@@ -349,9 +360,8 @@ export async function reconcileAccount(uid: string, propertyId: string) {
         )
           add("Payout journal differs from immutable recorded payment.");
       }
-      const { journalFindings, duesCollections } = await import(
-        "../dues/journal"
-      );
+      const { journalFindings, duesCollections } =
+        await import("../dues/journal");
       const [duesReceipts, duesCorrections] = await Promise.all([
         tx.get(
           adminDb
@@ -437,9 +447,16 @@ export async function reconcileAccount(uid: string, propertyId: string) {
 }
 const command = z
   .object({
-    action: z.enum(["retry", "reconcile_booking", "rebuild_summary"]),
+    action: z.enum([
+      "retry",
+      "reconcile_booking",
+      "rebuild_summary",
+      "resolve_exception",
+    ]),
     bookingId: id,
     requestId: z.string().uuid(),
+    decision: z.enum(["release_to_hotel", "hold_for_refund"]).optional(),
+    note: z.string().trim().min(3).max(500).optional(),
   })
   .strict();
 export async function accountingCommand(
@@ -465,6 +482,8 @@ export async function accountingCommand(
       throw new ApiException("NOT_FOUND", 404);
     const ref = adminDb.collection(stateCollection).doc(input.bookingId);
     if (input.action === "rebuild_summary") {
+      const applyEnforcement = await prepareEnforcementUpdate(adminDb, tx, propertyId, [{ bookingId: input.bookingId, confirmedAt: b.financeConfirmedAt, duesPaise: summary(evidence.journal).duesPaise, allowDecrease: evidence.state.status === "recognized" && !evidence.state.dirty }]);
+      applyEnforcement();
       tx.set(
         ref,
         {
@@ -482,6 +501,36 @@ export async function accountingCommand(
           409,
           "Use explicit reconciliation for this historical booking.",
         );
+      if (input.action === "resolve_exception") {
+        if (!input.decision || !input.note) {
+          throw new ApiException(
+            "INVALID_INPUT",
+            400,
+            "Decision and resolution note are required.",
+          );
+        }
+        if (!["no_show", "cancelled"].includes(String(b.bookingStatus ?? ""))) {
+          throw new ApiException(
+            "BOOKING_NOT_EXCEPTION",
+            409,
+            "Only no-show or cancelled bookings can be resolved here.",
+          );
+        }
+        tx.set(
+          ref,
+          {
+            propertyId,
+            settlementResolution: {
+              decision: input.decision,
+              note: input.note,
+              bookingStatus: b.bookingStatus,
+              resolvedBy: uid,
+              resolvedAt: FieldValue.serverTimestamp(),
+            },
+          },
+          { merge: true },
+        );
+      }
       if (input.action === "reconcile_booking") {
         const a = evidence.agreement;
         if (
@@ -507,6 +556,9 @@ export async function accountingCommand(
       enqueueAccounting(adminDb, tx, input.bookingId);
     }
     markOwnerFinanceDirty(adminDb, tx, propertyId, [input.bookingId]);
+    if (input.action === "rebuild_summary" && backgroundMode() !== "legacy") {
+      writeProjection(adminDb, tx, "admin_finance", propertyId);
+    }
     const result = { accepted: true, action: input.action };
     tx.create(receipt, {
       fingerprint: hash([propertyId, input]),

@@ -87,9 +87,13 @@ function termValue(key: string, value: unknown) {
 export function ReadinessWorkspace({
   propertyId,
   owner = false,
+  embedded = false,
+  onDirtyChange,
 }: {
   propertyId: string;
   owner?: boolean;
+  embedded?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const endpoint = `/api/${owner ? "partner" : "admin"}/properties/${encodeURIComponent(propertyId)}/${owner ? "bank-details" : "payout-readiness"}`;
   const [data, setData] = useState<View | null>(null),
@@ -114,6 +118,9 @@ export function ReadinessWorkspace({
     revealEpoch.current += 1;
     setRevealed("");
   }, []);
+  const hasDraft = editingBank || businessDraft !== null || Object.values(note).some(Boolean);
+  useEffect(() => { onDirtyChange?.(hasDraft); return () => onDirtyChange?.(false); }, [hasDraft, onDirtyChange]);
+
   async function refresh() {
     hideAccount();
     const epoch = ++loadEpoch.current;
@@ -196,6 +203,7 @@ export function ReadinessWorkspace({
       });
       retry.current = null;
       setNotice("Saved. Reviews reflect the current information.");
+      setNote({ business: "", bank: "", commercial: "" });
       if (body.action === "bank") {
         setBank(emptyBank);
         setEditingBank(false);
@@ -243,71 +251,96 @@ export function ReadinessWorkspace({
     }
   }
   function review(section: "business" | "bank" | "commercial") {
+    const isReviewed = Boolean(data?.reviewed?.[section]);
     return (
-      <div className="space-y-3 border-t border-slate-100 pt-4">
-        <p className="text-sm">
-          {data?.reviewed?.[section] ? "Reviewed" : "Needs admin review"}
+      <div className="space-y-2.5 border-t border-slate-100 pt-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span
+            className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-semibold ${
+              isReviewed
+                ? "bg-emerald-50 text-emerald-800"
+                : "bg-amber-50 text-amber-800"
+            }`}
+          >
+            {isReviewed ? "Reviewed" : "Needs admin review"}
+          </span>
           {data?.reviews?.[section] && (
-            <>
-              {" "}
-              · Last checked {reviewDate(data.reviews[section]?.at)}
-              <br />
-              {data.reviews[section]?.note}
-            </>
+            <span className="text-slate-500">
+              Last checked {reviewDate(data.reviews[section]?.at)}
+              {data.reviews[section]?.note ? ` · ${data.reviews[section]?.note}` : ""}
+            </span>
           )}
-        </p>
-        <label className="block text-sm">
-          {section === "bank"
-            ? "Describe the external admin check (format checks are not bank verification)"
-            : "Review note"}
-          <input
-            className={inputClass}
-            disabled={busy}
-            value={note[section]}
-            maxLength={500}
-            onChange={(e) => setNote({ ...note, [section]: e.target.value })}
-          />
-        </label>
-        <button
-          className={button}
-          disabled={
-            busy ||
-            !data?.complete?.[section] ||
-            note[section].trim().length < 3
-          }
-          onClick={() =>
-            void command({ action: "review", section, note: note[section] })
-          }
-        >
-          Mark{" "}
-          {section === "commercial" ? "commercial terms" : `${section} details`}{" "}
-          Reviewed
-        </button>
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+          <label className="min-w-0 flex-1 text-xs font-medium text-slate-600">
+            {section === "bank"
+              ? "External admin check note"
+              : "Review note"}
+            <input
+              className={inputClass}
+              placeholder={
+                section === "bank"
+                  ? "Describe external verification check…"
+                  : "Add review note (min 3 chars)…"
+              }
+              disabled={busy}
+              value={note[section]}
+              maxLength={500}
+              onChange={(e) => setNote({ ...note, [section]: e.target.value })}
+            />
+          </label>
+          <button
+            className={`${button} shrink-0`}
+            disabled={
+              busy ||
+              !data?.complete?.[section] ||
+              note[section].trim().length < 3
+            }
+            onClick={() =>
+              void command({ action: "review", section, note: note[section] })
+            }
+          >
+            Mark{" "}
+            {section === "commercial" ? "commercial terms" : section}{" "}
+            reviewed
+          </button>
+        </div>
       </div>
     );
   }
+  const Wrapper = embedded ? "div" : "main";
   return (
-    <main className="mx-auto min-w-0 w-full max-w-5xl space-y-6 [overflow-wrap:anywhere] p-4 text-slate-900 sm:p-8">
-      <Link
-        className="text-sm underline"
-        href={
-          owner
-            ? `/partner/finances?propertyId=${encodeURIComponent(propertyId)}`
-            : `/admin/payouts?propertyId=${encodeURIComponent(propertyId)}`
-        }
-      >
-        {owner ? "Back to Hotel Finances" : "Back to Hotel Payouts"}
-      </Link>
-      <header className="space-y-2">
-        <h1 className="text-2xl font-semibold">
-          {owner ? "Bank details" : "Hotel business and payout readiness"}
-        </h1>
-        <p>{data?.hotelName}</p>
-        <p className="text-sm text-slate-600">
-          Setup and reviews are advisory. Existing hotels and prepared payouts
-          can continue.
-        </p>
-      </header>
+    <Wrapper
+      className={
+        embedded
+          ? "min-w-0 w-full space-y-4 [overflow-wrap:anywhere] text-slate-900"
+          : "mx-auto min-w-0 w-full max-w-5xl space-y-6 [overflow-wrap:anywhere] p-4 text-slate-900 sm:p-8"
+      }
+    >
+      {!embedded && (
+        <>
+          <Link
+            className="text-sm underline"
+            href={
+              owner
+                ? `/partner/finances?propertyId=${encodeURIComponent(propertyId)}`
+                : `/admin/finances?propertyId=${encodeURIComponent(propertyId)}&tab=payouts`
+            }
+          >
+            {owner ? "Back to Hotel Finances" : "Back to Hotel Payouts"}
+          </Link>
+          <header className="space-y-2">
+            <h1 className="text-2xl font-semibold">
+              {owner ? "Bank details" : "Hotel business and payout readiness"}
+            </h1>
+            <p>{data?.hotelName}</p>
+            <p className="text-sm text-slate-600">
+              Setup and reviews are advisory. Existing hotels and prepared payouts
+              can continue.
+            </p>
+          </header>
+        </>
+      )}
       {error && (
         <p role="alert" className="rounded-xl bg-rose-50 p-4 text-rose-900">
           {error}
@@ -318,70 +351,94 @@ export function ReadinessWorkspace({
           {notice}
         </p>
       )}
-      <button className={button} disabled={busy} onClick={() => void refresh()}>
-        Refresh latest information
-      </button>
+      {!embedded && (
+        <button className={button} disabled={busy} onClick={() => void refresh()}>
+          Refresh latest information
+        </button>
+      )}
       {!data ? (
         error ? (
           <p className="text-sm text-slate-600">
-            Unable to load details. Use Refresh latest information to try again.
+            Unable to load details.{" "}
+            {embedded ? (
+              <button type="button" className="underline" onClick={() => void refresh()}>
+                Retry
+              </button>
+            ) : (
+              "Use Refresh latest information to try again."
+            )}
           </p>
         ) : (
-          <p role="status">Loading private details…</p>
+          <p role="status" className="text-sm text-slate-500">Loading readiness details…</p>
         )
       ) : (
         <>
           {!owner && (
-            <section className={card}>
-              <h2 className="text-lg font-semibold">{data.status}</h2>
-              {data.next && (
-                <a
-                  className={`${button} bg-slate-900 text-white`}
-                  href={`#${data.next}`}
-                >
-                  {data.complete?.[data.next] ? "Review" : "Complete"}{" "}
-                  {data.next === "commercial"
-                    ? "commercial terms"
-                    : `${data.next} details`}
-                </a>
-              )}
-              {!data.next && (
-                <Link
-                  className={`${button} bg-slate-900 text-white`}
-                  href={`/admin/payouts?propertyId=${encodeURIComponent(propertyId)}`}
-                >
-                  View hotel payouts
-                </Link>
-              )}
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 sm:px-5">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-slate-500">Payout readiness</p>
+                <p className="text-sm font-semibold text-slate-900">{data.status}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {data.next && (!embedded || data.next !== "commercial") && (
+                  <a
+                    className={`${button} !min-h-9 bg-slate-900 px-3 py-1.5 text-xs text-white`}
+                    href={`#${data.next}`}
+                  >
+                    {data.complete?.[data.next] ? "Review" : "Complete"}{" "}
+                    {data.next === "commercial"
+                      ? "commercial terms"
+                      : `${data.next} details`}
+                  </a>
+                )}
+                {!embedded && !data.next && (
+                  <Link
+                    className={`${button} bg-slate-900 text-white`}
+                    href={`/admin/finances?propertyId=${encodeURIComponent(propertyId)}&tab=payouts`}
+                  >
+                    View hotel payouts
+                  </Link>
+                )}
+                {embedded && (
+                  <button
+                    type="button"
+                    className={`${button} !min-h-9 px-3 py-1.5 text-xs`}
+                    disabled={busy}
+                    onClick={() => void refresh()}
+                  >
+                    Refresh readiness
+                  </button>
+                )}
+              </div>
             </section>
           )}
+          <div className={embedded ? "grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0" : "space-y-6"}>
           {!owner && data.business && (
             <section id="business" className={card}>
-              <h2 className="text-lg font-semibold">Business details</h2>
-              <p className="text-sm">Hotel display name: {data.hotelName}</p>
-              <p className="text-sm text-slate-600">
+              <h2 className="text-base font-semibold">Business details</h2>
+              <p className="text-xs text-slate-500">
                 {data.business.source === "invoice"
-                  ? "Configured invoice legal identity. Issued registration identity remains locked; unrelated invoice settings are preserved."
-                  : "Existing partner business profile. No invoice or tax setup is required. Editing this shared profile affects every hotel belonging to this owner."}
+                  ? "Configured invoice legal identity."
+                  : "Shared partner business profile across properties owned by this partner."}
               </p>
-              <dl className="space-y-2 text-sm">
+              <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
                 <div>
-                  <dt>Business name</dt>
-                  <dd>{data.business.businessName || "Missing"}</dd>
+                  <dt className="text-xs font-medium text-slate-500">Business name</dt>
+                  <dd className="mt-0.5 font-medium text-slate-900">{data.business.businessName || "Missing"}</dd>
                 </div>
                 <div>
-                  <dt>Address</dt>
-                  <dd>
+                  <dt className="text-xs font-medium text-slate-500">Business contact</dt>
+                  <dd className="mt-0.5 font-medium text-slate-900">{data.business.contact || "Missing"}</dd>
+                </div>
+                <div className="sm:col-span-2">
+                  <dt className="text-xs font-medium text-slate-500">Address</dt>
+                  <dd className="mt-0.5 font-medium text-slate-900">
                     {businessAddressText(data.business.address) || "Missing"}
                   </dd>
                 </div>
-                <div>
-                  <dt>Business contact</dt>
-                  <dd>{data.business.contact || "Missing"}</dd>
-                </div>
-                <div>
-                  <dt>Registration / GSTIN</dt>
-                  <dd>
+                <div className="sm:col-span-2">
+                  <dt className="text-xs font-medium text-slate-500">Registration / GSTIN</dt>
+                  <dd className="mt-0.5 font-medium text-slate-900">
                     {data.business.registration ?? "Not configured"} ·{" "}
                     {data.business.gstin || "Not supplied"}
                   </dd>
@@ -616,7 +673,8 @@ export function ReadinessWorkspace({
             )}
             {!owner && review("bank")}
           </section>
-          {!owner && (
+          </div>
+          {!owner && !embedded && (
             <section id="commercial" className={card}>
               <h2 className="text-lg font-semibold">Commercial terms</h2>
               <dl className="space-y-3 text-sm">
@@ -650,7 +708,7 @@ export function ReadinessWorkspace({
               </dl>
               <Link
                 className={button}
-                href={`/admin/finance-settings?propertyId=${encodeURIComponent(propertyId)}`}
+                href={`/admin/finances?propertyId=${encodeURIComponent(propertyId)}&tab=settings`}
               >
                 Edit finance settings
               </Link>
@@ -661,8 +719,14 @@ export function ReadinessWorkspace({
               {review("commercial")}
             </section>
           )}
+          {!owner && embedded && (
+            <section id="commercial" className="min-w-0 space-y-2 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+              <h3 className="text-sm font-semibold text-slate-900">Commercial terms verification</h3>
+              {review("commercial")}
+            </section>
+          )}
         </>
       )}
-    </main>
+    </Wrapper>
   );
 }

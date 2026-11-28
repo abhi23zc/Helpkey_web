@@ -3269,6 +3269,378 @@
           "order": "ASCENDING"
         }
       ]
+    },
+    {
+      "collectionGroup": "hotelOwnerFinanceBookingsV1",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "propertyId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "searchTokens",
+          "arrayConfig": "CONTAINS"
+        },
+        {
+          "fieldPath": "sortAt",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "hotelOwnerFinanceActivityV1",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "propertyId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "searchTokens",
+          "arrayConfig": "CONTAINS"
+        },
+        {
+          "fieldPath": "sortAt",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "hotelAdminFinanceSummaryV1",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "readyForPaymentPaise",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "hotelAdminFinanceSummaryV1",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "duesPaise",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "hotelAdminFinanceSummaryV1",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "reviewItemsCount",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "hotelAdminFinanceSummaryV1",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "searchTokens",
+          "arrayConfig": "CONTAINS"
+        },
+        {
+          "fieldPath": "normalizedHotelName",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "hotelAdminFinanceSummaryV1",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "searchTokens",
+          "arrayConfig": "CONTAINS"
+        },
+        {
+          "fieldPath": "readyForPaymentPaise",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "hotelAdminFinanceSummaryV1",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "searchTokens",
+          "arrayConfig": "CONTAINS"
+        },
+        {
+          "fieldPath": "duesPaise",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "hotelAdminFinanceSummaryV1",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "searchTokens",
+          "arrayConfig": "CONTAINS"
+        },
+        {
+          "fieldPath": "reviewItemsCount",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "hotelAdminFinanceSummaryV1",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "coverageComplete",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "freshness",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "readyForPaymentPaise",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "hotelAdminFinanceSummaryV1",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "coverageComplete",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "rawReadyForPaymentPaise",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "hotelAdminFinanceQueueV1",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "categoryPriority",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "hotelAdminFinanceQueueV1",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "propertyId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "categoryPriority",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "hotelAdminFinanceQueueV1",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "category",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "hotelAdminFinanceQueueV1",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "propertyId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "category",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "hotelAdminFinanceSummaryV1",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "coverageComplete",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "freshness",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "globalPolicyRevision",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "projectionVersion",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "nextRefreshAt",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "readyForPaymentPaise",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "hotelAdminFinanceQueueV1",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "recordId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "propertyId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "category",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "hotelAdminFinanceQueueV1",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "recordId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "propertyId",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "hotelAdminFinanceSummaryV1",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "collectibleDuesBookingsCount",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "duesPaise",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "preparedPayoutsCount",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "preparedPayoutsPaise",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "hotelAdminFinanceSummaryV1",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "pendingReportsCount",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "pendingReportsPaise",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "processingCount",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "reviewItemsCount",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "staleCount",
+          "order": "ASCENDING"
+        }
+      ]
     }
   ],
   "fieldOverrides": [

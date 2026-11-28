@@ -1,3 +1,6 @@
+import { enforcementCollection } from "../dues/enforcement";
+import { duesRestriction, type EnforcementBalance } from "../dues/enforcement-domain";
+import type { readDues } from "../dues/service";
 import "server-only";
 import { AggregateField, FieldPath } from "firebase-admin/firestore";
 import { z } from "zod";
@@ -35,6 +38,7 @@ export type OwnerActionPanel = {
 };
 
 export type OwnerFinancesOverviewDto = {
+  duesEnforcement?: Awaited<ReturnType<typeof readDues>>["enforcement"];
   hotel: {
     id: string;
     name: string;
@@ -193,9 +197,9 @@ function buildActionPanel(params: {
   if (bankReadyStatus === "Setup incomplete") {
     return {
       priority: "owner_action",
-      title: "Complete bank & business details (advisory)",
+      title: "Complete your payout bank & business details",
       description:
-        "Your bank or business setup is incomplete. Completing your payout profile helps Helpkey verify payout destination details when settlements are processed.",
+        "Add your bank and business profile so Helpkey can verify your payout destination when settlements are processed.",
       primaryAction: {
         label: "Update bank details",
         kind: "bank_setup",
@@ -220,9 +224,9 @@ function buildActionPanel(params: {
   if (awaiting.evidenceReviewPaise > 0 || awaiting.evidenceReviewUnknownCount > 0) {
     return {
       priority: "helpkey_review",
-      title: "Helpkey review in progress for flagged bookings",
+      title: "Helpkey is reviewing flagged bookings",
       description:
-        "One or more bookings have refunds, cancellations, or payment evidence under review before settlement can clear.",
+        "One or more bookings have refunds, cancellations, no-shows, or payment checks under review before settlement can clear.",
       primaryAction: {
         label: "Review bookings",
         kind: "filter_bookings",
@@ -316,6 +320,7 @@ export async function readOwnerFinancesOverview(
     pendingReportTotals,
     dirtyAccountingSnap,
     readiness,
+    enforcementDoc,
   ] = await Promise.all([
     db.collection("hotelFinanceSettingsV1").doc("global").get(),
     db.collection("hotelFinanceSettingsV1").doc(`hotel_${propertyId}`).get(),
@@ -344,6 +349,7 @@ export async function readOwnerFinancesOverview(
       .limit(50)
       .get(),
     db.runTransaction((tx) => readinessInTransaction(tx, propertyId)),
+    db.collection(enforcementCollection).doc(propertyId).get(),
   ]);
 
   const policy = resolvePolicy(
@@ -377,8 +383,7 @@ export async function readOwnerFinancesOverview(
 
   let readyExplanation = "";
   if (overview.readyForPaymentPaise === 0) {
-    readyExplanation =
-      "No unreserved bookings are currently ready for a new payout.";
+    readyExplanation = "No bookings are ready for payout yet.";
   } else if (minimumPayoutPaise === null) {
     readyExplanation =
       "Verified bookings are ready, awaiting hotel minimum payout configuration by Helpkey.";
@@ -426,6 +431,7 @@ export async function readOwnerFinancesOverview(
       explanation: readyExplanation,
     },
     awaitingClearance: overview.awaitingClearance,
+    duesEnforcement: { balance: enforcementDoc.exists ? enforcementDoc.data() as EnforcementBalance : null, limit: policy.duesLimit ?? null, warningPaise: policy.duesWarningPaise ?? null, ...duesRestriction(policy, enforcementDoc.exists ? enforcementDoc.data() as EnforcementBalance : null) },
     youOweHelpkey: {
       amountPaise: overview.youOweHelpkeyPaise,
       bookingsCount: overview.collectibleDuesBookingsCount,
@@ -460,7 +466,7 @@ export async function readOwnerFinancesOverview(
         : null,
       href: bankHref,
       advisoryNote:
-        "Bank readiness is advisory and does not hold booking clearance or trigger automatic transfers.",
+        "Used when Helpkey sends your payouts. Does not delay booking clearance.",
     },
     policySummary: {
       payoutCycle: policy.payoutCycle ?? null,

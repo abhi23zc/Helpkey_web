@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { adminDb as db } from "../firebase/admin";
 import { authorizeFinanceAdmin } from "../finance-settings/service";
-import { policySchema, canonical } from "../finance-settings/domain";
+import { canonical } from "../finance-settings/domain";
 import { propertyAccess } from "../partner/pms/access";
 import { onboardingSchema } from "../partner/service";
 import {
@@ -11,23 +11,27 @@ import {
 } from "../partner/invoices/domain";
 import { ApiException } from "../api/errors";
 import { hash } from "../accounting/domain";
+import { markAdminFinanceDirty } from "../admin-finances/projections";
+import { backgroundMode } from "../background/config";
+import { writeProjection } from "../background/enqueue";
 import {
   bankSchema,
-  businessComplete,
-  commercialTerms,
   readinessStatus,
-  type Business,
-  type MaskedBank,
 } from "./domain";
+import {
+  bankCollection,
+  reviewCollection,
+  invoiceIdentitySchema as invoiceIdentity,
+  readinessSnapshotFromDb,
+} from "./snapshot";
 import {
   bankStorageAvailable,
   protectedFingerprint,
   encryptAccount,
   decryptAccount,
 } from "./crypto";
-export const bankCollection = "hotelPrivateBanksV1";
-export const reviewCollection = "hotelPayoutReadinessV1";
 const ref = (p: string) => db.collection(reviewCollection).doc(p);
+export { bankCollection, reviewCollection };
 const validId = z
   .string()
   .min(1)
@@ -56,17 +60,6 @@ const profileSchema = z
     (v) => v.businessEmail || v.businessPhone,
     "At least one business contact is required.",
   );
-const invoiceIdentity = z
-  .object({
-    legalName: settingsSchema.shape.legalName,
-    address: settingsSchema.shape.address,
-    contact: settingsSchema.shape.contact,
-    state: settingsSchema.shape.state,
-    stateCode: settingsSchema.shape.stateCode,
-    registration: settingsSchema.shape.registration,
-    gstin: settingsSchema.shape.gstin,
-  })
-  .strict();
 const commands = z.discriminatedUnion("action", [
   z.object({ ...common, action: z.literal("bank"), bank: bankSchema }).strict(),
   z
@@ -112,103 +105,7 @@ export async function readinessInTransaction(
   tx: FirebaseFirestore.Transaction,
   p: string,
 ) {
-  const property = await tx.get(db.collection("properties").doc(p));
-  if (!property.exists) throw new ApiException("NOT_FOUND", 404);
-  const ownerId = String(
-    property.get("ownerId") || property.get("partnerId") || "",
-  );
-  const [profile, invoice, bank, reviews, global, local] = await Promise.all([
-    ownerId
-      ? tx.get(db.collection("partnerProfiles").doc(ownerId))
-      : Promise.resolve(null),
-    tx.get(property.ref.collection("invoiceConfiguration").doc("current")),
-    tx.get(db.collection(bankCollection).doc(p)),
-    tx.get(ref(p)),
-    tx.get(db.collection("hotelFinanceSettingsV1").doc("global")),
-    tx.get(db.collection("hotelFinanceSettingsV1").doc(`hotel_${p}`)),
-  ]);
-  const i = invoice.get("settings"),
-    b = profile?.data() ?? {};
-  const business: Business = i
-    ? {
-        source: "invoice",
-        country: i.country ?? null,
-        businessName: i.legalName ?? "",
-        address: i.address ?? "",
-        contact: i.contact ?? "",
-        registration: i.registration ?? null,
-        gstin: i.gstin ?? null,
-        pan: null,
-        state: i.state ?? null,
-        stateCode: i.stateCode ?? null,
-      }
-    : {
-        source: "profile",
-        country: b.businessAddress?.countryCode ?? null,
-        businessName: b.businessName ?? "",
-        address: b.businessAddress ?? null,
-        contact: [b.businessEmail, b.businessPhone].filter(Boolean).join(" · "),
-        gstin: b.gstin ?? null,
-        pan: b.pan ?? null,
-        registration: null,
-        state: null,
-        stateCode: null,
-      };
-  const bankVersion = hash([p, ownerId, bank.get("version") ?? 0]);
-  const masked: MaskedBank | null =
-    bank.get("ownerId") === ownerId && bank.exists
-      ? {
-          holderName: bank.get("holderName"),
-          maskedAccount: bank.get("maskedAccount"),
-          ifsc: bank.get("ifsc"),
-          bankName: bank.get("bankName"),
-          version: bankVersion,
-        }
-      : null;
-  const commercial = commercialTerms(
-    policySchema.parse(global.get("settings") ?? {}),
-    policySchema.parse(local.get("settings") ?? {}),
-  );
-  const fingerprints = {
-    business: hash([ownerId, business]),
-    bank: bankVersion,
-    commercial: hash([ownerId, commercial.fingerprintInput]),
-  };
-  const complete = {
-    business:
-      businessComplete(business) &&
-      (!i ||
-        invoiceIdentity.safeParse(
-          Object.fromEntries(
-            Object.keys(invoiceIdentity.shape).map((k) => [k, i[k]]),
-          ),
-        ).success),
-    bank: !!masked,
-    commercial: commercial.complete,
-  };
-  const reviewData = reviews.data() ?? {};
-  const reviewed = {
-    business: reviewData.business?.fingerprint === fingerprints.business,
-    bank: !!masked && reviewData.bank?.fingerprint === fingerprints.bank,
-    commercial: reviewData.commercial?.fingerprint === fingerprints.commercial,
-  };
-  const version = hash([fingerprints, reviewData]);
-  return {
-    ownerId,
-    property,
-    profile,
-    invoice,
-    bank,
-    reviews,
-    business,
-    masked,
-    commercial,
-    fingerprints,
-    complete,
-    reviewed,
-    version,
-    bankVersion,
-  };
+  return readinessSnapshotFromDb(db, tx, p);
 }
 function view(
   s: Awaited<ReturnType<typeof readinessInTransaction>>,
@@ -455,6 +352,12 @@ export async function readinessCommand(
       }
     }
     const result = { changed };
+    if (changed) {
+      markAdminFinanceDirty(db, tx, p);
+      if (backgroundMode() !== "legacy") {
+        writeProjection(db, tx, "admin_finance", p);
+      }
+    }
     tx.create(receiptRef, { fingerprint, result, actorId: uid, at });
     return result;
   });

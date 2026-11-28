@@ -3,9 +3,18 @@ import {
   offeringCategories,
   offeringCategoryLabels,
 } from "@/lib/stay/contracts";
-import { type Field, type Policy } from "@/lib/finance-settings/domain";
+import { TaxRuleEditor } from "./tax-rule-editor";
+import { CommercialRuleEditor, StatutoryRuleEditor } from "./rule-editors";
+import { type Field, type Policy, type Workspace } from "@/lib/finance-settings/domain";
 
 export const labels: Record<Field, string> = {
+  hotelGstEnabled: "Use this GST setup for new bookings",
+  duesEnforcementEnabled: "Enforce the hotel dues limit for new bookings",
+  paymentPolicyEnabled: "Enforce hotel guest payment settings",
+  settlementChargesEnabled: "Calculate settlement charges for new bookings",
+  settlementCharges: "Settlement charge rules",
+  statutoryRules: "TCS and TDS",
+  taxTemplate: "Room & add-on GST",
   commissionBasisPoints: "Marketplace commission (%)",
   commissionBasis: "Commission categories",
   eligibleExtraCategories: "Eligible extra categories",
@@ -51,6 +60,7 @@ export const choices: Partial<Record<Field, Record<string, string>>> = {
 const input =
   "min-h-11 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-100 disabled:bg-slate-50";
 export function initialValue(key: Field): unknown {
+  if (key === "hotelGstEnabled" || key === "duesEnforcementEnabled" || key === "paymentPolicyEnabled" || key === "settlementChargesEnabled") return false;
   if (key === "directCommission" || key === "walkInCommission") return false;
   if (key === "marketplaceCommission") return true;
   if (key === "guestPaymentOptions" || key === "eligibleExtraCategories")
@@ -73,6 +83,20 @@ export function displayValue(key: Field, value: unknown): string {
     return value.length
       ? value.map((v) => choices[key]?.[v] ?? v).join(", ")
       : "None selected";
+  if (key === "settlementCharges") {
+    const rules = value as NonNullable<Policy["settlementCharges"]>;
+    const baseLabels = { commission: "calculated commission", eligible_pre_tax: "eligible hotel charges before tax", online_collections: "verified online collections" };
+    return Object.entries(rules).map(([key, rule]) => {
+      const label = key === "commissionTax" ? "Commission tax" : key === "gatewayFees" ? "Gateway fees" : "Other adjustments";
+      const c = rule.calculation;
+      return `${label}: ${c.type === "not_applicable" ? "Does not apply" : c.type === "manual_review" ? "Needs your review" : c.type === "fixed" ? `₹${c.amountPaise / 100} per booking` : `${c.basisPoints / 100}% of ${baseLabels[c.base]}`}.`;
+    }).join(" ");
+  }
+  if (key === "statutoryRules") return `Accountant reference: ${(value as NonNullable<Policy["statutoryRules"]>).approvalReference}`;
+  if (key === "taxTemplate") {
+    const rule = value as NonNullable<Policy["taxTemplate"]>;
+    return rule.categories?.length ? rule.categories.map(c => `${c.kind === "room" ? "Rooms" : "Add-ons"}: ${[...new Set(c.bands.map(b => Number.isFinite(b.basisPoints) ? `${b.basisPoints / 100}%` : "Enter rate"))].join(" / ")}`).join(" · ") : "Add room or add-on taxes";
+  }
   if (key === "advance") {
     const a = value as NonNullable<Policy["advance"]>;
     if (
@@ -136,14 +160,26 @@ export function FieldEditor({
   name,
   value,
   onChange,
+  taxTemplate,
+  savedTaxVersion,
+  taxIdentity,
+  timezone,
 }: {
   name: Field;
+  taxTemplate?: Policy["taxTemplate"];
+  savedTaxVersion?: string;
+  taxIdentity?: Workspace["taxIdentity"];
+  timezone?: string;
   value: unknown;
   onChange: (v: unknown) => void;
 }) {
   const label = labels[name];
+  if (name === "settlementCharges") return <CommercialRuleEditor value={value as Policy["settlementCharges"]} onChange={onChange} />;
+  if (name === "statutoryRules") return <StatutoryRuleEditor value={value as Policy["statutoryRules"]} onChange={onChange} />;
+  if (name === "taxTemplate") return <TaxRuleEditor value={value as Policy["taxTemplate"]} template={taxTemplate} savedVersion={savedTaxVersion} identity={taxIdentity} timezone={timezone} onChange={onChange} />;
+  if (name === "hotelGstEnabled") return <select aria-label={label} className={input} value={value === undefined ? "" : String(value)} onChange={e => onChange(e.target.value === "" ? undefined : e.target.value === "true")}><option value="">Choose whether to turn on this setup</option><option value="true">On — use the approved GST setup</option><option value="false">Off — keep the current booking taxes</option></select>;
   if (
-    ["marketplaceCommission", "directCommission", "walkInCommission"].includes(
+    ["hotelGstEnabled", "duesEnforcementEnabled", "paymentPolicyEnabled", "settlementChargesEnabled", "marketplaceCommission", "directCommission", "walkInCommission"].includes(
       name,
     )
   )

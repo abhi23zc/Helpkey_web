@@ -1253,6 +1253,10 @@ function OfferingEditor({
                 </div>
               </div>
 
+              {paid && <div className="grid gap-3 sm:grid-cols-2">
+                <label className="text-sm">Approved GST category<input className="block w-full rounded-xl border p-2" value={value.gstClassification?.categoryId ?? ""} onChange={e => patch({ gstClassification: e.target.value ? { categoryId: e.target.value, priceTreatment: value.gstClassification?.priceTreatment ?? "extra" } : undefined })} /></label>
+                <label className="text-sm">GST price treatment<select className="block w-full rounded-xl border p-2" disabled={!value.gstClassification} value={value.gstClassification?.priceTreatment ?? "extra"} onChange={e => { if (value.gstClassification) patch({ gstClassification: { ...value.gstClassification, priceTreatment: e.target.value as "included" | "extra" } }); }}><option value="extra">Tax extra</option><option value="included">Tax included</option></select></label>
+              </div>}
               <OfferingFields
                 value={value}
                 patch={patch}

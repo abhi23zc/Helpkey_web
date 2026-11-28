@@ -1,4 +1,5 @@
 "use client";
+import { EnforcementNotice } from "@/components/dues/enforcement-notice";
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
@@ -604,6 +605,7 @@ export function DuesWorkspace({
               </button>
             ))}
           </div>
+          <EnforcementNotice enforcement={data.enforcement} totalOutstandingPaise={data.totals.outstandingPaise} />
           {tab === "outstanding" && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">

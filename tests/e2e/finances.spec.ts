@@ -201,13 +201,17 @@ test.afterAll(async () => {
     "hotelDuesRequestsV1",
     "hotelDuesReportsV1",
     "hotelDuesReportRequestsV1",
+    "hotelPayoutsV1",
+    "hotelPayoutRequestsV1",
     "hotelOwnerFinanceActivityV1",
+    "hotelAdminFinanceQueueV1",
   ]) {
     const snap = await db.collection(col).where("propertyId", "==", hotel).get();
     await Promise.all(snap.docs.map((d) => db.recursiveDelete(d.ref)));
   }
   for (const id of [hotel, hotel2]) {
     await db.collection("hotelOwnerFinanceOverviewV1").doc(id).delete().catch(() => {});
+    await db.collection("hotelAdminFinanceSummaryV1").doc(id).delete().catch(() => {});
     await db.collection("properties").doc(id).delete().catch(() => {});
     await db.collection("hotelFinanceSettingsV1").doc(`hotel_${id}`).delete().catch(() => {});
   }
@@ -278,17 +282,65 @@ test("unified owner finances desktop/mobile layouts, redirects, detail drawers, 
   // Admin verifies and records the reported payment
   await login(context, "admin");
   await page.goto(`/admin/dues?propertyId=${hotel}`);
-  await page.getByRole("tab", { name: /Reported payments/i }).click();
+  await expect(page).toHaveURL(new RegExp(`/admin/finances\\?.*propertyId=${hotel}.*tab=dues`));
   await expect(page.getByText("E2E-UTR-200")).toBeVisible();
-  await page.getByRole("button", { name: "Record reported payment" }).click();
-  await page.getByRole("button", { name: "Review report allocation" }).click();
-  await page.getByRole("button", { name: "Confirm payment received" }).click();
-  await expect(page.getByText(/Payment received recorded/i)).toBeVisible();
+  await page.getByRole("button", { name: "Verify report" }).click();
+  await page.getByRole("button", { name: "Verify & allocate receipt" }).click();
+  await page.getByRole("button", { name: "Confirm & record receipt" }).click();
+  await expect(page.getByText(/Recorded dues receipt for/i)).toBeVisible();
+
+  // Correction and linked replacement use the real dues command schema.
+  await page.getByRole("button", {name: "Inspect / Correct"}).click();
+  await page.getByPlaceholder("Reason for correction…").fill("Correct receipt payment date");
+  await page.getByRole("button", {name: "Preview correction", exact: true}).click();
+  await page.getByRole("button", {name: "Confirm correction", exact: true}).click();
+  await expect(page.getByText(/Corrected HKD-/)).toBeVisible();
+  await page.getByRole("button", {name: "Details", exact: true}).click();
+  await page.getByRole("button", {name: "Record replacement", exact: true}).click();
+  await page.getByRole("button", {name: "Preview allocation", exact: true}).click();
+  await page.getByRole("button", {name: "Confirm receipt", exact: true}).click();
+  await expect(page.getByText("Dues receipt recorded.")).toBeVisible();
+
+  // Assess deductions, prepare a payout, and record the external payment.
+  await page.getByRole("tab", {name: /Payouts/}).click();
+  await page.getByRole("button", {name: "Assess deductions", exact: true}).first().click();
+  const assessment = page.getByRole("dialog", {name: /Assess deductions/});
+  await assessment.getByText("Review deductions", {exact: true}).click();
+  for (const label of ["Commission tax", "Historical statutory deduction", "Gateway fees", "Other adjustments"]) {
+    await assessment.getByLabel(`${label} status`, {exact: true}).selectOption("not_applicable");
+    await assessment.getByLabel(`${label} reason`, {exact: true}).fill("Not applicable to this test booking");
+  }
+  await assessment.getByRole("button", {name: "Save deduction review"}).click();
+  await expect(assessment).toHaveCount(0);
+  await page.getByRole("checkbox").first().check();
+  await page.getByRole("button", {name: "Preview payout batch"}).click();
+  await page.getByRole("button", {name: "Confirm & prepare payout"}).click();
+  await expect(page.getByText("Payout batch prepared and bookings reserved.")).toBeVisible();
+  await page.getByRole("button", {name: "Record payment", exact: true}).click();
+  const payout = page.getByRole("dialog");
+  await expect(payout).toBeVisible();
+  if (await payout.getByRole("checkbox").count()) await payout.getByRole("checkbox").check();
+  await payout.locator('input[type="date"]').fill("2026-11-26");
+  await payout.getByPlaceholder("NEFT / IMPS / UTR reference").fill("E2E-ADMIN-PAYOUT");
+  await payout.getByRole("button", {name: "Review payment recording"}).click();
+  await payout.getByRole("button", {name: "Confirm payout paid"}).click();
+  await expect(page.getByText(/Payment recorded for HKP-/)).toBeVisible();
+
+  await page.getByRole("tab", {name: "Overview", exact: true}).click();
+  await expect.poll(() => page.locator("main").first().evaluate((el) => getComputedStyle(el).paddingLeft)).toBe("256px");
+  await page.evaluate(() => window.scrollTo({top: 0, behavior: "instant"}));
+  await page.screenshot({path: test.info().outputPath("admin-finances-desktop.png"), fullPage: true});
+  await page.setViewportSize({width: 390, height: 844});
+  await expect.poll(() => page.locator("main").first().evaluate((el) => getComputedStyle(el).paddingLeft)).toBe("0px");
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({path: test.info().outputPath("admin-finances-mobile.png"), fullPage: true});
+  await page.setViewportSize({width: 1280, height: 800});
+
 
   // Owner sees Recorded report & confirmed dues receipt
   await login(context, "owner");
   await page.goto(`/partner/finances?propertyId=${hotel}&tab=reports`);
-  await expect(page.getByText("Recorded").first()).toBeVisible();
+  await expect(page.getByRole("region", { name: "Verification outcomes" }).getByText("Recorded", { exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "Payments", exact: true }).click();
-  await expect(page.getByText("E2E-UTR-200")).toBeVisible();
+  await expect(page.getByText("E2E-UTR-200").first()).toBeVisible();
 });

@@ -188,6 +188,7 @@ describe.skipIf(!safe)(
         bookingMode: "overnight",
         cleaningBufferMinutes: 30,
         totalPaise: 20000,
+        taxBasisPoints: 1000,
         paidPaise: 0,
         quantity: 1,
         adults: 1,

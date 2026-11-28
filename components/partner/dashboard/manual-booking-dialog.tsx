@@ -67,6 +67,8 @@ type Choices = {
   ratePlans: Rate[];
 };
 type Quote = {
+  roomTaxSnapshot?: { lines: { facts: { priceTreatment: "included" | "extra" } }[] } | null;
+  taxPaise: number;
   subtotalPaise: number;
   totalPaise: number;
   taxBasisPoints: number;
@@ -466,6 +468,7 @@ function CreationDialog({
     adults: form.adults,
     children: form.children,
     infants: form.infants,
+    negotiatedSubtotalPaise: form.priceOverride ? parseCollectionPaise(form.priceOverride) ?? undefined : undefined,
   };
   const scope = JSON.stringify(priceRequest);
   const hasArrivalTime =
@@ -495,23 +498,10 @@ function CreationDialog({
   });
 
   const rate = choices.data?.ratePlans.find((r) => r.id === form.ratePlanId);
-  const subtotal = form.priceOverride
-    ? parseCollectionPaise(form.priceOverride)
-    : quote.data?.subtotalPaise;
-  const tax = Number.isSafeInteger(subtotal)
-    ? Number(
-        (BigInt(subtotal!) *
-          BigInt(quote.data?.taxBasisPoints ?? rate?.taxBasisPoints ?? 0) +
-          BigInt(5000)) /
-          BigInt(10000),
-      )
-    : 0;
-  const total =
-    subtotal == null
-      ? 0
-      : subtotal +
-        tax +
-        (quote.data?.customerFeePaise ?? rate?.customerFeePaise ?? 0);
+  const negotiated = form.priceOverride ? parseCollectionPaise(form.priceOverride) : undefined;
+  const subtotal = quote.data?.subtotalPaise;
+  const tax = quote.data?.taxPaise ?? 0;
+  const total = quote.data?.totalPaise ?? 0;
   const collected =
     form.payment === "paid"
       ? total
@@ -668,7 +658,7 @@ function CreationDialog({
         collectionMethod: form.collectionMethod,
         collectionReference: form.collectionReference,
         physicalUnitId: form.physicalUnitId || null,
-        negotiatedSubtotalPaise: form.priceOverride ? subtotal : undefined,
+        negotiatedSubtotalPaise: negotiated ?? undefined,
         negotiatedPriceReason: form.priceOverride
           ? form.negotiatedPriceReason
           : undefined,
@@ -1544,7 +1534,9 @@ function CreationDialog({
                         />
                       </summary>
                       <div className="pt-3 space-y-3">
-                        <Field label="Agreed room subtotal (₹)">
+                        <Field label={quote.data?.roomTaxSnapshot
+                          ? `Agreed room price (₹, tax ${quote.data.roomTaxSnapshot.lines[0]?.facts.priceTreatment === "included" ? "included" : "extra"})`
+                          : "Agreed room subtotal (₹)"}>
                           <div className="relative">
                             <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-[#8b96aa]">
                               ₹
@@ -1603,7 +1595,7 @@ function CreationDialog({
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-[#68758c]">
-                      <span>Taxes</span>
+                      <span>Room GST</span>
                       <span className="font-semibold text-[#061224]">
                         {money(tax)}
                       </span>
@@ -1627,7 +1619,7 @@ function CreationDialog({
                       <span className="text-sm">{money(total)}</span>
                     </div>
                     <p className="text-[10px] text-[#8b96aa] pt-0.5">
-                      Tax {money(tax)} · Fees{" "}
+                      Room GST {money(tax)} · Fees{" "}
                       {money(
                         quote.data?.customerFeePaise ??
                           rate?.customerFeePaise ??

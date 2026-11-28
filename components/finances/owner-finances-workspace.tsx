@@ -1,4 +1,5 @@
 "use client";
+import { EnforcementNotice } from "@/components/dues/enforcement-notice";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -9,7 +10,7 @@ import {
   AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
-  Building2,
+  Calendar,
   CheckCircle2,
   ChevronRight,
   Clock3,
@@ -34,6 +35,7 @@ import type {
 } from "@/lib/finances/service";
 import type { OwnerDuesReportDto } from "@/lib/dues/report-domain";
 import {
+  bookingStatusPresentation,
   formatCurrency,
   formatHotelDate,
   formatHotelDateTime,
@@ -157,6 +159,7 @@ export function OwnerFinancesWorkspace({
   const [reportSheetOpen, setReportSheetOpen] = useState(false);
   const [reportSeed, setReportSeed] = useState<ReportDraftSeed | null>(null);
   const [bannerNotice, setBannerNotice] = useState("");
+  const [showMoreFilters, setShowMoreFilters] = useState(false);
 
   const searchInput = searchDraft ?? qParam;
   const fromInput = fromDraft ?? fromParam;
@@ -460,31 +463,32 @@ export function OwnerFinancesWorkspace({
     (!!fromInput && !toInput) ||
     (!fromInput && !!toInput) ||
     (!!fromInput && !!toInput && fromInput > toInput);
+  const extraFiltersOpen =
+    showMoreFilters ||
+    !!fromParam ||
+    !!toParam ||
+    !!fromDraft ||
+    !!toDraft ||
+    (tab === "bookings" && directionFilter !== "all");
 
   return (
     <section
-      className="mx-auto min-w-0 max-w-7xl space-y-6 pb-8 text-[#061224] [overflow-wrap:anywhere]"
+      className="mx-auto min-w-0 max-w-7xl space-y-4 pb-8 text-[#061224] [overflow-wrap:anywhere]"
       aria-label="Hotel finances"
     >
       {/* Header */}
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 space-y-1.5">
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#9a6b18]">
-            Hotel finances
-          </p>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-bold tracking-tight text-[#061224] sm:text-3xl">
-              Finances
-            </h1>
-            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#ede7dc] bg-white px-3 py-1 text-xs font-semibold text-slate-700">
-              <Building2 className="h-3.5 w-3.5 text-[#9a6b18]" />
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 space-y-0.5">
+          <p className="flex flex-wrap items-center gap-1.5 text-xs font-bold uppercase tracking-[0.18em] text-[#9a6b18]">
+            <span>Hotel finances</span>
+            <span aria-hidden="true">·</span>
+            <span className="font-semibold normal-case tracking-normal text-slate-600">
               {overview.hotel.name}
             </span>
-          </div>
-          <p className="text-sm text-slate-600">
-            Overview balances show all-time current totals. Date filters apply
-            only to the list tabs below.
           </p>
+          <h1 className="text-2xl font-bold tracking-tight text-[#061224] sm:text-3xl">
+            Finances
+          </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -492,29 +496,31 @@ export function OwnerFinancesWorkspace({
             type="button"
             onClick={() => void refreshAll()}
             disabled={overviewQuery.isFetching}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-[#061224] shadow-2xs transition hover:bg-slate-50 disabled:opacity-60"
+            className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-[#061224] shadow-2xs transition hover:bg-slate-50 disabled:opacity-60"
           >
             <RefreshCw
               className={`h-4 w-4 text-[#9a6b18] ${overviewQuery.isFetching ? "animate-spin" : ""}`}
             />
             Refresh
           </button>
-          <button
-            type="button"
-            disabled={!overview.youOweHelpkey.canReportPayment}
-            onClick={() => {
-              setReportSeed(null);
-              setReportSheetOpen(true);
-            }}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#061224] px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-[#0b1f3a] disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <ArrowDownLeft className="h-4 w-4 text-[#c89b3c]" />
-            Report payment
-          </button>
+          {overview.youOweHelpkey.canReportPayment && (
+            <button
+              type="button"
+              onClick={() => {
+                setReportSeed(null);
+                setReportSheetOpen(true);
+              }}
+              className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#061224] px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-[#0b1f3a]"
+            >
+              <ArrowDownLeft className="h-4 w-4 text-[#c89b3c]" />
+              Report payment
+            </button>
+          )}
         </div>
       </header>
 
       {/* Freshness / Stale-data Notice */}
+      <EnforcementNotice enforcement={overview.duesEnforcement} totalOutstandingPaise={overview.youOweHelpkey.amountPaise} />
       {overview.freshness.message && (
         <div
           role="status"
@@ -551,27 +557,28 @@ export function OwnerFinancesWorkspace({
       )}
 
       {/* Overview Cards */}
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {/* 1. Ready for payment */}
-        <article className="flex flex-col justify-between rounded-2xl bg-[#061224] p-5 text-white shadow-[0_8px_24px_rgba(6,18,36,0.12)]">
+      <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-4">
+        {/* 1. Ready for payout */}
+        <article className="flex flex-col justify-between rounded-2xl bg-[#061224] p-4 text-white shadow-[0_8px_24px_rgba(6,18,36,0.12)]">
           <div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold uppercase tracking-wider text-[#e6c277]">
-                Ready for payment
+                Ready for payout
               </span>
-              <span className="grid h-8 w-8 place-items-center rounded-xl bg-white/10 text-[#c89b3c]">
-                <Wallet className="h-4 w-4" />
+              <span className="grid h-7 w-7 place-items-center rounded-lg bg-white/10 text-[#c89b3c]">
+                <Wallet className="h-3.5 w-3.5" />
               </span>
             </div>
-            <p className="mt-3 text-3xl font-bold tracking-tight">
+            <p className="mt-2.5 text-2xl font-bold tracking-tight sm:text-3xl">
               {formatCurrency(overview.readyForPayment.amountPaise)}
             </p>
-            <p className="mt-1.5 text-xs text-slate-300">
-              {overview.readyForPayment.bookingsCount} verified unreserved booking
-              {overview.readyForPayment.bookingsCount === 1 ? "" : "s"}
+            <p className="mt-1 text-xs text-slate-300">
+              {overview.readyForPayment.bookingsCount === 0
+                ? "No bookings ready"
+                : `${overview.readyForPayment.bookingsCount} booking${overview.readyForPayment.bookingsCount === 1 ? "" : "s"} ready`}
             </p>
           </div>
-          <div className="mt-4 space-y-2 border-t border-white/10 pt-3">
+          <div className="mt-3 space-y-1.5 border-t border-white/10 pt-2.5">
             <p className="text-xs leading-5 text-slate-300">
               {overview.readyForPayment.explanation}
             </p>
@@ -595,17 +602,17 @@ export function OwnerFinancesWorkspace({
         </article>
 
         {/* 2. Awaiting clearance */}
-        <article className="flex flex-col justify-between rounded-2xl border border-[#ede7dc] bg-white p-5 shadow-2xs">
+        <article className="flex flex-col justify-between rounded-2xl border border-[#ede7dc] bg-white p-4 shadow-2xs">
           <div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Awaiting clearance
               </span>
-              <span className="grid h-8 w-8 place-items-center rounded-xl bg-sky-50 text-sky-700">
-                <Clock3 className="h-4 w-4" />
+              <span className="grid h-7 w-7 place-items-center rounded-lg bg-sky-50 text-sky-700">
+                <Clock3 className="h-3.5 w-3.5" />
               </span>
             </div>
-            <p className="mt-3 text-3xl font-bold tracking-tight text-[#061224]">
+            <p className="mt-2.5 text-2xl font-bold tracking-tight text-[#061224] sm:text-3xl">
               {formatCurrency(overview.awaitingClearance.totalKnownPaise)}
             </p>
             {overview.awaitingClearance.deductionReviewBeforeAssessment && (
@@ -614,7 +621,7 @@ export function OwnerFinancesWorkspace({
               </p>
             )}
           </div>
-          <dl className="mt-4 space-y-1.5 border-t border-slate-100 pt-3 text-xs">
+          <dl className="mt-3 space-y-1 border-t border-slate-100 pt-2.5 text-xs">
             {(
               [
                 [
@@ -633,16 +640,14 @@ export function OwnerFinancesWorkspace({
                   "deduction_review",
                   "Deduction review",
                   overview.awaitingClearance.deductionReviewPaise,
-                  overview.awaitingClearance.deductionReviewBeforeAssessment
-                    ? "Before deductions"
-                    : null,
+                  null,
                 ],
                 [
                   "evidence_review",
-                  "Evidence review",
+                  "Under review",
                   overview.awaitingClearance.evidenceReviewPaise,
                   overview.awaitingClearance.evidenceReviewUnknownCount > 0
-                    ? `+${overview.awaitingClearance.evidenceReviewUnknownCount} uncomputed`
+                    ? `+${overview.awaitingClearance.evidenceReviewUnknownCount} pending`
                     : null,
                 ],
               ] as const
@@ -675,22 +680,23 @@ export function OwnerFinancesWorkspace({
         </article>
 
         {/* 3. You owe Helpkey */}
-        <article className="flex flex-col justify-between rounded-2xl border border-[#ede7dc] bg-white p-5 shadow-2xs">
+        <article className="flex flex-col justify-between rounded-2xl border border-[#ede7dc] bg-white p-4 shadow-2xs">
           <div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 You owe Helpkey
               </span>
-              <span className="grid h-8 w-8 place-items-center rounded-xl bg-amber-50 text-amber-800">
-                <ArrowDownLeft className="h-4 w-4" />
+              <span className="grid h-7 w-7 place-items-center rounded-lg bg-amber-50 text-amber-800">
+                <ArrowDownLeft className="h-3.5 w-3.5" />
               </span>
             </div>
-            <p className="mt-3 text-3xl font-bold tracking-tight text-[#061224]">
+            <p className="mt-2.5 text-2xl font-bold tracking-tight text-[#061224] sm:text-3xl">
               {formatCurrency(overview.youOweHelpkey.amountPaise)}
             </p>
-            <p className="mt-1.5 text-xs text-slate-600">
-              {overview.youOweHelpkey.bookingsCount} verified collectible booking
-              {overview.youOweHelpkey.bookingsCount === 1 ? "" : "s"}
+            <p className="mt-1 text-xs text-slate-600">
+              {overview.youOweHelpkey.bookingsCount === 0
+                ? "No dues owed right now"
+                : `${overview.youOweHelpkey.bookingsCount} booking${overview.youOweHelpkey.bookingsCount === 1 ? "" : "s"} with dues`}
             </p>
             {overview.youOweHelpkey.pendingReportsCount > 0 && (
               <p className="mt-2 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
@@ -702,19 +708,8 @@ export function OwnerFinancesWorkspace({
               </p>
             )}
           </div>
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-            <button
-              type="button"
-              disabled={!overview.youOweHelpkey.canReportPayment}
-              onClick={() => {
-                setReportSeed(null);
-                setReportSheetOpen(true);
-              }}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[#061224] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#0b1f3a] disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              Report payment
-            </button>
-            {overview.youOweHelpkey.bookingsCount > 0 && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs">
+            {overview.youOweHelpkey.bookingsCount > 0 ? (
               <button
                 type="button"
                 onClick={() =>
@@ -724,38 +719,72 @@ export function OwnerFinancesWorkspace({
                     awaitingCategory: null,
                   })
                 }
-                className="text-xs font-semibold text-[#755a1a] hover:underline"
+                className="font-semibold text-[#755a1a] hover:underline"
               >
-                View dues bookings
+                View dues bookings →
               </button>
+            ) : (
+              <span className="text-slate-500">
+                Commission on pay-at-hotel stays appears here.
+              </span>
             )}
           </div>
         </article>
 
-        {/* 4. Prepared · payment not yet recorded */}
-        <article className="flex flex-col justify-between rounded-2xl border border-[#e6c277]/60 bg-[#fbf5e8]/60 p-5 shadow-2xs">
+        {/* 4. Queued for payout */}
+        <article
+          className={`flex flex-col justify-between rounded-2xl border p-4 shadow-2xs ${
+            overview.preparedPayouts.count > 0
+              ? "border-[#e6c277]/60 bg-[#fbf5e8]/60"
+              : "border-[#ede7dc] bg-white"
+          }`}
+        >
           <div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-[#755a1a]">
-                Prepared · payment not yet recorded
+              <span
+                className={`text-xs font-bold uppercase tracking-wider ${
+                  overview.preparedPayouts.count > 0
+                    ? "text-[#755a1a]"
+                    : "text-slate-500"
+                }`}
+              >
+                Queued for payout
               </span>
-              <span className="grid h-8 w-8 place-items-center rounded-xl bg-white text-[#9a6b18]">
-                <FileText className="h-4 w-4" />
+              <span
+                className={`grid h-7 w-7 place-items-center rounded-lg ${
+                  overview.preparedPayouts.count > 0
+                    ? "bg-white text-[#9a6b18]"
+                    : "bg-slate-100 text-slate-600"
+                }`}
+              >
+                <FileText className="h-3.5 w-3.5" />
               </span>
             </div>
-            <p className="mt-3 text-3xl font-bold tracking-tight text-[#061224]">
+            <p className="mt-2.5 text-2xl font-bold tracking-tight text-[#061224] sm:text-3xl">
               {formatCurrency(overview.preparedPayouts.totalPaise)}
             </p>
-            <p className="mt-1.5 text-xs text-[#755a1a]">
-              {overview.preparedPayouts.count} reserved payout batch
-              {overview.preparedPayouts.count === 1 ? "" : "es"} excluded from
-              Ready for payment
+            <p
+              className={`mt-1 text-xs ${
+                overview.preparedPayouts.count > 0
+                  ? "text-[#755a1a]"
+                  : "text-slate-600"
+              }`}
+            >
+              {overview.preparedPayouts.count === 0
+                ? "No payout batches in progress"
+                : `${overview.preparedPayouts.count} prepared batch${overview.preparedPayouts.count === 1 ? "" : "es"}`}
             </p>
           </div>
-          <div className="mt-4 space-y-1.5 border-t border-[#e6c277]/40 pt-3 text-xs">
+          <div
+            className={`mt-3 space-y-1 border-t pt-2.5 text-xs ${
+              overview.preparedPayouts.count > 0
+                ? "border-[#e6c277]/40"
+                : "border-slate-100"
+            }`}
+          >
             {overview.preparedPayouts.items.length === 0 ? (
-              <p className="text-slate-600">
-                No prepared payout batches awaiting payment recording.
+              <p className="text-slate-500">
+                Batches appear here while Helpkey processes the transfer.
               </p>
             ) : (
               overview.preparedPayouts.items.slice(0, 2).map((p) => (
@@ -781,13 +810,13 @@ export function OwnerFinancesWorkspace({
         </article>
       </div>
 
-      {/* Contextual Action Panel + Advisory Bank Readiness */}
-      <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
+      {/* Contextual Action Panel + Payout Bank Account */}
+      <div className="grid gap-3.5 lg:grid-cols-[1.6fr_1fr]">
         <section
           aria-label="Recommended next step"
-          className="flex flex-col items-stretch justify-between gap-4 rounded-2xl border border-[#ede7dc] bg-white p-5 shadow-2xs sm:flex-row sm:items-center"
+          className="flex flex-col items-stretch justify-between gap-3 rounded-2xl border border-[#ede7dc] bg-white p-4 shadow-2xs sm:flex-row sm:items-center"
         >
-          <div className="min-w-0 flex-1 space-y-1">
+          <div className="min-w-0 flex-1 space-y-0.5">
             <div className="flex flex-wrap items-center gap-2">
               <span
                 className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${
@@ -801,23 +830,23 @@ export function OwnerFinancesWorkspace({
                 }`}
               >
                 {overview.actionPanel.priority === "owner_action"
-                  ? "Owner action"
+                  ? "Action needed"
                   : overview.actionPanel.priority === "helpkey_review"
                     ? "Helpkey review"
                     : overview.actionPanel.priority === "automatic_waiting"
-                      ? "Automatic clearance"
+                      ? "Clearing automatically"
                       : "Up to date"}
               </span>
-              <h2 className="text-base font-bold text-[#061224]">
+              <h2 className="text-sm font-bold text-[#061224] sm:text-base">
                 {overview.actionPanel.title}
               </h2>
             </div>
-            <p className="text-sm text-slate-600">
+            <p className="text-xs leading-5 text-slate-600 sm:text-sm">
               {overview.actionPanel.description}
             </p>
           </div>
           {overview.actionPanel.primaryAction && (
-            <div>
+            <div className="shrink-0">
               {overview.actionPanel.primaryAction.kind === "report_dues" ? (
                 <button
                   type="button"
@@ -825,7 +854,7 @@ export function OwnerFinancesWorkspace({
                     setReportSeed(null);
                     setReportSheetOpen(true);
                   }}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#061224] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0b1f3a]"
+                  className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#061224] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0b1f3a] sm:text-sm"
                 >
                   {overview.actionPanel.primaryAction.label}
                 </button>
@@ -833,7 +862,7 @@ export function OwnerFinancesWorkspace({
                 overview.actionPanel.primaryAction.href ? (
                 <Link
                   href={overview.actionPanel.primaryAction.href}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#061224] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0b1f3a]"
+                  className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#061224] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0b1f3a] sm:text-sm"
                 >
                   {overview.actionPanel.primaryAction.label}
                   <ArrowUpRight className="h-4 w-4 text-[#c89b3c]" />
@@ -842,7 +871,7 @@ export function OwnerFinancesWorkspace({
                 <button
                   type="button"
                   onClick={() => updateUrl({ tab: "reports" })}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-[#061224] hover:bg-slate-50"
+                  className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#061224] hover:bg-slate-50 sm:text-sm"
                 >
                   {overview.actionPanel.primaryAction.label}
                 </button>
@@ -858,7 +887,7 @@ export function OwnerFinancesWorkspace({
                       awaitingCategory: null,
                     })
                   }
-                  className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-[#061224] hover:bg-slate-50"
+                  className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#061224] hover:bg-slate-50 sm:text-sm"
                 >
                   {overview.actionPanel.primaryAction.label}
                 </button>
@@ -867,42 +896,42 @@ export function OwnerFinancesWorkspace({
           )}
         </section>
 
-        {/* Advisory Bank Readiness */}
+        {/* Payout Bank Account */}
         <aside
-          aria-label="Bank readiness"
-          className="flex flex-col justify-between rounded-2xl border border-[#ede7dc] bg-white p-5 shadow-2xs"
+          aria-label="Payout bank account"
+          className="flex flex-col justify-between rounded-2xl border border-[#ede7dc] bg-white p-4 shadow-2xs"
         >
           <div className="flex items-start justify-between gap-3">
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <Landmark className="h-4 w-4 text-[#9a6b18]" />
+                <Landmark className="h-4 w-4 shrink-0 text-[#9a6b18]" />
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Bank readiness · advisory
+                  Payout bank account
                 </span>
               </div>
-              <p className="mt-1.5 text-sm font-bold text-[#061224]">
+              <p className="mt-1 text-sm font-bold text-[#061224]">
                 {overview.bankReadiness.status}
               </p>
               {overview.bankReadiness.maskedBank ? (
-                <p className="mt-1 text-xs text-slate-600">
+                <p className="mt-0.5 truncate text-xs text-slate-600">
                   {overview.bankReadiness.maskedBank.bankName} ·{" "}
                   {overview.bankReadiness.maskedBank.maskedAccount} (
                   {overview.bankReadiness.maskedBank.ifsc})
                 </p>
               ) : (
-                <p className="mt-1 text-xs text-slate-600">
+                <p className="mt-0.5 text-xs text-slate-600">
                   No bank account saved for current owner.
                 </p>
               )}
             </div>
             <Link
               href={overview.bankReadiness.href}
-              className="shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#061224] hover:bg-slate-50"
+              className="shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#061224] hover:bg-slate-50"
             >
               Bank details
             </Link>
           </div>
-          <p className="mt-3 text-[11px] leading-4 text-slate-500">
+          <p className="mt-2 text-[11px] leading-4 text-slate-500">
             {overview.bankReadiness.advisoryNote}
           </p>
         </aside>
@@ -960,143 +989,133 @@ export function OwnerFinancesWorkspace({
         </div>
 
         {/* Shared Filter Bar */}
-        <form
-          onSubmit={applySearchAndDates}
-          className="space-y-3 border-b border-slate-100 bg-[#fbfbf9] px-4 py-4 sm:px-6"
-        >
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(220px,1.4fr)_auto_auto_auto]">
-            <label className="relative block">
-              <span className="sr-only">Search by reference</span>
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                type="search"
-                value={searchInput}
-                onChange={(e) => setSearchDraft(e.target.value)}
-                placeholder="Search booking, payout, or transaction ref…"
-                className="min-h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm text-[#061224] outline-none focus:border-[#c89b3c] focus:ring-2 focus:ring-[#c89b3c]/20"
-              />
-            </label>
-
+        {!(tab === "reports" && reportItems.length === 0 && !hasActiveFilters && !reportsQuery.isPending) && (
+          <form
+            onSubmit={applySearchAndDates}
+            className="space-y-3 border-b border-slate-100 bg-[#fbfbf9] px-4 py-3.5 sm:px-6"
+          >
             {tab === "bookings" && (
-              <div className="flex flex-wrap gap-2">
-                <select
-                  aria-label="Filter by settlement status"
-                  value={statusFilter}
-                  onChange={(e) =>
-                    updateUrl({
-                      status: e.target.value,
-                      awaitingCategory:
-                        e.target.value === "awaiting" ||
-                        e.target.value === "all"
-                          ? awaitingCategoryFilter
-                          : null,
-                    })
-                  }
-                  className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-[#061224] outline-none focus:border-[#c89b3c]"
-                >
-                  <option value="all">All statuses</option>
-                  <option value="ready">Ready for payment</option>
-                  <option value="awaiting">Awaiting clearance</option>
-                  <option value="prepared">Prepared · unpaid</option>
-                  <option value="dues">You owe Helpkey</option>
-                  <option value="paid">Settled / paid</option>
-                  <option value="historical">Historical</option>
-                </select>
-
-                {(statusFilter === "awaiting" || statusFilter === "all") && (
-                  <select
-                    aria-label="Filter by awaiting clearance stage"
-                    value={awaitingCategoryFilter}
-                    onChange={(e) =>
-                      updateUrl({
-                        awaitingCategory: e.target.value,
-                        status:
-                          e.target.value !== "all" ? "awaiting" : statusFilter,
-                      })
-                    }
-                    className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-[#061224] outline-none focus:border-[#c89b3c]"
-                  >
-                    <option value="all">All clearance stages</option>
-                    <option value="checkout">Awaiting checkout</option>
-                    <option value="waiting_period">Waiting period</option>
-                    <option value="deduction_review">Deduction review</option>
-                    <option value="evidence_review">Evidence review</option>
-                  </select>
-                )}
-
-                <select
-                  aria-label="Filter by balance direction"
-                  value={directionFilter}
-                  onChange={(e) => updateUrl({ direction: e.target.value })}
-                  className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-[#061224] outline-none focus:border-[#c89b3c]"
-                >
-                  <option value="all">All directions</option>
-                  <option value="payable">Payable to hotel</option>
-                  <option value="dues">Owed to Helpkey</option>
-                </select>
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                {(
+                  [
+                    ["all", "All"],
+                    ["ready", "Ready"],
+                    ["awaiting", "Awaiting"],
+                    ["dues", "Dues owed"],
+                    ["prepared", "Queued"],
+                    ["paid", "Paid"],
+                  ] as const
+                ).map(([value, label]) => {
+                  const active = statusFilter === value;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() =>
+                        updateUrl({
+                          status: value,
+                          awaitingCategory:
+                            value === "awaiting" || value === "all"
+                              ? awaitingCategoryFilter
+                              : null,
+                        })
+                      }
+                      className={`shrink-0 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                        active
+                          ? "border-[#061224] bg-[#061224] text-white"
+                          : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-[#061224]"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
               </div>
             )}
 
-            {tab === "payments" && (
-              <select
-                aria-label="Filter by payment type"
-                value={typeFilter}
-                onChange={(e) => updateUrl({ type: e.target.value })}
-                className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-[#061224] outline-none focus:border-[#c89b3c]"
-              >
-                <option value="all">All payment types</option>
-                <option value="payouts">Hotel payouts</option>
-                <option value="dues_receipts">Dues receipts</option>
-                <option value="collections">Guest collections</option>
-                <option value="refunds">Refunds</option>
-              </select>
-            )}
-
-            {tab === "reports" && (
-              <select
-                aria-label="Filter by report status"
-                value={reportStatusFilter}
-                onChange={(e) => updateUrl({ reportStatus: e.target.value })}
-                className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-[#061224] outline-none focus:border-[#c89b3c]"
-              >
-                <option value="all">All report statuses</option>
-                <option value="awaiting_verification">
-                  Awaiting verification
-                </option>
-                <option value="recorded">Recorded</option>
-                <option value="rejected">Rejected</option>
-                <option value="withdrawn">Withdrawn</option>
-              </select>
-            )}
-
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-                <span>From</span>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label className="relative min-w-[200px] flex-1">
+                <span className="sr-only">Search by reference</span>
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
-                  type="date"
-                  aria-label="From date"
-                  value={fromInput}
-                  onChange={(e) => setFromDraft(e.target.value)}
-                  className="min-h-11 rounded-xl border border-slate-200 bg-white px-2.5 text-sm font-normal text-[#061224] outline-none focus:border-[#c89b3c]"
+                  type="search"
+                  value={searchInput}
+                  onChange={(e) => setSearchDraft(e.target.value)}
+                  placeholder="Search booking, payout, or transaction ref…"
+                  className="min-h-10 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm text-[#061224] outline-none focus:border-[#c89b3c] focus:ring-2 focus:ring-[#c89b3c]/20"
                 />
               </label>
-              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-                <span>To</span>
-                <input
-                  type="date"
-                  aria-label="To date"
-                  value={toInput}
-                  onChange={(e) => setToDraft(e.target.value)}
-                  className="min-h-11 rounded-xl border border-slate-200 bg-white px-2.5 text-sm font-normal text-[#061224] outline-none focus:border-[#c89b3c]"
-                />
-              </label>
-            </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+              {tab === "bookings" && statusFilter === "awaiting" && (
+                <select
+                  aria-label="Filter by awaiting clearance stage"
+                  value={awaitingCategoryFilter}
+                  onChange={(e) =>
+                    updateUrl({
+                      awaitingCategory: e.target.value,
+                      status: "awaiting",
+                    })
+                  }
+                  className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-[#061224] outline-none focus:border-[#c89b3c]"
+                >
+                  <option value="all">All awaiting stages</option>
+                  <option value="checkout">Awaiting checkout</option>
+                  <option value="waiting_period">Waiting period</option>
+                  <option value="deduction_review">Deduction review</option>
+                  <option value="evidence_review">Under review</option>
+                </select>
+              )}
+
+              {tab === "payments" && (
+                <select
+                  aria-label="Filter by payment type"
+                  value={typeFilter}
+                  onChange={(e) => updateUrl({ type: e.target.value })}
+                  className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-[#061224] outline-none focus:border-[#c89b3c]"
+                >
+                  <option value="all">All payment types</option>
+                  <option value="payouts">Hotel payouts</option>
+                  <option value="dues_receipts">Dues receipts</option>
+                  <option value="collections">Guest collections</option>
+                  <option value="refunds">Refunds</option>
+                </select>
+              )}
+
+              {tab === "reports" && (
+                <select
+                  aria-label="Filter by report status"
+                  value={reportStatusFilter}
+                  onChange={(e) => updateUrl({ reportStatus: e.target.value })}
+                  className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-[#061224] outline-none focus:border-[#c89b3c]"
+                >
+                  <option value="all">All report statuses</option>
+                  <option value="awaiting_verification">
+                    Awaiting verification
+                  </option>
+                  <option value="recorded">Recorded</option>
+                  <option value="rejected">Rejected</option>
+                  <option value="withdrawn">Withdrawn</option>
+                </select>
+              )}
+
+              <button
+                type="button"
+                aria-expanded={extraFiltersOpen}
+                onClick={() => setShowMoreFilters((v) => !v)}
+                className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
+                  extraFiltersOpen
+                    ? "border-[#061224] bg-slate-100 text-[#061224]"
+                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                <Calendar className="h-3.5 w-3.5 text-[#9a6b18]" />
+                Date range
+              </button>
+
               <button
                 type="submit"
                 disabled={dateRangeInvalid}
-                className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#061224] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0b1f3a] disabled:opacity-50"
+                className="inline-flex min-h-10 items-center justify-center rounded-xl bg-[#061224] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0b1f3a] disabled:opacity-50"
               >
                 Apply
               </button>
@@ -1104,27 +1123,66 @@ export function OwnerFinancesWorkspace({
                 <button
                   type="button"
                   onClick={clearAllFilters}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
-                  <FilterX className="h-4 w-4" />
+                  <FilterX className="h-3.5 w-3.5" />
                   Clear
                 </button>
               )}
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-            <span>
-              Dates are evaluated in <strong>{timezone}</strong> and filter the
-              list below, not the all-time overview above.
-            </span>
-            {dateRangeInvalid && (
-              <span className="font-semibold text-rose-700">
-                Select both From and To dates in chronological order.
-              </span>
+            {extraFiltersOpen && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/70 pt-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {tab === "bookings" && (
+                    <select
+                      aria-label="Filter by balance direction"
+                      value={directionFilter}
+                      onChange={(e) => updateUrl({ direction: e.target.value })}
+                      className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-[#061224] outline-none focus:border-[#c89b3c]"
+                    >
+                      <option value="all">All directions</option>
+                      <option value="payable">Payable to hotel</option>
+                      <option value="dues">Owed to Helpkey</option>
+                    </select>
+                  )}
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                    <span>From</span>
+                    <input
+                      type="date"
+                      aria-label="From date"
+                      value={fromInput}
+                      onChange={(e) => setFromDraft(e.target.value)}
+                      className="min-h-10 rounded-xl border border-slate-200 bg-white px-2.5 text-sm font-normal text-[#061224] outline-none focus:border-[#c89b3c]"
+                    />
+                  </label>
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                    <span>To</span>
+                    <input
+                      type="date"
+                      aria-label="To date"
+                      value={toInput}
+                      onChange={(e) => setToDraft(e.target.value)}
+                      className="min-h-10 rounded-xl border border-slate-200 bg-white px-2.5 text-sm font-normal text-[#061224] outline-none focus:border-[#c89b3c]"
+                    />
+                  </label>
+                </div>
+                <div className="text-xs text-slate-500">
+                  {dateRangeInvalid ? (
+                    <span className="font-semibold text-rose-700">
+                      Select both From and To dates in chronological order.
+                    </span>
+                  ) : (
+                    <span>
+                      Dates filter the list below ({timezone}), not all-time
+                      overview balances.
+                    </span>
+                  )}
+                </div>
+              </div>
             )}
-          </div>
-        </form>
+          </form>
+        )}
 
         {/* Tab 1: Booking settlements */}
         {tab === "bookings" && (
@@ -1175,6 +1233,7 @@ export function OwnerFinancesWorkspace({
               <div className="divide-y divide-slate-100">
                 {bookingItems.map((b) => {
                   const stage = stagePresentation(b.stage);
+                  const bookingStatus = bookingStatusPresentation(b.bookingStatus);
                   const primaryAmount =
                     b.stage === "ready_for_payment"
                       ? formatCurrency(b.readyForPaymentPaise)
@@ -1194,7 +1253,7 @@ export function OwnerFinancesWorkspace({
                       className="flex flex-col items-stretch justify-between gap-4 px-4 py-4 transition hover:bg-[#fbfbf9] sm:flex-row sm:items-center sm:px-6"
                     >
                       <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2.5">
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
                             onClick={() =>
@@ -1210,6 +1269,13 @@ export function OwnerFinancesWorkspace({
                             <StageIcon kind={stage.icon} />
                             {stage.label}
                           </span>
+                          {bookingStatus && (
+                            <span
+                              className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${bookingStatus.tone}`}
+                            >
+                              {bookingStatus.label}
+                            </span>
+                          )}
                           <span className="text-xs text-slate-500">
                             {formatHotelDate(b.relevantDate, timezone)}
                           </span>
@@ -1352,17 +1418,16 @@ export function OwnerFinancesWorkspace({
                         {a.transactionReference
                           ? ` · Ref: ${a.transactionReference}`
                           : ""}
-                        {" · "}
-                        {a.bookingReferences.length} booking
-                        {a.bookingReferences.length === 1 ? "" : "s"} (
-                        {a.bookingReferences
-                          .slice(0, 3)
-                          .map((b) => b.reference)
-                          .join(", ")}
-                        {a.bookingReferences.length > 3
-                          ? ` +${a.bookingReferences.length - 3}`
-                          : ""}
-                        )
+                        {a.bookingReferences.length === 1
+                          ? ` · ${a.bookingReferences[0]?.reference}`
+                          : ` · ${a.bookingReferences.length} bookings (${a.bookingReferences
+                              .slice(0, 3)
+                              .map((b) => b.reference)
+                              .join(", ")}${
+                              a.bookingReferences.length > 3
+                                ? ` +${a.bookingReferences.length - 3}`
+                                : ""
+                            })`}
                       </p>
                     </div>
 
@@ -1429,25 +1494,12 @@ export function OwnerFinancesWorkspace({
         {/* Tab 3: Reported payments */}
         {tab === "reports" && (
           <div role="tabpanel" aria-label="Reported payments">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-[#fbf5e8]/40 px-4 py-3 text-xs text-[#755a1a] sm:px-6">
-              <div className="flex items-center gap-2">
-                <Info className="h-4 w-4 shrink-0" />
-                <span>
-                  Reported payments are pending owner submissions and remain
-                  separate from confirmed receipts until verified by Helpkey.
-                </span>
-              </div>
-              <button
-                type="button"
-                disabled={!overview.youOweHelpkey.canReportPayment}
-                onClick={() => {
-                  setReportSeed(null);
-                  setReportSheetOpen(true);
-                }}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-[#061224] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0b1f3a] disabled:opacity-45"
-              >
-                Report payment
-              </button>
+            <div className="flex items-center gap-2 border-b border-slate-100 bg-[#fbf5e8]/40 px-4 py-3 text-xs text-[#755a1a] sm:px-6">
+              <Info className="h-4 w-4 shrink-0" />
+              <span>
+                Your submitted payment reports stay separate from confirmed
+                receipts until verified by Helpkey.
+              </span>
             </div>
 
             {reportsQuery.isPending ? (

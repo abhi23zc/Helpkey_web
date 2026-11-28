@@ -1,16 +1,17 @@
-import { categories, categoryLabels, type Deductions } from "./deductions";
+import { categories, deductionItem, categoryLabels, type Deductions } from "./deductions";
 export type DeductionDraft = Record<
   (typeof categories)[number],
   {
     choice: "unknown" | "amount" | "zero" | "not_applicable";
     amount: string;
     reason: string;
+    reference?: string;
   }
 >;
 export function deductionDraft(items: Deductions): DeductionDraft {
   return Object.fromEntries(
     categories.map((k) => {
-      const item = items[k];
+      const item = deductionItem(items, k);
       return [
         k,
         {
@@ -24,6 +25,7 @@ export function deductionDraft(items: Deductions): DeductionDraft {
             item.status === "amount" && item.amountPaise > 0
               ? String(item.amountPaise / 100)
               : "",
+          reference: item.status === "unknown" ? "" : item.reference ?? "",
           reason: item.status === "unknown" ? "" : item.reason,
         },
       ];
@@ -60,9 +62,12 @@ export function draftDeductionTotal(draft: DeductionDraft): number | null {
 export function assessmentFromDraft(
   draft: DeductionDraft,
   grossPaise: number,
+  duesRecovery = false,
 ): Deductions {
+  const separate = draft.tcs.choice !== "not_applicable" || draft.tcs.reason !== "Not recorded separately in this historical assessment.";
+  const keys = separate ? categories.filter(k => k !== "statutory") : categories.filter(k => k !== "tcs" && k !== "tds");
   const items = Object.fromEntries(
-    categories.map((k) => {
+    keys.map((k) => {
       const item = draft[k],
         reason = item.reason.trim();
       if (item.choice === "unknown")
@@ -71,11 +76,14 @@ export function assessmentFromDraft(
         throw Error(
           `Add a reason of 3–500 characters for ${categoryLabels[k].toLowerCase()}.`,
         );
+      if ((k === "tcs" || k === "tds") && !item.reference?.trim()) throw Error(`Add a supporting reference for ${categoryLabels[k]}.`);
+      const reference = item.reference?.trim() ? { reference: item.reference.trim() } : {};
       return [
         k,
         item.choice === "not_applicable"
-          ? { status: "not_applicable", reason }
+          ? { status: "not_applicable", reason, ...reference }
           : {
+              ...reference,
               status: "amount",
               amountPaise:
                 item.choice === "zero" ? 0 : parseDeductionAmount(item.amount),
@@ -84,8 +92,9 @@ export function assessmentFromDraft(
       ];
     }),
   ) as Deductions;
+  if (separate) items.statutory = { status: "not_applicable", reason: "TCS and TDS recorded separately." };
   const total = draftDeductionTotal(draft)!;
-  if (total >= grossPaise)
+  if (!duesRecovery && total >= grossPaise)
     throw Error("Deductions must leave a positive hotel payment.");
   return items;
 }

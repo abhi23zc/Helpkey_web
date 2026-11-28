@@ -134,7 +134,15 @@ export function duesPosition(
     );
   else {
     try {
-      expected = assess(bookingId, b, agreement, proof, sources);
+      expected = assess(
+        bookingId,
+        b,
+        agreement,
+        proof,
+        sources,
+        state?.settlementResolution,
+        state?.duesAssessment,
+      );
     } catch {
       reasons.push("Financial evidence cannot be verified. Review accounting.");
     }
@@ -162,6 +170,7 @@ export function duesPosition(
     reasons.push("The accounting summary differs from its journal.");
   if (expected) {
     reasons.push(...expected.reasons);
+    if (expected.unresolvedDuesDeductions) reasons.push("Review settlement deductions, TCS and TDS before recording a hotel payment.");
     const recognition = journal.find((j) => j.id === state.recognitionId);
     if (
       expected.status === "recognized" &&

@@ -50,3 +50,33 @@ external provider credentials, or individual hotel setup.
 - The three deployment secret names exist in GitHub, and the most recent
   existing production deployment succeeded. Secret values and current VPS
   configuration were not inspected. No code was pushed or deployed by this review.
+
+## Unified admin finances rollout
+
+The admin workspace is enabled by default. Set `ADMIN_UNIFIED_FINANCES=0` on
+the web service to retain the separate legacy pages during rollout or rollback.
+The switch changes navigation only; existing financial commands and records are
+preserved.
+
+1. Deploy `firestore.indexes.json` to the intended Firebase project and wait
+   until every admin summary, queue, search, and aggregate index is READY.
+   Aggregate indexes must include every summed field, including the global
+   totals; emulator tests do not enforce cloud composite-index requirements.
+2. Rebuild and deploy web and projection workers together. Workers must recognize
+   the `admin_finance` job kind. Use the existing queue Redis/outbox deployment.
+3. Enqueue all hotel summaries with
+   `npm run projection:backfill -- --kind=admin_finance --restart`.
+   This command queues work; wait for workers to finish before verification.
+4. Run `npm run projection:backfill -- --kind=admin_finance --verify` and inspect
+   the finance coverage banner, projection errors, and remaining dirty records.
+   Verification scans every property independently of the backfill checkpoint.
+   Existing accounting issues remain visible and excluded from verified ready
+   amounts; backfilling does not repair journal data or move money.
+5. Run the read-only query planner audit using
+   `npx tsx --env-file=.env.local scripts/audit-firestore-indexes.ts --explain --label-prefix=admin-finances. --project=<configured-project-id> --output=/tmp/admin-finance-index-audit.json`.
+   Require no planner errors before enabling the workspace.
+6. Enable the new navigation by removing the rollback switch or setting it to
+   `1`, then smoke-test report verification, payout previews, settings, and
+   legacy record links. Monitor `admin_finances.refresh_failed`, API errors,
+   projection job failures, and coverage. Roll back navigation with the switch
+   if needed; do not delete financial records or indexes.

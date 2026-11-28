@@ -1,4 +1,5 @@
 "use client";
+import { deductionItem, deductionCategories } from "@/lib/payouts/deductions";
 
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -30,12 +31,16 @@ import type {
 const categories = [
   "commissionTax",
   "statutory",
+  "tcs",
+  "tds",
   "gatewayFees",
   "other",
 ] as const;
 const labels = {
   commissionTax: "Commission tax",
-  statutory: "Statutory deductions",
+  statutory: "Historical statutory deduction",
+  tcs: "TCS",
+  tds: "TDS",
   gatewayFees: "Gateway fees",
   other: "Other adjustments",
 };
@@ -412,6 +417,9 @@ function PayoutCard({
       >
         View statement <ArrowRight className="size-4" />
       </a>
+      <a className={`${button} ml-2 mt-4`} href={owner
+        ? `/api/partner/properties/${encodeURIComponent(p.propertyId)}/payouts/${encodeURIComponent(p.id)}/statement?format=csv`
+        : `/api/admin/payouts/${encodeURIComponent(p.id)}/statement?propertyId=${encodeURIComponent(p.propertyId)}&format=csv`}>Accountant CSV</a>
       <details className="mt-5 border-t border-slate-100 pt-4">
         <summary className={disclosure}>
           View payout details
@@ -442,8 +450,8 @@ function PayoutCard({
                 Hotel payable {money(b.grossPaise)} − deductions{" "}
                 {money(b.deductionsPaise)} = {money(b.finalPaise)}
               </p>
-              {categories.map((k) => {
-                const item = b.assessment.items[k];
+              {deductionCategories(b.assessment.items).map((k) => {
+                const item = deductionItem(b.assessment.items, k);
                 return (
                   <p key={k} className="text-slate-600">
                     {labels[k]}:{" "}
@@ -1323,7 +1331,7 @@ export function PayoutWorkspace({
                                 )}
                               </div>
                             </details>
-                            {!p.baseReasons.length && !ready(p) && (
+                            {!(p.assessmentBlockers ?? p.baseReasons).length && (!p.duesRecovery || p.deductionsPaise === null) && !ready(p) && (
                               <AssessmentEditor
                                 key={`${p.bookingId}-${p.assessment?.version ?? 0}`}
                                 position={p}

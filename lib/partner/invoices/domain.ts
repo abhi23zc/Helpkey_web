@@ -1,3 +1,5 @@
+import { roundedRatio } from "@/lib/finance-settings/calculations";
+import type { TaxSnapshot } from "@/lib/finance-settings/booking-tax";
 import { z } from "zod";
 import { ApiException } from "../../api/errors";
 import type { BillingEntry } from "../billing/domain";
@@ -96,7 +98,39 @@ export type SourceLine = {
   id: string;
   description: string;
   amountPaise: number;
+  savedTax?: NonNullable<ReturnType<typeof invoiceTaxParticular>>;
+  gstRuleVersion?: string;
 };
+export function invoiceTaxParticular(snapshot: Pick<TaxSnapshot, "lines" | "preTaxPaise" | "ruleVersion">) {
+  const result = { taxablePaise: snapshot.preTaxPaise, cgstPaise: 0, sgstPaise: 0, igstPaise: 0, cgstRate: 0, sgstRate: 0, igstRate: 0 };
+  const rates = new Map<string, number>();
+  for (const entry of snapshot.lines) for (const component of entry.components) {
+    const name = component.name.toLowerCase();
+    if (!component.basisPoints && !component.amountPaise) continue;
+    if (name !== "cgst" && name !== "sgst" && name !== "igst") throw Error("The saved GST component requires invoice review.");
+    if (rates.has(name) && rates.get(name) !== component.basisPoints) throw Error("The saved GST rates require separate invoice lines.");
+    rates.set(name, component.basisPoints);
+    result[`${name}Paise`] += component.amountPaise;
+    result[`${name}Rate`] = component.basisPoints / 100;
+  }
+  return result;
+}
+const taxAmountFields = ["taxablePaise", "cgstPaise", "sgstPaise", "igstPaise"] as const;
+export function allocateSavedInvoiceTax(saved: NonNullable<SourceLine["savedTax"]>, amountPaise: number) {
+  const total = taxAmountFields.reduce((n, key) => n + saved[key], 0);
+  if (!Number.isSafeInteger(amountPaise) || amountPaise < 0 || amountPaise > total) throw Error("The tax adjustment exceeds the saved source.");
+  if (total === 0) return saved;
+  const result = { ...saved };
+  let before = 0, allocated = 0;
+  for (const key of taxAmountFields) {
+    before += saved[key];
+    const through = roundedRatio(amountPaise, before, total);
+    result[key] = through - allocated;
+    allocated = through;
+  }
+  return result;
+}
+
 export type ClaimState = {
   claims: Record<string, number>;
   reductionClaims: Record<string, number>;
@@ -142,11 +176,17 @@ export function documentSources(
     if (!root) throw new Error("Missing original billing entry");
     const first = rootOf(root);
     const id = `entry:${first.id}`;
-    const line = groups.get(id) ?? {
+    const line: SourceLine = groups.get(id) ?? {
       id,
       description: first.description || "Hotel charge",
       amountPaise: 0,
     };
+    const savedTax = first.details?.pricing?.roomTaxSnapshot as TaxSnapshot | undefined;
+    if (savedTax) {
+      if (e.id !== first.id) throw Error("An extension with saved GST needs an approved adjustment.");
+      line.savedTax = invoiceTaxParticular(savedTax);
+      line.gstRuleVersion = savedTax.ruleVersion;
+    }
     line.amountPaise += e.amountPaise;
     groups.set(id, line);
   }
@@ -154,6 +194,7 @@ export function documentSources(
     (r: RecordData) =>
       r.settlement === "included" || (r.agreementVersion !== 2 && !r.quote),
   );
+  const paidExtras: RecordData[] = (b.customizations ?? []).filter((r: RecordData) => r.settlement === "paid" && r.quote?.paymentStatus === "paid" && r.quote?.taxSnapshot);
   const extraTotal = extras.reduce((n, r) => n + (r.totalPaise ?? 0), 0);
   const declined = extras
     .filter((r) => r.status === "declined")
@@ -167,17 +208,32 @@ export function documentSources(
     )
   )
     throw new Error("Booked extra source history does not reconcile");
-  const lines = [
-    {
+  const roomTax = b.roomTaxSnapshot as TaxSnapshot | null | undefined;
+  const roomGroups = new Map<string, TaxSnapshot["lines"]>();
+  for (const line of roomTax?.lines ?? []) {
+    const key = JSON.stringify(line.band.components.map(c => [c.name, c.basisPoints]));
+    roomGroups.set(key, [...(roomGroups.get(key) ?? []), line]);
+  }
+  const savedRoomLines = Array.from(roomGroups.values()).map((group, index) => ({
+    id: roomGroups.size === 1 ? "booking" : `booking:gst:${index + 1}`,
+    description: roomGroups.size === 1 ? "Reserved accommodation" : `Reserved accommodation · GST group ${index + 1}`,
+    amountPaise: group.reduce((total, line) => total + line.totalPaise, 0),
+    gstRuleVersion: roomTax!.ruleVersion,
+    savedTax: invoiceTaxParticular({ lines: group, preTaxPaise: group.reduce((total, line) => total + line.preTaxPaise, 0), ruleVersion: roomTax!.ruleVersion }),
+  }));
+  const lines: SourceLine[] = [
+    ...(savedRoomLines.length && !b.customerFeePaise ? savedRoomLines : [{
       id: "booking",
       description: "Reserved accommodation",
       amountPaise: (b.totalPaise ?? 0) - extraTotal,
-    },
+    }]),
     ...extras.map((r) => ({
       id: `extra:${r.id}`,
       description: r.name || r.title || "Booked extra",
       amountPaise: r.status === "declined" ? 0 : r.totalPaise,
+      ...(r.taxSnapshot && r.status !== "declined" ? { savedTax: invoiceTaxParticular(r.taxSnapshot), gstRuleVersion: r.taxSnapshot.ruleVersion } : {}),
     })),
+    ...paidExtras.map(r => ({ id: `service:${r.id}`, description: r.name || "Paid add-on", amountPaise: r.quote.amountPaise, savedTax: invoiceTaxParticular(r.quote.taxSnapshot), gstRuleVersion: r.quote.taxSnapshot.ruleVersion })),
     ...groups.values(),
   ];
   const linked = new Map<string, number>();
@@ -191,6 +247,7 @@ export function documentSources(
     if (!line || amount > 0 || line.amountPaise + amount < 0)
       throw new Error("Invalid linked accommodation reduction");
     line.amountPaise += amount;
+    if (line.savedTax) line.savedTax = allocateSavedInvoiceTax(line.savedTax, line.amountPaise);
   }
   return lines;
 }
@@ -207,6 +264,7 @@ export function validateParticular(
   p: Particular,
   amount: number,
   s: InvoiceSettings,
+  savedTax?: SourceLine["savedTax"],
 ) {
   const errors: string[] = [];
   if (particularsTotal(p) !== amount)
@@ -223,8 +281,11 @@ export function validateParticular(
       p.igstRate)
   )
     errors.push("Ordinary invoices cannot collect GST or claim input credit.");
+  if (savedTax && Object.entries(savedTax).some(([key, value]) => p[key as keyof typeof savedTax] !== value)) {
+    errors.push("Invoice particulars must use the saved GST amounts and component rates.");
+  }
   if (s.registration === "registered") {
-    if (!p.cgstRate && !p.igstRate)
+    if (!savedTax && !p.cgstRate && !p.igstRate)
       errors.push(
         "Exempt and zero-rated treatments are unavailable in this phase.",
       );
@@ -232,7 +293,7 @@ export function validateParticular(
       errors.push(
         "Mixed interstate and intrastate tax components are unsupported.",
       );
-    if (p.cgstRate !== p.sgstRate || p.cgstPaise !== p.sgstPaise)
+    if (p.cgstRate !== p.sgstRate || (!savedTax && p.cgstPaise !== p.sgstPaise))
       errors.push("CGST and SGST particulars must agree.");
     if (
       p.placeOfSupplyCode === s.stateCode
@@ -245,7 +306,7 @@ export function validateParticular(
       ["sgstPaise", "sgstRate"],
       ["igstPaise", "igstRate"],
     ] as const) {
-      if (Math.round((p.taxablePaise * p[rateKey]) / 100) !== p[amountKey])
+      if (!savedTax && Math.round((p.taxablePaise * p[rateKey]) / 100) !== p[amountKey])
         errors.push(
           `Unsupported ${rateKey} rounding or inconsistent tax amount.`,
         );

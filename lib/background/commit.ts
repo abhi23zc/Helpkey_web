@@ -20,7 +20,21 @@ export function withBackgroundDelivery(db: Firestore, delivery?: Delivery): Fire
   }
   function writer<T extends Transaction | WriteBatch>(target: T, records: Map<string, DeliveryRecord>): T {
     const accountingBookings = new Set<string>();
+    const bookingProperties = new Map<string, string>();
     const proxy: T = new Proxy(target, { get(object, key) {
+      if (key === "get" || key === "getAll") return async (...args: unknown[]) => {
+        const read = Reflect.get(object, key) as (...args: unknown[]) => Promise<FirebaseFirestore.DocumentSnapshot | FirebaseFirestore.QuerySnapshot | FirebaseFirestore.DocumentSnapshot[]>;
+        const result = await Reflect.apply(read, object, args);
+        const docs = Array.isArray(result) ? result : "docs" in result ? result.docs : [result];
+        for (const doc of docs) {
+          if (!doc?.exists) continue;
+          const data = doc.data()!;
+          const collection = doc.ref.parent.id;
+          const bookingId = collection === "bookings" || collection === "bookingFinanceAgreementsV1" ? doc.id : data.bookingId;
+          if (typeof bookingId === "string" && typeof data.propertyId === "string") bookingProperties.set(bookingId, data.propertyId);
+        }
+        return result;
+      };
       if (key === "commit" && "commit" in object) return async () => { const result = await object.commit(); await deliver(records); return result; };
       if (["set", "create", "update"].includes(String(key))) return (ref: DocumentReference, value: unknown, ...rest: unknown[]) => {
         let data = value;
@@ -52,7 +66,8 @@ export function withBackgroundDelivery(db: Firestore, delivery?: Delivery): Fire
           const bookingId = collection === "bookings" ? id : ["paymentAttempts", "propertyPayments", "refunds"].includes(collection) ? input.bookingId : collection === "bookingFinanceAgreementsV1" ? id : null;
           if (typeof bookingId === "string" && bookingId && !accountingBookings.has(bookingId)) {
             accountingBookings.add(bookingId);
-            const outboxId = enqueueAccounting(db, object, bookingId);
+            const propertyId = typeof input.propertyId === "string" ? input.propertyId : bookingProperties.get(bookingId);
+            const outboxId = enqueueAccounting(db, object, bookingId, propertyId);
             records.set(`projectionOutbox/${outboxId}`, { collection: "projectionOutbox", id: outboxId });
           }
         }

@@ -25,7 +25,7 @@ export const ownerFinanceCollections = {
   overview: "hotelOwnerFinanceOverviewV1",
 } as const;
 
-export const PROJECTION_VERSION = 1;
+export const PROJECTION_VERSION = 2;
 
 export type OwnerFinanceBookingDoc = ClassifiedBookingFinance & {
   searchTokens: string[];
@@ -393,6 +393,17 @@ export function markOwnerFinanceDirty(
       propertyId,
       dirty: true,
       ...(options.activityDirty ? { activityDirty: true } : {}),
+      updatedAt: FieldValue.serverTimestamp(),
+    },
+    { merge: true },
+  );
+  writer.set(
+    db.collection("hotelAdminFinanceSummaryV1").doc(propertyId),
+    {
+      propertyId,
+      dirty: true,
+      coverageComplete: false,
+      freshness: "stale",
       updatedAt: FieldValue.serverTimestamp(),
     },
     { merge: true },

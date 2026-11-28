@@ -1,6 +1,7 @@
 import { actorFromRequest, withApiHandler } from "@/lib/api/handler";
 import { readPayouts } from "@/lib/payouts/service";
 import {
+  accountantCsvResponse,
   settlementResponse,
   settlementStatement,
 } from "@/lib/payouts/statement";
@@ -16,6 +17,7 @@ export const GET = withApiHandler(
       false,
       (await context.params).payoutId,
     );
+    if (new URL(request.url).searchParams.get("format") === "csv") return accountantCsvResponse(view.payouts[0]);
     return settlementResponse(settlementStatement(view.payouts[0]));
   },
   {

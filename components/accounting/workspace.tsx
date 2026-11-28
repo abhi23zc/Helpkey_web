@@ -61,6 +61,8 @@ const labels: Record<string, string> = {
 const accountLabels: Record<string, string> = {
   external_payment_clearing: "External payment clearing",
   deduction_commissionTax: "Commission tax clearing",
+  deduction_tcs: "TCS clearing",
+  deduction_tds: "TDS clearing",
   deduction_statutory: "Statutory deductions clearing",
   deduction_gatewayFees: "Gateway fees clearing",
   deduction_other: "Other deductions clearing",

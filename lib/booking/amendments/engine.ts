@@ -163,6 +163,7 @@ export async function prepareProposal(
       paymentMode: policy.paymentMode,
       depositBasisPoints: policy.depositBasisPoints,
     },
+    b,
   );
   const published = breakdown(evaluated);
   const price = fixed
@@ -524,12 +525,16 @@ export async function prepareProposal(
           : 0;
   }
   credit = Math.max(0, credit);
-  const requiredAdvancePaise = requiredAdvance(
-    price.accepted.totalPaise,
-    policy,
-  );
-  const amountToCollectPaise = Math.max(0, requiredAdvancePaise - credit);
   const extras = b.extrasTotalPaise ?? 0;
+  const eligibleExtras = Math.max(0, extras - (b.customizationCreditPaise ?? 0));
+  const combinedAdvance = !!policy.hotelAdvance;
+  const requiredTotalAdvance = requiredAdvance(price.accepted.totalPaise + (combinedAdvance ? eligibleExtras : 0), policy);
+  const remainingExtras = Math.max(0, eligibleExtras - initialServicesPaidPaise);
+  const amountToCollectPaise = Math.max(0, requiredTotalAdvance - credit - (combinedAdvance ? initialServicesPaidPaise : 0));
+  const amendmentServiceAmountPaise = combinedAdvance ? Math.min(amountToCollectPaise, remainingExtras) : 0;
+  const requiredAdvancePaise = combinedAdvance
+    ? Math.max(0, requiredTotalAdvance - initialServicesPaidPaise - amendmentServiceAmountPaise)
+    : requiredTotalAdvance;
   const services = supplementalFinancials(
     b.customizations ?? [],
     b.stayPaymentReceipts,
@@ -561,6 +566,7 @@ export async function prepareProposal(
         .slice(0, 10),
     ),
     ...price.accepted,
+    roomTaxSnapshot: fixed?.patch.roomTaxSnapshot ?? (price.retainedDifferencePaise ? b.roomTaxSnapshot ?? null : evaluated.roomTaxSnapshot),
     ...guestPatch(b, input),
     roomType: {
       id: input.roomTypeId,
@@ -575,9 +581,9 @@ export async function prepareProposal(
     roomTotalPaise: price.accepted.totalPaise,
     totalPaise: price.accepted.totalPaise + extras,
     extrasTotalPaise: extras,
-    payableNowPaise:
-      requiredAdvancePaise +
-      (policy.paymentMode === "pay_at_property" ? 0 : extras),
+    payableNowPaise: combinedAdvance
+      ? requiredTotalAdvance
+      : requiredAdvancePaise + (policy.paymentMode === "pay_at_property" ? 0 : extras),
     balanceDuePaise: Math.max(0, price.accepted.totalPaise - credit),
     amenitySnapshot: amenities,
     breakfastIncluded: fixed
@@ -608,6 +614,7 @@ export async function prepareProposal(
     creditPaise: credit,
     requiredAdvancePaise,
     amountToCollectPaise,
+    amendmentServiceAmountPaise,
     hotelBalancePaise: Math.max(
       0,
       price.accepted.totalPaise - Math.max(credit, requiredAdvancePaise),

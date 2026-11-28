@@ -723,6 +723,7 @@ export function BookingCheckout({
         travelerPreferences: preferences,
         expectedTotalPaise: quote.totalPaise,
         quoteFingerprint: quote.fingerprint,
+        quoteExpiresAt: quote.expiresAt,
         paymentMethod:
           quote.ratePlan.paymentMode === "pay_at_property"
             ? "pay_at_property"
@@ -2007,7 +2008,7 @@ function PriceBreakdown({ quote }: { quote: Quote }) {
         </span>
       </div>
       <div className="flex justify-between gap-3">
-        <span>Taxes & fees</span>
+        <span>Room GST</span>
         <span>{money(quote.taxPaise, quote.currency)}</span>
       </div>
       {quote.customerFeePaise > 0 && (

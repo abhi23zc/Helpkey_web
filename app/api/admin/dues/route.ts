@@ -7,7 +7,7 @@ export const GET = withApiHandler(
       uid = actorFromRequest().uid;
     return Response.json(
       propertyId
-        ? await readDues(uid, propertyId, false, null, params.get("reportsAfter"))
+        ? await readDues(uid, propertyId, false, null, params.get("reportsAfter"), params.get("reportId"))
         : await duesHotels(uid, params.get("after")),
     );
   },

@@ -1,3 +1,4 @@
+import { prepareEnforcementUpdate } from "../dues/enforcement";
 import {
   FieldValue,
   type Firestore,
@@ -160,7 +161,15 @@ export async function processAccounting(
       });
       return;
     }
-    const result = assess(bookingId, b, agreement, proof, sources);
+    const result = assess(
+      bookingId,
+      b,
+      agreement,
+      proof,
+      sources,
+      evidence.state?.settlementResolution,
+      evidence.state?.duesAssessment,
+    );
     if (result.effects.length > 150)
       throw Error("ACCOUNTING_SOURCE_LIMIT_REQUIRES_REVIEW");
     const existing = result.effects.length
@@ -248,7 +257,15 @@ export async function processAccounting(
     const base = totals(baseEvents);
     let recognition = result.recognition;
     const reasons = [...new Set([...result.reasons, ...extraReasons])];
-    if (extraReasons.length) {
+    const paidThroughPayout = journal.some(e => e.type === "payout");
+    const postedDuesCharges = previous?.lines.some(l => l.account.startsWith("deduction_") && l.creditPaise > 0);
+    const changingRecoveryPath = (paidThroughPayout && result.duesRecovery) ||
+      (postedDuesCharges && journal.some(e => e.type === "dues_payment") && !result.duesRecovery);
+    if (changingRecoveryPath) {
+      reasons.push("A verified settlement already used a different recovery path. Reconcile it before recovering another charge.");
+      recognition = previous?.lines ?? [];
+    }
+    if (extraReasons.length && !changingRecoveryPath) {
       recognition = [];
       if (base.pending_online < 0)
         recognition.push(
@@ -373,6 +390,10 @@ export async function processAccounting(
           ? targetLines
           : [line("commission_unallocated"), line("commission_income")],
       });
+      const applyEnforcement = await prepareEnforcementUpdate(db, tx, b.propertyId, [{
+        bookingId, confirmedAt: b.financeConfirmedAt, duesPaise: summary([...journal, ...additions]).duesPaise, allowDecrease: !reasons.length && result.status === "recognized" && !result.unresolvedDuesDeductions,
+      }]);
+      applyEnforcement();
       for (const event of additions) {
         assertBalanced(event.lines);
         tx.create(db.collection(journalCollection).doc(event.id), event);

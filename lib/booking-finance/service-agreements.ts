@@ -58,9 +58,9 @@ export async function prepareServiceAgreements(
         pending.push(
           createServiceAgreement(original.data() as Agreement, r, {
             category,
-            preTaxPaise: Number.isSafeInteger(r.preTaxPaise)
+            preTaxPaise: r.quote?.taxSnapshot?.preTaxPaise ?? (Number.isSafeInteger(r.preTaxPaise)
               ? r.preTaxPaise
-              : null,
+              : null),
             actorId,
             reason:
               "Accepted hotel service linked to its saved booking terms and property catalog.",

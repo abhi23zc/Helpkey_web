@@ -3,7 +3,7 @@ export type CancellationTerms = { freeCancellation: boolean; deadline: string | 
 export type SearchOffer = {
   roomTypeId: string; ratePlanId: string; roomName: string | null;
   beds: { bedType: string; count: number }[]; amenityCodes: string[];
-  payableNowPaise?: number; balanceDuePaise?: number; totalPaise: number; subtotalPaise: number; taxPaise: number; customerFeePaise: number;
+  payableNowPaise?: number; balanceDuePaise?: number; totalPaise: number; subtotalPaise: number; taxPaise: number; taxBasisPoints?: number; customerFeePaise: number;
   breakfastIncluded: boolean; cancellation: CancellationTerms;
   startAt: string; endAt: string; timezone: string; nights: number; durationMinutes: number;
   bookingMode: "overnight" | "hourly"; validUntil: number;

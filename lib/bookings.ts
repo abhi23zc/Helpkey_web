@@ -1,3 +1,7 @@
+import { approvedRule, priceRoomTax, priceBookingExtras, taxCalculationFacts } from "@/lib/finance-settings/booking-tax";
+import { enforceMarketplaceDues } from "@/lib/dues/enforcement";
+import { bookingFinancePolicy } from "@/lib/finance-settings/booking-policy";
+import { applyGuestPaymentPolicy } from "@/lib/finance-settings/payments";
 import { prepareCancellationReceipts } from "@/lib/booking/amendments/refunds";
 import { releaseAttempt } from "@/lib/booking/amendments/service";
 import {
@@ -215,7 +219,14 @@ export function bookingError(error: unknown) {
     PAYMENT_MISMATCH: "Payment details did not match this booking.",
     DURATION_NOT_PRICED: "This stay duration is not priced. Choose another duration.",
     WHOLE_HOUR_DURATION_REQUIRED: "Choose a whole-hour stay duration.",
+    ROOM_GST_CATEGORY_REQUIRES_REVIEW: "GST setup is incomplete for this stay type. Choose another room price or contact the hotel.",
+    TAX_CLASSIFICATION_REQUIRES_REVIEW: "This price needs an approved tax classification. Choose another rate or ask the hotel to review it.",
+    TAX_BAND_REQUIRES_REVIEW: "This price is outside the approved tax bands. Choose another rate or ask the hotel to review it.",
+    TAX_RULE_OUTSIDE_EFFECTIVE_DATES: "Approved tax settings are unavailable for these dates. Choose another stay or contact the hotel.",
     QUOTE_CHANGED: "The price or stay rules changed. Review your quote and try again.",
+    HOTEL_DUES_PAYMENT_RESTRICTED: "This hotel currently accepts fully prepaid bookings only. Choose full online payment or another hotel.",
+    HOTEL_DUES_MARKETPLACE_PAUSED: "New marketplace bookings for this hotel are temporarily paused. Existing reservations remain available.",
+    HOTEL_PAYMENT_OPTION_NOT_AVAILABLE: "The hotel no longer permits this payment option. Refresh and choose another rate plan.",
     INVENTORY_CUTOVER_REQUIRED: "Hourly booking is not enabled for this property yet.",
     INVALID_LOCAL_TIME: "Choose a valid local arrival and departure time.",
     CHECK_IN_IN_PAST: "Choose a future check-in date.",
@@ -262,7 +273,7 @@ export async function quoteWithTiming(input: z.input<typeof bookingInput>): Prom
   return { quote, timing };
 }
 
-async function buildQuote(input: BookingInput, timing: QuoteTiming, staffUid?: string, walkIn?: { arrivalTime: string }) {
+async function buildQuote(input: BookingInput, timing: QuoteTiming, staffUid?: string, walkIn?: { arrivalTime: string }, negotiatedPaise?: number) {
   let stage = performance.now();
   const propertyRead = (async () => {
     const started = performance.now();
@@ -292,7 +303,9 @@ async function buildQuote(input: BookingInput, timing: QuoteTiming, staffUid?: s
     throw new Error("ROOM_CAPACITY_EXCEEDED");
   }
 
-  const evaluated = evaluateStay(input, propertyData ?? {}, roomData, await withDatePrices(property.id, rate.id, rateData, input), Date.now(), walkIn);
+  const [datedRate, financePolicy] = await Promise.all([withDatePrices(property.id, rate.id, rateData, input), bookingFinancePolicy(property.id)]);
+  const rule = approvedRule(financePolicy.effective, Date.now(), financePolicy.previousGst);
+  const evaluated = priceRoomTax(evaluateStay(input, propertyData ?? {}, roomData, { ...datedRate, taxBasisPoints: 0 }, Date.now(), walkIn), datedRate, rule, { negotiatedPaise });
   if (input.bookingMode === "hourly" && propertyData.inventoryEngine !== "interval_v1") throw new Error("INVENTORY_CUTOVER_REQUIRED");
   const nights = dateRange(evaluated.checkIn, evaluated.checkOut);
   const inventory = asNumber(roomData.totalInventory, 0);
@@ -314,11 +327,19 @@ async function buildQuote(input: BookingInput, timing: QuoteTiming, staffUid?: s
   if (rateData.cancellationPolicyId && (!policyData || policyData.propertyId !== property.id || policyData.status !== "active")) throw new Error("RATE_NOT_AVAILABLE");
   const includedAmenities = await amenitySnapshotFor(propertyData ?? {}, roomData, rateData, ref => ref.get());
   const offerings = await offeringsFor(property.id);
-  const customizations = selectedRequests(offerings, input.customizationSelections, room.id, evaluated.bookingMode, evaluated.startAt, policyData ? { name: policyData.name ?? "Cancellation policy", description: policyData.description ?? "", refundableUntilHours: asNumber(policyData.refundableUntilHours), cancellationFeePercent: asNumber(policyData.cancellationFeePercent) } : null, Date.now(), { startAt: evaluated.startAt, endAt: evaluated.endAt, nights: evaluated.nights, adults: input.adults, children: input.children, petsAllowed: propertyAllowsPets(propertyData ?? {}), includedCodes: [...includedAmenities.roomAmenities, ...includedAmenities.propertyAmenities, ...includedAmenities.rateInclusions].map(a => a.code) });
+  let customizations = selectedRequests(offerings, input.customizationSelections, room.id, evaluated.bookingMode, evaluated.startAt, policyData ? { name: policyData.name ?? "Cancellation policy", description: policyData.description ?? "", refundableUntilHours: asNumber(policyData.refundableUntilHours), cancellationFeePercent: asNumber(policyData.cancellationFeePercent) } : null, Date.now(), { startAt: evaluated.startAt, endAt: evaluated.endAt, nights: evaluated.nights, adults: input.adults, children: input.children, petsAllowed: propertyAllowsPets(propertyData ?? {}), includedCodes: [...includedAmenities.roomAmenities, ...includedAmenities.propertyAmenities, ...includedAmenities.rateInclusions].map(a => a.code) });
   customizations.push(...unlistedSnapshots(input.unlistedRequests, evaluated.startAt, evaluated.endAt));
-  const totals = extraTotals(totalPaise, payableNowPaise, paymentMode, customizations);
+  customizations = priceBookingExtras(customizations, offerings, rule, evaluated);
+  const legacyTotals = extraTotals(totalPaise, payableNowPaise, paymentMode, customizations);
+  const totals = staffUid ? legacyTotals : applyGuestPaymentPolicy({ ...legacyTotals, paymentMode }, financePolicy.effective);
+  const paymentPolicySnapshot = !staffUid && financePolicy.effective.paymentPolicyEnabled ? {
+    calculationVersion: 2, globalRevision: financePolicy.globalRevision, hotelRevision: financePolicy.hotelRevision,
+    options: financePolicy.effective.guestPaymentOptions!, advance: financePolicy.effective.advance ?? null,
+  } : null;
   return {
     ...evaluated,
+    roomPricingSnapshot: evaluated,
+    paymentPolicySnapshot,
     inventoryEngine: propertyData.inventoryEngine ?? "legacy",
     propertyId: property.id,
     propertySlug: input.propertySlug,
@@ -352,11 +373,11 @@ async function buildQuote(input: BookingInput, timing: QuoteTiming, staffUid?: s
     cancellationPolicy: policyData ? { name: policyData.name ?? "Cancellation policy", description: policyData.description ?? "", refundableUntilHours: asNumber(policyData.refundableUntilHours), cancellationFeePercent: asNumber(policyData.cancellationFeePercent) } : null,
     quotedAt: new Date().toISOString(),
     expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
-    fingerprint: createHash("sha256").update(JSON.stringify({ input: { ...input, travelerPreferences: [] }, evaluated, includedAmenities, customizations: agreedRequests(customizations), policy: policyData ? { name: policyData.name ?? "Cancellation policy", description: policyData.description ?? "", refundableUntilHours: asNumber(policyData.refundableUntilHours), cancellationFeePercent: asNumber(policyData.cancellationFeePercent) } : null, breakfastIncluded: rateData.breakfastIncluded === true })).digest("hex"),
+    fingerprint: createHash("sha256").update(JSON.stringify({ input: { ...input, travelerPreferences: [] }, evaluated, paymentPolicySnapshot, totals, includedAmenities, customizations: agreedRequests(customizations), extraTaxes: customizations.map(r => [r.gstClassification, r.taxSnapshot]), policy: policyData ? { name: policyData.name ?? "Cancellation policy", description: policyData.description ?? "", refundableUntilHours: asNumber(policyData.refundableUntilHours), cancellationFeePercent: asNumber(policyData.cancellationFeePercent) } : null, breakfastIncluded: rateData.breakfastIncluded === true })).digest("hex"),
   };
 }
 
-async function holdInventoryAndCreateBooking(uid: string, input: CreateBookingInput, quoteData: Awaited<ReturnType<typeof quote>>, id: string, requestFingerprint: string, manual?: { totalPaise: number; subtotalPaise: number; taxPaise: number; customerFeePaise: number; collectedPaise: number; physicalUnitId?: string | null; reason: string; collectionMethod: string; collectionReference: string; walkIn?: { arrivalTime: string }; occupants?: { name: string; ageGroup: "adult" | "child" | "infant" }[]; bookingContact?: { name: string; email: string; phone: string }; purpose?: "reservation" | "walk_in" }) {
+async function holdInventoryAndCreateBooking(uid: string, input: CreateBookingInput, quoteData: Awaited<ReturnType<typeof quote>>, id: string, requestFingerprint: string, manual?: { negotiatedPaise?: number; totalPaise: number; subtotalPaise: number; taxPaise: number; customerFeePaise: number; collectedPaise: number; physicalUnitId?: string | null; reason: string; collectionMethod: string; collectionReference: string; walkIn?: { arrivalTime: string }; occupants?: { name: string; ageGroup: "adult" | "child" | "infant" }[]; bookingContact?: { name: string; email: string; phone: string }; purpose?: "reservation" | "walk_in" }) {
   const expiresAt = Timestamp.fromMillis(Math.min(Date.now() + HOLD_TTL_MS, Date.parse(quoteData.startAt)));
 
   for (let attempt = 0; attempt < BOOKING_REFERENCE_ATTEMPTS; attempt += 1) {
@@ -398,14 +419,29 @@ async function holdInventoryAndCreateBooking(uid: string, input: CreateBookingIn
     const offeringIds = [...new Set(input.customizationSelections.map(s => s.offeringId))];
     const offeringDocs = await Promise.all(offeringIds.map(id => tx.get(propertyRef.collection("stayCustomizations").doc(id))));
     const offerings = offeringDocs.flatMap(d => { const o = d.exists ? readOffering(d.id, d.data()!) : null; return o ? [o] : []; });
-    const customizations = selectedRequests(offerings, input.customizationSelections, roomRef.id, input.bookingMode, quoteData.startAt, quoteData.cancellationPolicy, Date.now(), { startAt: quoteData.startAt, endAt: quoteData.endAt, nights: quoteData.nights, adults: input.adults, children: input.children, petsAllowed: propertyAllowsPets(property), includedCodes: [...amenitySnapshot.roomAmenities, ...amenitySnapshot.propertyAmenities, ...amenitySnapshot.rateInclusions].map(a => a.code) });
+    let customizations = selectedRequests(offerings, input.customizationSelections, roomRef.id, input.bookingMode, quoteData.startAt, quoteData.cancellationPolicy, Date.now(), { startAt: quoteData.startAt, endAt: quoteData.endAt, nights: quoteData.nights, adults: input.adults, children: input.children, petsAllowed: propertyAllowsPets(property), includedCodes: [...amenitySnapshot.roomAmenities, ...amenitySnapshot.propertyAmenities, ...amenitySnapshot.rateInclusions].map(a => a.code) });
     customizations.push(...unlistedSnapshots(input.unlistedRequests, quoteData.startAt, quoteData.endAt));
+    const authoritativePolicy = await bookingFinancePolicy(propertyRef.id, tx);
+    if (!manual) {
+      if (input.quoteExpiresAt && Date.parse(input.quoteExpiresAt) <= Date.now()) throw new Error("QUOTE_CHANGED");
+      await enforceMarketplaceDues(adminDb, tx, propertyRef.id, quoteData.payableNowPaise >= quoteData.totalPaise ? "full" : quoteData.paymentMode, authoritativePolicy.effective);
+      const active = authoritativePolicy.effective.paymentPolicyEnabled === true;
+      if (active !== !!quoteData.paymentPolicySnapshot || (active && (
+        authoritativePolicy.globalRevision !== quoteData.paymentPolicySnapshot?.globalRevision ||
+        authoritativePolicy.hotelRevision !== quoteData.paymentPolicySnapshot?.hotelRevision))) throw new Error("QUOTE_CHANGED");
+      const checked = applyGuestPaymentPolicy(quoteData, authoritativePolicy.effective);
+      if (checked.payableNowPaise !== quoteData.payableNowPaise) throw new Error("QUOTE_CHANGED");
+    }
+    const datedRate = await withDatePrices(propertyRef.id, rateRef.id, rate, input, tx);
+    const rule = approvedRule(authoritativePolicy.effective, Date.now(), authoritativePolicy.previousGst);
+    const current = priceRoomTax(evaluateStay(input, property, room, { ...datedRate, taxBasisPoints: 0 }, Date.now(), manual?.walkIn), datedRate, rule, { negotiatedPaise: manual?.negotiatedPaise });
+    customizations = priceBookingExtras(customizations, offerings, rule, current);
     if (JSON.stringify(agreedRequests(customizations)) !== JSON.stringify(agreedRequests(quoteData.customizations))) throw new Error("QUOTE_CHANGED");
-    const current = evaluateStay(input, property, room, await withDatePrices(propertyRef.id, rateRef.id, rate, input, tx), Date.now(), manual?.walkIn);
+    if (JSON.stringify(customizations.map(r => [r.gstClassification, r.taxSnapshot])) !== JSON.stringify(quoteData.customizations.map(r => [r.gstClassification, r.taxSnapshot]))) throw new Error("QUOTE_CHANGED");
     const roomQuote = { ...quoteData, totalPaise: quoteData.roomTotalPaise,
       payableNowPaise: quoteData.payableNowPaise - (quoteData.paymentMode === "pay_at_property" ? 0 : quoteData.extrasTotalPaise) };
-    const expectedRoom = { ...roomQuote, balanceDuePaise: roomQuote.totalPaise - roomQuote.payableNowPaise };
-    if (Object.entries(current).some(([key, value]) => value !== expectedRoom[key as keyof typeof expectedRoom]) ||
+    const expectedRoom = quoteData.roomPricingSnapshot ?? { ...roomQuote, balanceDuePaise: roomQuote.totalPaise - roomQuote.payableNowPaise };
+    if (Object.entries(current).some(([key, value]) => JSON.stringify(value) !== JSON.stringify(expectedRoom[key as keyof typeof expectedRoom])) ||
       (property.inventoryEngine ?? "legacy") !== quoteData.inventoryEngine) throw new Error("QUOTE_CHANGED");
     const configuredCity = typeof property.address?.city === "string" && property.address.city.trim() ? property.address.city : property.city;
     const confirmationCode = generateBookingReference(configuredCity, property.slug ?? quoteData.propertySlug);
@@ -446,6 +482,7 @@ async function holdInventoryAndCreateBooking(uid: string, input: CreateBookingIn
       ...assignment,
       ...(!manual && quoteData.inventoryEngine === "interval_v1" ? { editPolicy: snapshotPolicy(quoteData, property, rate, input.paymentMethod === "online" ? expiresAt.toDate().toISOString() : null), checkoutRevision: 0, reservationRevision: 0, occupants: input.adultGuestNames.map(name => ({ name, ageGroup: "adult" })), bookingContact: input.bookingContact ?? { name: input.adultGuestNames[0], email: input.leadEmail.toLowerCase(), phone: input.leadPhone } } : {}),
       quoteSnapshot: persistedQuote,
+      financeConfirmedAt: input.paymentMethod === "pay_at_property" ? FieldValue.serverTimestamp() : null,
       requestFingerprint,
       paymentReconciliationPending: input.paymentMethod === "online",
       nextReconcileAt: Timestamp.fromMillis(Date.now() + 60000),
@@ -584,7 +621,9 @@ export async function releaseBookingHold(bookingId: string, actorId: string, nex
 
 export async function createBooking(uid: string, raw: unknown, idempotencyKey?: string) {
   const input = createBookingInput.parse(raw);
-  const requestFingerprint = createHash("sha256").update(JSON.stringify(input)).digest("hex");
+  const bookingTerms = { ...input };
+  delete bookingTerms.quoteExpiresAt;
+  const requestFingerprint = createHash("sha256").update(JSON.stringify(bookingTerms)).digest("hex");
   const id = createHash("sha256").update(`${uid}\0${idempotencyKey ?? requestFingerprint}`).digest("hex");
   const existing = await adminDb.collection("bookings").doc(id).get();
   if (existing.exists) {
@@ -595,6 +634,7 @@ export async function createBooking(uid: string, raw: unknown, idempotencyKey?: 
   if (!input.termsAccepted) throw new Error("TERMS_ACCEPTANCE_REQUIRED");
   if (input.adultGuestNames.length !== input.adults) throw new Error("ADULT_GUEST_NAMES_REQUIRED");
   if (input.adultAadhaarLastFour && input.adultAadhaarLastFour.length !== input.adults) throw new Error("ADULT_AADHAAR_REQUIRED");
+  if (input.quoteExpiresAt && Date.parse(input.quoteExpiresAt) <= Date.now()) throw new Error("QUOTE_CHANGED");
   const quoteData = await quote(input);
   if (input.expectedTotalPaise !== undefined && input.expectedTotalPaise !== quoteData.totalPaise) throw new Error("QUOTE_CHANGED");
   if (input.quoteFingerprint !== undefined && input.quoteFingerprint !== quoteData.fingerprint) throw new Error("QUOTE_CHANGED");
@@ -633,7 +673,7 @@ export async function createBooking(uid: string, raw: unknown, idempotencyKey?: 
         tx.update(ref, { razorpayOrderId: order.id, updatedAt: FieldValue.serverTimestamp(), updatedBy: uid });
       });
       const saved = (await adminDb.collection("bookings").doc(booking.id).get()).data()!;
-      return { bookingId: booking.id, confirmationCode: booking.confirmationCode, quote: quoteData, requiresPayment: true, expiresAt: asIso(saved.expiresAt), razorpay: { keyId: process.env.RAZORPAY_KEY_ID, orderId: order.id, amount: quoteData.payableNowPaise, currency: quoteData.currency, name: "Helpkey" } };
+      return { bookingId: booking.id, confirmationCode: booking.confirmationCode, quote: publicBookingQuote(quoteData), requiresPayment: true, expiresAt: asIso(saved.expiresAt), razorpay: { keyId: process.env.RAZORPAY_KEY_ID, orderId: order.id, amount: quoteData.payableNowPaise, currency: quoteData.currency, name: "Helpkey" } };
     } catch (error) {
       // An ambiguous network failure may have created an order. Keep the durable
       // identity and hold for reconciliation/expiry; never submit a second order.
@@ -641,7 +681,17 @@ export async function createBooking(uid: string, raw: unknown, idempotencyKey?: 
       throw error instanceof Error ? error : new Error("PAYMENT_ORDER_CREATION_FAILED");
     }
   }
-  return { bookingId: booking.id, confirmationCode: booking.confirmationCode, quote: quoteData, requiresPayment: false };
+  return { bookingId: booking.id, confirmationCode: booking.confirmationCode, quote: publicBookingQuote(quoteData), requiresPayment: false };
+}
+
+/** Guest quote responses carry calculated figures, with the approval record kept on the server. */
+export function publicBookingQuote<T extends FirebaseFirestore.DocumentData>(quote: T) {
+  const { roomTaxSnapshot, ...publicQuote } = quote;
+  delete publicQuote.roomPricingSnapshot;
+  return {
+    ...publicQuote,
+    ...(roomTaxSnapshot ? { roomTaxSnapshot: roomTaxSnapshot.rule ? taxCalculationFacts(roomTaxSnapshot) : roomTaxSnapshot } : {}),
+  };
 }
 
 function existingBookingResponse(id: string, data: FirebaseFirestore.DocumentData) {
@@ -649,7 +699,7 @@ function existingBookingResponse(id: string, data: FirebaseFirestore.DocumentDat
   const requiresPayment = data.bookingStatus === "pending_payment";
   if (requiresPayment && (data.checkoutAttempt || data.checkoutReplacement || data.paymentReplacementUnresolved || data.checkoutNeedsReplacement)) throw new Error("PAYMENT_ATTEMPT_ACTIVE");
   if (requiresPayment && (!data.razorpayOrderId || !(data.expiresAt instanceof Timestamp) || data.expiresAt.toMillis() <= Date.now())) throw new Error("PAYMENT_ORDER_RECONCILIATION_REQUIRED");
-  return { bookingId: id, confirmationCode: data.confirmationCode as string, quote: data.quoteSnapshot ?? { totalPaise: data.totalPaise, payableNowPaise: data.payableNowPaise, currency: data.currency }, requiresPayment, expiresAt: asIso(data.expiresAt), ...(requiresPayment ? { razorpay: { keyId: process.env.RAZORPAY_KEY_ID, orderId: data.razorpayOrderId as string, amount: data.payableNowPaise as number, currency: data.currency as string, name: "Helpkey" } } : {}) };
+  return { bookingId: id, confirmationCode: data.confirmationCode as string, quote: data.quoteSnapshot ? publicBookingQuote(data.quoteSnapshot) : { totalPaise: data.totalPaise, payableNowPaise: data.payableNowPaise, currency: data.currency }, requiresPayment, expiresAt: asIso(data.expiresAt), ...(requiresPayment ? { razorpay: { keyId: process.env.RAZORPAY_KEY_ID, orderId: data.razorpayOrderId as string, amount: data.payableNowPaise as number, currency: data.currency as string, name: "Helpkey" } } : {}) };
 }
 
 export async function verifyBookingPayment(uid: string, bookingId: string, raw: unknown) {
@@ -706,7 +756,7 @@ export async function confirmPaidBooking(bookingId: string, input: { actorId: st
       const dates = Array.isArray(data.dates) ? data.dates : dateRange(data.checkIn, data.checkOut);
       await Promise.all(dates.map((day: string) => tx.get(inventoryRef(data.propertyId, data.roomType.id, day))));
     }
-    tx.create(receiptRef, { bookingId, propertyId: data.propertyId, orderId: input.orderId, paymentId: input.paymentId, amountPaise: payment.amount, serviceAmountPaise: data.editPolicy ? data.extrasTotalPaise ?? 0 : 0, currency: payment.currency, status: "captured", createdAt: FieldValue.serverTimestamp() });
+    tx.create(receiptRef, { bookingId, propertyId: data.propertyId, orderId: input.orderId, paymentId: input.paymentId, amountPaise: payment.amount, serviceAmountPaise: data.editPolicy ? Math.min(payment.amount, data.extrasTotalPaise ?? 0) : 0, currency: payment.currency, status: "captured", createdAt: FieldValue.serverTimestamp() });
     if (!active) {
       if (expireNow) {
         if (allocations) { writeAllocation(tx, data.propertyId, data.roomType.id, allocations, -1); tx.update(holdRef, { status: "released", releasedAt: FieldValue.serverTimestamp() }); }
@@ -725,6 +775,7 @@ export async function confirmPaidBooking(bookingId: string, input: { actorId: st
     enqueueBookingNotification(tx, bookingId, data.propertyId, data.guestId, "confirmed");
     tx.update(ref, {
       bookingStatus: "confirmed",
+      financeConfirmedAt: data.financeConfirmedAt ?? FieldValue.serverTimestamp(),
       paymentStatus: payment.amount < data.totalPaise ? "partially_paid" : "paid",
       paidPaise: data.editPolicy ? (data.paidPaise ?? 0) + payment.amount : data.payableNowPaise ?? data.totalPaise ?? 0,
       razorpayPaymentId: input.paymentId,
@@ -1057,7 +1108,7 @@ export async function createManualReservation(uid: string, raw: unknown, key: st
   if (!property.exists) throw new Error("PROPERTY_NOT_AVAILABLE");
   await operationalAccess(uid, input.propertyId, "reservation.create");
   let quoteData: Awaited<ReturnType<typeof buildQuote>>;
-  try { quoteData = await buildQuote(bookingInput.parse({ ...input, propertySlug: property.data()!.slug }), { property: 0, roomRate: 0, inventory: 0, policy: 0, total: 0 }, uid, input.reservationPurpose === "walk_in" ? { arrivalTime: input.recordedArrivalTime || "" } : undefined); }
+  try { quoteData = await buildQuote(bookingInput.parse({ ...input, propertySlug: property.data()!.slug }), { property: 0, roomRate: 0, inventory: 0, policy: 0, total: 0 }, uid, input.reservationPurpose === "walk_in" ? { arrivalTime: input.recordedArrivalTime || "" } : undefined, input.negotiatedSubtotalPaise); }
   catch (error) {
     // A simultaneous retry can observe its first submission's allocation during quoting.
     const saved = await adminDb.collection("bookings").doc(id).get();
@@ -1069,11 +1120,10 @@ export async function createManualReservation(uid: string, raw: unknown, key: st
   const customerInput: CreateBookingInput = { ...input, propertySlug: property.data()!.slug, paymentMethod: "pay_at_property", leadEmail: input.guestEmail ?? "", leadPhone: input.guestPhone ?? "", adultGuestNames: [input.guestName, ...(input.accompanyingGuests || []).filter(g => g.ageGroup === "adult").map(g => g.name)], billing: null, termsAccepted: true };
   const occupants = [{ name: input.guestName, ageGroup: "adult" as const }, ...(input.accompanyingGuests || [])];
   for (const [group, count] of [["adult", input.adults], ["child", input.children], ["infant", input.infants]] as const) if (occupants.filter(o => o.ageGroup === group).length > count) throw new Error("GUEST_COUNT_MISMATCH");
-  const subtotalPaise = input.negotiatedSubtotalPaise ?? quoteData.subtotalPaise;
-  const taxPaise = Number((BigInt(subtotalPaise) * BigInt(quoteData.taxBasisPoints) + BigInt(5000)) / BigInt(10000));
+  const { subtotalPaise, taxPaise } = quoteData;
   const totalPaise = subtotalPaise + taxPaise + quoteData.customerFeePaise;
   if (input.expectedTotalPaise !== undefined && input.expectedTotalPaise !== totalPaise) throw new Error("QUOTE_CHANGED");
-  return holdInventoryAndCreateBooking(uid, customerInput, quoteData, id, fingerprint, { totalPaise, subtotalPaise, taxPaise, customerFeePaise: quoteData.customerFeePaise, collectedPaise: initialCollection(input.initialCollectionPaise, input.paymentMethod === "paid", totalPaise), physicalUnitId: input.physicalUnitId, reason: input.negotiatedPriceReason ?? "Published rate", collectionMethod: input.collectionMethod, collectionReference: input.collectionReference, occupants, bookingContact: input.bookingContact, purpose: input.reservationPurpose, walkIn: input.reservationPurpose === "walk_in" ? { arrivalTime: input.recordedArrivalTime || "" } : undefined });
+  return holdInventoryAndCreateBooking(uid, customerInput, quoteData, id, fingerprint, { negotiatedPaise: input.negotiatedSubtotalPaise, totalPaise, subtotalPaise, taxPaise, customerFeePaise: quoteData.customerFeePaise, collectedPaise: initialCollection(input.initialCollectionPaise, input.paymentMethod === "paid", totalPaise), physicalUnitId: input.physicalUnitId, reason: input.negotiatedPriceReason ?? "Published rate", collectionMethod: input.collectionMethod, collectionReference: input.collectionReference, occupants, bookingContact: input.bookingContact, purpose: input.reservationPurpose, walkIn: input.reservationPurpose === "walk_in" ? { arrivalTime: input.recordedArrivalTime || "" } : undefined });
 }
 
 export async function quoteManualReservation(uid: string, raw: unknown) {
@@ -1087,7 +1137,7 @@ export async function quoteManualReservation(uid: string, raw: unknown) {
   const durationPrices = effective.datePrices[input.checkIn]?.durationPrices || r.get("durationPrices") || [];
   const requestedDurationPriced = input.bookingMode !== "hourly" || durationPrices.some((row: { hours: number }) => row.hours * 60 === input.durationMinutes);
   const previewInput = requestedDurationPriced ? input : { ...input, durationMinutes: durationPrices[0]?.hours * 60 };
-  const result = await buildQuote(bookingInput.parse({ ...previewInput, propertySlug: p.get("slug") }), { property: 0, roomRate: 0, inventory: 0, policy: 0, total: 0 }, uid, input.reservationPurpose === "walk_in" ? { arrivalTime: input.recordedArrivalTime || "" } : undefined);
+  const result = await buildQuote(bookingInput.parse({ ...previewInput, propertySlug: p.get("slug") }), { property: 0, roomRate: 0, inventory: 0, policy: 0, total: 0 }, uid, input.reservationPurpose === "walk_in" ? { arrivalTime: input.recordedArrivalTime || "" } : undefined, input.negotiatedSubtotalPaise);
   const enabled = reservationFeatures();
   const roomCursor = z.object({ roomCursor: z.string().max(2048).optional() }).parse(raw).roomCursor;
   const canAssign = enabled.allocation && access.permissions.includes("reservation.assign");

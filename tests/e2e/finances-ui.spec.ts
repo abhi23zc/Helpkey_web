@@ -16,7 +16,7 @@ test("unified owner finances desktop/mobile UI, drawers, filters, hotel switchin
   await expect(page.getByRole("heading", { name: "Finances", exact: true })).toBeVisible();
   await expect(page.getByText(/below the hotel's ₹1,500\.00 minimum payout/i)).toBeVisible();
   await expect(page.getByText(/Includes amounts before unassessed deductions/i)).toBeVisible();
-  await expect(page.getByText("Prepared · payment not yet recorded")).toBeVisible();
+  await expect(page.getByText("Queued for payout")).toBeVisible();
   await expect(page.getByText(/HKP-PREP001/)).toBeVisible();
   await expect(page.getByText(/1 booking update is still processing/i)).toBeVisible();
 
@@ -78,7 +78,9 @@ test("unified owner finances desktop/mobile UI, drawers, filters, hotel switchin
   // 8. Owner sees recorded report & confirmed dues receipt
   await page.getByRole("button", { name: "Switch to Owner" }).click();
   await page.getByRole("tab", { name: "Reported payments" }).click();
-  await expect(page.getByText("Recorded").first()).toBeVisible();
+  await expect(
+    page.getByRole("tabpanel", { name: "Reported payments" }).getByText("Recorded", { exact: true }),
+  ).toBeVisible();
   await page.getByRole("tab", { name: "Payments", exact: true }).click();
   await expect(page.getByText("UI-UTR-200")).toBeVisible();
 

@@ -19,7 +19,7 @@ import {
   type PmsStatus,
   type SettingsSection,
 } from "./settings/settings-shared";
-import { BookingEditingSettings } from "./booking-editing-settings";
+import { BookingChangesSection } from "./settings/booking-changes-section";
 import { SettingsHub } from "./settings/settings-hub";
 import { PmsSetupSection } from "./settings/pms-setup-section";
 import { OperationalPoliciesSection } from "./settings/operational-policies-section";
@@ -36,6 +36,10 @@ function resolveQuerySection(value: string | null): SettingsSection {
       return "pms";
     case "policies":
       return "policies";
+    case "booking-changes":
+    case "changes":
+    case "booking-editing":
+      return "booking-changes";
     case "team":
       return "team";
     case "rooms":
@@ -126,11 +130,19 @@ function SettingsWorkspace({
       return <div className="space-y-5"><SettingsSubpageHeader propertyId={propertyId} section="finance" title="Finance Settings" description="View your hotel’s commercial agreement with HelpKey." data={data} /><FinanceWorkspace propertyId={propertyId} owner /></div>;
     case "hub":
       return (
-        <div className="space-y-5">{data.role === "owner" && <BookingEditingSettings propertyId={propertyId} />}<SettingsHub
+        <SettingsHub
           propertyId={propertyId}
           propertyName={propertyName}
           data={data}
-        /></div>
+        />
+      );
+    case "booking-changes":
+      return (
+        <BookingChangesSection
+          propertyId={propertyId}
+          propertyName={propertyName}
+          data={data}
+        />
       );
     case "pms":
       return (

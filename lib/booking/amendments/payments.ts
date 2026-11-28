@@ -62,7 +62,7 @@ export function registerOrder(
     checkoutRevision: b.checkoutRevision ?? 0,
     amountPaise: b.payableNowPaise,
     currency: b.currency,
-    serviceAmountPaise: b.extrasTotalPaise ?? 0,
+    serviceAmountPaise: Math.min(b.payableNowPaise, b.extrasTotalPaise ?? 0),
     ...extra,
     createdAt: FieldValue.serverTimestamp(),
   });
@@ -121,7 +121,7 @@ export async function ensureOrder(id: string, aid: string) {
             : null,
         amountPaise: amount,
         serviceAmountPaise:
-          claim.a.kind === "replacement" ? (claim.b.extrasTotalPaise ?? 0) : 0,
+          claim.a.kind === "replacement" ? Math.min(amount, claim.b.extrasTotalPaise ?? 0) : claim.a.amendmentServiceAmountPaise ?? 0,
       });
       tx.update(amendmentRef(id, aid), {
         orderId: order.id,
@@ -332,7 +332,7 @@ export async function routeMappedCapture(
                   : null,
               amountPaise: expected,
               serviceAmountPaise:
-                a.kind === "replacement" ? (initial.extrasTotalPaise ?? 0) : 0,
+                a.kind === "replacement" ? Math.min(expected, initial.extrasTotalPaise ?? 0) : a.amendmentServiceAmountPaise ?? 0,
             });
           tx.update(amendmentRef(id, aid), {
             orderId: input.orderId,
@@ -502,7 +502,7 @@ export async function reconcileAmendments(id: string) {
             a.kind === "replacement" ? (a.baseCheckoutRevision ?? 0) + 1 : null,
           amountPaise: expected,
           serviceAmountPaise:
-            a.kind === "replacement" ? (a.patch.extrasTotalPaise ?? 0) : 0,
+            a.kind === "replacement" ? Math.min(expected, a.patch.extrasTotalPaise ?? 0) : a.amendmentServiceAmountPaise ?? 0,
         });
       tx.update(d.ref, {
         orderId: order.id,
@@ -548,7 +548,7 @@ export async function reconcileAmendments(id: string) {
                   : null,
               amountPaise: expected,
               serviceAmountPaise:
-                a.kind === "replacement" ? (snapshot.extrasTotalPaise ?? 0) : 0,
+                a.kind === "replacement" ? Math.min(expected, snapshot.extrasTotalPaise ?? 0) : a.amendmentServiceAmountPaise ?? 0,
             });
           tx.update(amendmentRef(id, aid), {
             orderId: o.id,

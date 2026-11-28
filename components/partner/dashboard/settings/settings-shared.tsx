@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Clock,
   ReceiptText,
+  RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
   Users,
@@ -24,6 +25,7 @@ export type SettingsSection =
   | "hub"
   | "pms"
   | "policies"
+  | "booking-changes"
   | "team"
   | "rooms"
   | "invoices"
@@ -184,6 +186,8 @@ export function canAccessSection(
     case "hub":
     case "pms":
       return true;
+    case "booking-changes":
+      return has("property.manage");
     case "policies":
       return has("setup.manage");
     case "team":
@@ -209,6 +213,11 @@ export const SETTINGS_NAV_META = [
     id: "policies" as const,
     label: "Policies",
     icon: SlidersHorizontal,
+  },
+  {
+    id: "booking-changes" as const,
+    label: "Booking Changes",
+    icon: RefreshCw,
   },
   {
     id: "team" as const,

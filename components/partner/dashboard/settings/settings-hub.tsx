@@ -10,6 +10,7 @@ import {
   Clock,
   Globe,
   ReceiptText,
+  RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
   Users,
@@ -145,6 +146,18 @@ export function SettingsHub({
       iconBg: "bg-slate-100 text-[#061224] border-slate-200/80",
       badge: {
         text: `${activePoliciesCount} Active`,
+        tone: "slate",
+      },
+    },
+    {
+      id: "booking-changes",
+      title: "Customer Booking Changes",
+      description:
+        "Configure guest self-service modification window, WhatsApp concierge support contact, and automatic room package exchange eligibility.",
+      icon: RefreshCw,
+      iconBg: "bg-amber-50 text-amber-700 border-amber-200/70",
+      badge: {
+        text: "Self-Service",
         tone: "slate",
       },
     },

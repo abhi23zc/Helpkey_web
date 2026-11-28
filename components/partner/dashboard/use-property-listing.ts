@@ -43,7 +43,7 @@ export type ListingRatePlan = {
   roomTypeId: string;
   cancellationPolicyId: string;
   paymentMode?: string;
-  taxBasisPoints?: number;
+  gstPriceTreatment?: "included" | "extra";
   customerFeePaise?: number;
   depositBasisPoints?: number;
   minimumNights?: number;

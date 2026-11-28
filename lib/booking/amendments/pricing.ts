@@ -1,3 +1,4 @@
+import { priceRoomTax, type TaxSnapshot } from "@/lib/finance-settings/booking-tax";
 import "server-only";
 import { evaluateStay, type StayRequest } from "../domain";
 import { withDatePrices } from "../date-prices";
@@ -28,11 +29,17 @@ export async function priceAmendment(
   property: RecordData,
   room: RecordData,
   rate: RecordData,
+  booking?: RecordData,
 ) {
-  return evaluateStay(
-    input,
-    property,
-    room,
-    await withDatePrices(propertyId, ratePlanId, rate, input, tx),
-  );
+  const datedRate = await withDatePrices(propertyId, ratePlanId, rate, input, tx);
+  const stay = evaluateStay(input, property, room, { ...datedRate, taxBasisPoints: 0 });
+  const original = (booking?.quoteSnapshot?.roomTaxSnapshot ?? booking?.roomTaxSnapshot) as TaxSnapshot | null | undefined;
+  if (!original) return priceRoomTax(stay, datedRate, null, { legacyTaxBasisPoints: booking?.taxBasisPoints ?? booking?.quoteSnapshot?.taxBasisPoints });
+  const sameRate = booking?.ratePlan?.id === ratePlanId;
+  const facts = (booking?.roomTaxSnapshot as TaxSnapshot | undefined)?.lines[0]?.facts ?? original.lines[0]?.facts;
+  return priceRoomTax(stay, datedRate, original.rule, {
+    historicalRule: true,
+    supplyAt: original.rule.amendmentDateBasis === "original_supply" ? original.supplyAt : stay.startAt,
+    classification: sameRate && facts ? { categoryId: facts.categoryId, priceTreatment: facts.priceTreatment } : undefined,
+  });
 }

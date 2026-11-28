@@ -187,6 +187,7 @@ export const offeringSchema = z
       .array(z.enum(["overnight", "hourly"]))
       .min(1)
       .max(2),
+    gstClassification: z.object({ categoryId: z.string().trim().min(1).max(100), priceTreatment: z.enum(["included", "extra"]) }).strict().optional(),
     unitPricePaise: z.number().int().min(0).max(100000000),
     maxQuantity: z.number().int().min(1).max(100),
     advanceNoticeMinutes: z.number().int().min(0).max(525600),
@@ -270,6 +271,7 @@ export type RequestStatus =
   | "declined"
   | "cancelled";
 export type RequestQuote = {
+  taxSnapshot?: Omit<import("@/lib/finance-settings/booking-tax").TaxSnapshot, "rule">;
   version: number;
   amountPaise: number;
   scope: string;
@@ -283,6 +285,9 @@ export type RequestQuote = {
 };
 export type RequestRules = Pick<OfferingInput, "formType" | "responseConfig" | "maxQuantity" | "noteRequired" | "noteLabel" | "peopleRequired" | "timeRequired" | "choiceGroups">;
 export type StayRequest = {
+  gstClassification?: OfferingInput["gstClassification"];
+  taxSnapshot?: Omit<import("@/lib/finance-settings/booking-tax").TaxSnapshot, "rule">;
+  preTaxPaise?: number;
   offerId?: string;
   offerDraft?: boolean;
   requestRules?: RequestRules;

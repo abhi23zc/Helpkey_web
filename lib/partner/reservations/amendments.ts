@@ -118,6 +118,7 @@ async function readAmendment(
     p,
     room,
     rate,
+    b,
   );
   const policy = rate.cancellationPolicyId
     ? (

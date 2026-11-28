@@ -49,6 +49,7 @@ export async function prepareAmendmentAgreement(
   );
   const agreement: Agreement = {
     ...previous,
+    ...(revised.roomTaxSnapshot ? { guestTaxRuleVersion: revised.roomTaxSnapshot.ruleVersion, guestTaxCalculationVersion: revised.roomTaxSnapshot.calculationVersion } : {}),
     setupReasons: [
       ...new Set([
         ...previous.setupReasons,

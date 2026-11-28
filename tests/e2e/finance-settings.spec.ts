@@ -42,7 +42,7 @@ function row(page: Page, label: string) {
 }
 async function edit(
   page: Page,
-  name: "commission" | "guest payments" | "payouts & hotel dues",
+  name: "commission" | "guest payments" | "payouts & hotel dues" | "taxes" | "settlement charges",
 ) {
   const button = page.getByRole("button", {
     name: new RegExp(`^(Edit|Close) ${name}$`),
@@ -221,13 +221,14 @@ test("admin setup, audit, inheritance, conflicts, owner read-only and isolation"
   await expect(
     page.getByLabel("Marketplace commission (%)", { exact: true }),
   ).toHaveValue("12");
+  const settingsUrlBeforeNavigation = page.url();
   const navigationDialog = page.waitForEvent("dialog");
   const navigationClick = page
     .getByRole("link", { name: "Properties", exact: true })
     .click();
   await (await navigationDialog).dismiss();
   await navigationClick;
-  await expect(page).toHaveURL(/\/admin\/finance-settings$/);
+  await expect(page).toHaveURL(settingsUrlBeforeNavigation);
   const refreshDialog = page.waitForEvent("dialog");
   const refreshClick = page
     .getByRole("button", { name: "Refresh saved settings" })
@@ -246,7 +247,7 @@ test("admin setup, audit, inheritance, conflicts, owner read-only and isolation"
     .click();
   await edit(page, "commission");
   const hotelCommission = row(page, "Marketplace commission (%)");
-  await expect(hotelCommission).toContainText("Inherited from global defaults");
+  await expect(hotelCommission).toContainText("Using global settings");
   await hotelCommission
     .getByRole("button", { name: "Override this setting" })
     .click();
@@ -261,7 +262,7 @@ test("admin setup, audit, inheritance, conflicts, owner read-only and isolation"
   await expect(
     page.getByRole("status").filter({ hasText: "Finance settings saved" }),
   ).toContainText("Finance settings saved");
-  await expect(hotelCommission).toContainText("Overridden for this hotel");
+  await expect(hotelCommission).toContainText("Hotel override");
   await hotelCommission
     .getByRole("button", { name: "Return to global default" })
     .click();
@@ -272,7 +273,7 @@ test("admin setup, audit, inheritance, conflicts, owner read-only and isolation"
   await expect(
     page.getByRole("status").filter({ hasText: "Finance settings saved" }),
   ).toContainText("Finance settings saved");
-  await expect(hotelCommission).toContainText("Inherited from global defaults");
+  await expect(hotelCommission).toContainText("Using global settings");
   const invalid = await page.request.patch(
     `/api/admin/properties/${hotel}/finance-settings`,
     {
@@ -470,7 +471,7 @@ test.describe("confirmed saves when refreshing settings fails", () => {
       .click();
     await edit(page, "commission");
     const commission = row(page, "Marketplace commission (%)");
-    await expect(commission).toContainText("Inherited from global defaults");
+    await expect(commission).toContainText("Using global settings");
     await failReads(page, `**/api/admin/properties/${hotel}/finance-settings`);
     await commission
       .getByRole("button", { name: "Override this setting" })
@@ -482,7 +483,7 @@ test.describe("confirmed saves when refreshing settings fails", () => {
       page,
       "Save hotel override during refresh outage",
     );
-    await expect(commission).toContainText("Overridden for this hotel");
+    await expect(commission).toContainText("Hotel override");
     await expect(commission).toContainText("12%");
 
     await commission
@@ -492,7 +493,7 @@ test.describe("confirmed saves when refreshing settings fails", () => {
       page,
       "Restore inheritance during refresh outage",
     );
-    await expect(commission).toContainText("Inherited from global defaults");
+    await expect(commission).toContainText("Using global settings");
     await expect(commission).toContainText("10%");
     expect(
       (
@@ -553,4 +554,104 @@ test.describe("confirmed saves when refreshing settings fails", () => {
     expect(saved.advance).toBeUndefined();
     expect(saved.payoutWeekday).toBe("monday");
   });
+});
+
+
+test("guided tax setup saves rates, previews guest prices and creates automatic versions", async ({ page, context }) => {
+  await login(context, "admin");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/admin/finance-settings?propertyId=${hotel}`);
+  await expect(page.getByText("Loading finance settings…")).toBeHidden();
+  await page.getByRole("button", { name: "Edit taxes", exact: true }).click();
+  const modal = page.getByRole("dialog", { name: "Edit Taxes" });
+  const tax = modal.locator('[data-finance-modal-field="taxTemplate"]');
+  await tax.getByRole("button", { name: "Configure this hotel", exact: true }).click();
+  await expect(tax.getByRole("heading", { name: "Confirm hotel details" })).toBeVisible();
+  await expect(tax.getByRole("textbox", { name: "Version", exact: true })).toHaveCount(0);
+  await expect(tax.getByLabel("When a booking changes, use")).toBeHidden();
+  await tax.getByRole("button", { name: "Add room tax", exact: true }).click();
+  await tax.getByLabel("GST rate (%)", { exact: true }).fill("10");
+  await tax.getByLabel("Approved tax split", { exact: true }).selectOption("split");
+  await expect(tax.getByText("CGST 5% + SGST 5%", { exact: true })).toBeVisible();
+  await tax.getByLabel("Accountant approval reference", { exact: true }).fill("Accountant UI test approval");
+  await tax.getByLabel("Starts on", { exact: false }).fill("2026-11-28T09:30");
+  const preview = tax.getByRole("region", { name: "Guest price preview" });
+  await expect(preview.getByText("₹1,100.00", { exact: true })).toBeVisible();
+  await preview.getByLabel("Entered price", { exact: true }).selectOption("included");
+  await expect(preview.getByText("₹1,000.00", { exact: true })).toBeVisible();
+  await expect(preview.getByText("₹909.09", { exact: true })).toBeVisible();
+  await modal.getByRole("button", { name: "Close taxes", exact: true }).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(modal.getByRole("button", { name: "Save finance settings", exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(modal.getByRole("button", { name: "Close taxes", exact: true })).toBeFocused();
+  await modal.locator(".overflow-y-auto").evaluate(el => { el.scrollTop = 0; });
+  await page.screenshot({ path: "test-results/finance-settings/tax-guided-desktop.png" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect((await modal.boundingBox())!.width).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: "test-results/finance-settings/tax-guided-mobile.png" });
+  await preview.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "test-results/finance-settings/tax-preview-mobile.png" });
+  await modal.getByLabel("Reason for this save").fill("Save approved guest taxes through guided setup");
+  await modal.getByRole("button", { name: "Save finance settings", exact: true }).click();
+  await expect(modal).toHaveCount(0);
+  const ref = db.collection("hotelFinanceSettingsV1").doc(`hotel_${hotel}`);
+  const first = (await ref.get()).get("settings.taxTemplate");
+  await expect(page.getByRole("button", { name: "Edit taxes", exact: true })).toBeFocused();
+  expect(first.version).toMatch(/^gst-/);
+  expect(first.effectiveFrom).toBe("2026-11-28T04:00:00.000Z");
+  expect(first.categories[0].id).toBe("rooms");
+  expect(first.categories[0].bands[0].basisPoints).toBe(1000);
+  await page.getByRole("button", { name: "Edit taxes", exact: true }).click();
+  await tax.getByLabel("GST rate (%)", { exact: true }).fill("12");
+  await modal.getByLabel("Reason for this save").fill("New approved rates without editing a version identifier");
+  await modal.getByRole("button", { name: "Save finance settings", exact: true }).click();
+  await expect(modal).toHaveCount(0);
+  const second = (await ref.get()).get("settings.taxTemplate");
+  expect(second.version).not.toBe(first.version);
+  expect(second.categories[0].id).toBe(first.categories[0].id);
+  expect(second.categories[0].bands[0].components.map((c: { basisPoints: number }) => c.basisPoints)).toEqual([600, 600]);
+  await page.getByRole("button", { name: "Edit taxes", exact: true }).click();
+  await tax.getByRole("button", { name: "Add price range", exact: true }).click();
+  await tax.getByLabel("Below (₹, leave blank for no limit)", { exact: true }).first().fill("1000");
+  await expect(tax.getByLabel("From (₹, included)", { exact: true }).nth(1)).toHaveValue("1000");
+  await tax.getByLabel("GST rate (%)", { exact: true }).nth(1).fill("18");
+  await tax.getByLabel("Approved tax split", { exact: true }).nth(1).selectOption("igst");
+  await expect(preview.getByText("₹1,180.00", { exact: true })).toBeVisible();
+  await modal.getByLabel("Reason for this save").fill("Save two approved price ranges");
+  await modal.getByRole("button", { name: "Save finance settings", exact: true }).click();
+  await expect(modal).toHaveCount(0);
+  const versions = await ref.collection("taxVersions").get();
+  expect(versions.docs.find(d => d.id === first.version)?.get("rule.categories")[0].bands[0].basisPoints).toBe(1000);
+});
+
+test("guided tax templates preserve approved advanced settings and keep incomplete copies as drafts", async ({ page, context }) => {
+  const globalRef = db.collection("hotelFinanceSettingsV1").doc("global");
+  const template = { version: "existing-global-template", approvalReference: "Template approval", effectiveFrom: "2026-01-01T00:00:00Z", effectiveUntil: null, registrationTreatment: "registered", supplyDetails: "Approved template details", amendmentDateBasis: "amended_supply", categories: [{ id: "existing_room", kind: "room", stayModes: ["hourly"], pricingBasis: "line_total", bandPriceBasis: "pre_tax", bands: [{ fromPaise: 0, toPaiseExclusive: null, basisPoints: 1000, components: [{ name: "IGST", basisPoints: 1000 }] }] }] };
+  await globalRef.set({ settings: { taxTemplate: template } }, { merge: true });
+  await login(context, "admin");
+  await page.goto(`/admin/finance-settings?propertyId=${otherHotel}`);
+  await page.getByRole("button", { name: "Edit taxes", exact: true }).click();
+  const modal = page.getByRole("dialog", { name: "Edit Taxes" });
+  const tax = modal.locator('[data-finance-modal-field="taxTemplate"]');
+  await tax.getByRole("button", { name: "Configure this hotel", exact: true }).click();
+  await tax.getByRole("button", { name: "Use global tax template", exact: true }).click();
+  await expect(tax.getByLabel("Accountant approval reference", { exact: true })).toHaveValue("");
+  await tax.locator("summary").filter({ hasText: "Advanced category settings" }).click();
+  await expect(tax.getByLabel("Price used for the range")).toHaveValue("line_total");
+  await expect(tax.getByLabel("Compare ranges against")).toHaveValue("pre_tax");
+  await tax.locator("summary").filter({ hasText: "Advanced tax settings" }).click();
+  await expect(tax.getByLabel("When a booking changes, use")).toHaveValue("amended_supply");
+  await modal.getByLabel("Reason for this save").fill("Confirm hotel approval is required for a copied template");
+  await modal.getByRole("button", { name: "Save finance settings", exact: true }).click();
+  await expect(modal.getByRole("alert").first()).toBeVisible();
+  expect((await db.collection("hotelFinanceSettingsV1").doc(`hotel_${otherHotel}`).get()).get("settings.taxTemplate")).toBeUndefined();
+  await tax.getByLabel("Accountant approval reference", { exact: true }).fill("Hotel-specific approval");
+  await modal.getByRole("button", { name: "Save finance settings", exact: true }).click();
+  await expect(modal).toHaveCount(0);
+  const saved = (await db.collection("hotelFinanceSettingsV1").doc(`hotel_${otherHotel}`).get()).get("settings.taxTemplate");
+  expect(saved.version).not.toBe(template.version);
+  expect(saved.categories).toEqual(template.categories);
+  expect(saved.amendmentDateBasis).toBe(template.amendmentDateBasis);
 });

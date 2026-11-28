@@ -1,3 +1,6 @@
+import { roomGstPriceTreatment, validateRoomRatePolicy } from "@/lib/finance-settings/booking-tax";
+import { bookingFinancePolicy } from "@/lib/finance-settings/booking-policy";
+import { paymentPlanError } from "@/lib/finance-settings/payments";
 import { rateOwnerError } from "@/lib/partner/rate-owner-error";
 import { eligiblePricing, startingPrice } from "@/lib/booking/duration-pricing";
 import { withApiHandler } from "@/lib/api/handler";
@@ -20,42 +23,63 @@ const rawPATCH = async function PATCH(
     const input = ratePlanPatchSchema.parse(await request.json());
 
     const ref = adminDb.collection("ratePlans").doc(ratePlanId);
-    const snap = await ref.get();
-    const data = snap.data();
-    if (!snap.exists || data?.propertyId !== propertyId) throw new Error("RATE_PLAN_NOT_FOUND");
+    const { data, patch, merged, stayRules } = await adminDb.runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      const data = snap.data();
+      if (!snap.exists || data?.propertyId !== propertyId) throw new Error("RATE_PLAN_NOT_FOUND");
 
-    if (data?.status === "archived") throw new Error("RATE_PLAN_ARCHIVED");
-    if (!eligiblePricing(data)) throw new Error("Archive this old hourly rate and create a new rate with duration prices.");
-    if (input.bookingMode && input.bookingMode !== (data.bookingMode ?? "overnight")) throw new Error("STAY_TYPE_FIXED");
-    const merged = { ...data, ...input };
-    if (!eligiblePricing(merged)) throw new Error("Enter hourly duration prices before saving this rate.");
-    if (input.cancellationPolicyId) {
-      const policy = await adminDb.collection("cancellationPolicies").doc(input.cancellationPolicyId).get();
-      if (!policy.exists || policy.data()?.propertyId !== propertyId) throw new Error("INVALID_POLICY");
-    }
+      if (data?.status === "archived") throw new Error("RATE_PLAN_ARCHIVED");
+      if (!eligiblePricing(data)) throw new Error("Archive this old hourly rate and create a new rate with duration prices.");
+      if (input.bookingMode && input.bookingMode !== (data.bookingMode ?? "overnight")) throw new Error("STAY_TYPE_FIXED");
+      const merged = { ...data, ...input };
+      const { effective, previousGst } = await bookingFinancePolicy(propertyId, tx);
+      if (merged.status === "active") {
+        validateRoomRatePolicy(effective, previousGst, merged);
+        if (effective.hotelGstEnabled && data.datePricingEnabled &&
+            (roomGstPriceTreatment(merged) !== roomGstPriceTreatment(data) || data.status !== "active")) {
+          const overrides = await tx.get(adminDb.collection("rateDatePrices")
+            .where("propertyId", "==", propertyId).where("ratePlanId", "==", ratePlanId));
+          for (const entry of overrides.docs) {
+            const price = merged.bookingMode === "hourly" ? entry.get("durationPrices") : entry.get("basePricePaise");
+            if (price !== undefined) {
+              validateRoomRatePolicy(effective, previousGst, {
+                ...merged,
+                ...(merged.bookingMode === "hourly" ? { durationPrices: price } : { basePricePaise: price }),
+              });
+            }
+          }
+        }
+      }
+      if (merged.status === "active" && paymentPlanError(effective, merged.paymentMode ?? "full")) throw new Error("HOTEL_PAYMENT_OPTION_NOT_AVAILABLE");
+      if (!eligiblePricing(merged)) throw new Error("Enter hourly duration prices before saving this rate.");
+      if (input.cancellationPolicyId) {
+        const policy = await tx.get(adminDb.collection("cancellationPolicies").doc(input.cancellationPolicyId));
+        if (!policy.exists || policy.data()?.propertyId !== propertyId) throw new Error("INVALID_POLICY");
+      }
 
-    const stayRules = {
-      ...(data?.stayRules ?? {}),
-      ...Object.fromEntries(["minimumDurationMinutes", "maximumDurationMinutes", "minimumAdvanceMinutes", "maximumAdvanceDays"].flatMap((key) => { const value = input[key as keyof typeof input]; return value === undefined ? [] : [[key, value]]; })),
-      ...(input.minimumNights === undefined ? {} : { minimumNights: input.minimumNights }),
-      ...(input.maximumNights === undefined ? {} : { maximumNights: input.maximumNights }),
-    };
-    if (stayRules.maximumNights && stayRules.minimumNights > stayRules.maximumNights) throw new Error("MAXIMUM_NIGHTS_TOO_LOW");
-    const minimumDuration = Number(stayRules.minimumDurationMinutes ?? 15), maximumDuration = Number(stayRules.maximumDurationMinutes ?? 1440);
-    if (minimumDuration > maximumDuration) throw new Error("MAXIMUM_DURATION_TOO_LOW");
-    if (merged.arrivalWindow && merged.arrivalWindow.start > merged.arrivalWindow.end) throw new Error("INVALID_ARRIVAL_WINDOW");
-    const patch = Object.fromEntries(Object.entries(input).filter(([key]) => key !== "code" && key !== "minimumNights" && key !== "maximumNights"));
-    const batch = adminDb.batch();
-    batch.update(ref, { ...patch, basePricePaise: startingPrice(merged), stayRules, updatedAt: FieldValue.serverTimestamp(), updatedBy: user.uid });
-    enqueueProjection(batch, "property_search", propertyId, 1, { components: ["pricing"] });
-    await batch.commit();
+      const stayRules = {
+        ...(data?.stayRules ?? {}),
+        ...Object.fromEntries(["minimumDurationMinutes", "maximumDurationMinutes", "minimumAdvanceMinutes", "maximumAdvanceDays"].flatMap((key) => { const value = input[key as keyof typeof input]; return value === undefined ? [] : [[key, value]]; })),
+        ...(input.minimumNights === undefined ? {} : { minimumNights: input.minimumNights }),
+        ...(input.maximumNights === undefined ? {} : { maximumNights: input.maximumNights }),
+      };
+      if (stayRules.maximumNights && stayRules.minimumNights > stayRules.maximumNights) throw new Error("MAXIMUM_NIGHTS_TOO_LOW");
+      const minimumDuration = Number(stayRules.minimumDurationMinutes ?? 15), maximumDuration = Number(stayRules.maximumDurationMinutes ?? 1440);
+      if (minimumDuration > maximumDuration) throw new Error("MAXIMUM_DURATION_TOO_LOW");
+      if (merged.arrivalWindow && merged.arrivalWindow.start > merged.arrivalWindow.end) throw new Error("INVALID_ARRIVAL_WINDOW");
+      const patch = Object.fromEntries(Object.entries(input).filter(([key]) => key !== "code" && key !== "minimumNights" && key !== "maximumNights"));
+      tx.update(ref, { ...patch, basePricePaise: startingPrice(merged), stayRules, updatedAt: FieldValue.serverTimestamp(), updatedBy: user.uid });
+      enqueueProjection(tx, "property_search", propertyId, 1, { components: ["pricing"] });
+      return { data, patch, merged, stayRules };
+    });
+    const { gstClassification: _legacyClassification, taxBasisPoints: _legacyTax, ...publicData } = data;
     await invalidatePublic("home", "search:*", "property:*", "bookable:*");
 
     return Response.json({
       ok: true,
       ratePlan: {
         id: ratePlanId,
-        ...data,
+        ...publicData,
         ...patch,
         name: input.name ?? data?.name,
         code: data?.code,
@@ -63,7 +87,7 @@ const rawPATCH = async function PATCH(
         roomTypeId: data?.roomTypeId,
         cancellationPolicyId: input.cancellationPolicyId ?? data?.cancellationPolicyId,
         paymentMode: input.paymentMode ?? data?.paymentMode ?? "full",
-        taxBasisPoints: input.taxBasisPoints ?? data?.taxBasisPoints ?? 0,
+        gstPriceTreatment: roomGstPriceTreatment(merged),
         customerFeePaise: input.customerFeePaise ?? data?.customerFeePaise ?? 0,
         depositBasisPoints: input.depositBasisPoints ?? data?.depositBasisPoints ?? 2500,
         minimumNights: stayRules.minimumNights ?? 1,

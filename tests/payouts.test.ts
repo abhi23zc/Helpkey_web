@@ -3,6 +3,7 @@ import { bookingPosition, deductionTotal, dueGuidance, payoutLines, unknownDeduc
 import { assess, assertBalanced, hash } from "@/lib/accounting/domain";
 import { summary, type Journal } from "@/lib/accounting/posting";
 import { accountingFixture } from "./helpers/accounting";
+import { classifyBookingFinance } from "@/lib/finances/classification";
 const zero: Deductions = { commissionTax: { status: "amount", amountPaise: 0, reason: "Explicit zero" }, statutory: { status: "not_applicable", reason: "Not applicable for this booking" }, gatewayFees: { status: "amount", amountPaise: 1000, reason: "Verified fee" }, other: { status: "amount", amountPaise: 0, reason: "No adjustment" } };
 function fixture(delay: number | undefined = 2, completed = true) {
   const f = accountingFixture(210000, 0, completed); f.b.actualCheckOutAt = "2026-11-24T00:00:00Z";
@@ -15,6 +16,34 @@ function fixture(delay: number | undefined = 2, completed = true) {
   return { evidence, assessment, now };
 }
 describe("hotel payout eligibility and assessment", () => {
+  it.each(["no_show", "cancelled"])("clears an approved %s without checkout proof while preserving deductions and delay", (bookingStatus) => {
+    const { evidence, now } = fixture(2, false);
+    evidence.booking!.bookingStatus = bookingStatus;
+    delete evidence.booking!.actualCheckOutAt;
+    evidence.state.settlementResolution = {
+      decision: "release_to_hotel", note: "Non-refundable policy", resolvedAt: "2026-11-24T00:00:00Z",
+    };
+    const a = assess("booking", evidence.booking!, evidence.agreement, null, evidence.sources, evidence.state.settlementResolution);
+    evidence.journal = [...a.effects.map(e => ({ ...e, id: e.key })), {
+      id: "recognition", key: "recognition", type: "recognition", lines: a.recognition,
+    }].map(e => ({ ...e, bookingId: "booking", propertyId: "hotel", currency: "INR" })) as Journal[];
+    evidence.state.status = a.status;
+    evidence.state.summary = summary(evidence.journal);
+    expect(a.status).toBe("recognized");
+    const p = bookingPosition("booking", evidence, null, now);
+    expect(p.baseReasons).toEqual([]);
+    expect(p.checkoutAt).toBeNull();
+    expect(p.eligibleAt).toBe(now.toISOString());
+    expect(classifyBookingFinance({ bookingId: "booking", evidence, assessment: null, reservation: null, now }).stage).toBe("awaiting_deduction_review");
+    const assessment: Assessment = { version: 1, fingerprint: p.fingerprint, items: zero, actorId: "admin", assessedAt: now.toISOString() };
+    expect(bookingPosition("booking", evidence, assessment, now).eligible).toBe(true);
+    expect(bookingPosition("booking", evidence, assessment, new Date(now.getTime() - 1)).eligible).toBe(false);
+    expect(classifyBookingFinance({ bookingId: "booking", evidence, assessment, reservation: null, now }).stage).toBe("ready_for_payment");
+    evidence.state.settlementResolution.resolvedAt = null;
+    expect(bookingPosition("booking", evidence, assessment, now).eligible).toBe(false);
+    delete evidence.state.settlementResolution;
+    expect(bookingPosition("booking", evidence, assessment, now).eligible).toBe(false);
+  });
   it("starts every deduction Unknown; requires explicit zero or Not applicable and reasons", () => {
     expect(deductionTotal(unknownDeductions())).toBeNull(); expect(deductionTotal(zero)).toBe(1000);
     expect(() => deductionTotal({ ...zero, commissionTax: { status: "amount", amountPaise: -1, reason: "bad" } })).toThrow();

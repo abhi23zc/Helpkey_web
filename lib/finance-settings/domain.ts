@@ -1,10 +1,19 @@
 import { z } from "zod";
 import { offeringCategories } from "@/lib/stay/contracts";
+import { settlementChargesSchema, statutoryRulesSchema } from "./calculations";
+import { taxRuleSchema } from "./taxes";
 
 export const MAX_MONEY_PAISE = 1_000_000_000; // ₹1 crore
 const money = z.number().int("Use rupees with no more than two decimal places.").min(0, "Money cannot be negative.").max(MAX_MONEY_PAISE, "Money cannot exceed ₹1 crore.");
 const days = z.number().int("Enter a whole number of days.").min(0, "Days cannot be negative.").max(365, "Days cannot exceed 365.");
 export const fields = {
+  hotelGstEnabled: z.boolean(),
+  duesEnforcementEnabled: z.boolean(),
+  paymentPolicyEnabled: z.boolean(),
+  settlementChargesEnabled: z.boolean(),
+  settlementCharges: settlementChargesSchema,
+  statutoryRules: statutoryRulesSchema,
+  taxTemplate: taxRuleSchema,
   commissionBasisPoints: z.number().int("Use no more than two decimal places.").min(0, "Commission must be between 0% and 100%.").max(10_000, "Commission must be between 0% and 100%."),
   commissionBasis: z.enum(["rooms", "rooms_and_extras"]),
   eligibleExtraCategories: z.array(z.enum(offeringCategories)).min(1, "Select at least one extra category.").max(offeringCategories.length).refine(v => new Set(v).size === v.length, "Select each category only once."),
@@ -49,6 +58,11 @@ export function applyChanges(previous: Policy, input: Pick<SaveInput, "changes" 
 }
 export function resolvePolicy(global: Policy, overrides: Policy = {}) {
   const merged: Policy = { ...global, ...overrides };
+  // Hotel activation and approved tax treatment never inherit from global defaults.
+  for (const key of ["hotelGstEnabled", "duesEnforcementEnabled", "paymentPolicyEnabled", "settlementChargesEnabled", "statutoryRules", "taxTemplate"] as const) {
+    delete merged[key];
+    if (overrides[key] !== undefined) Object.assign(merged, { [key]: overrides[key] });
+  }
   const effective = { ...merged };
   if (!merged.guestPaymentOptions?.includes("partial_advance")) delete effective.advance;
   if (merged.payoutCycle !== "weekly") delete effective.payoutWeekday;
@@ -56,19 +70,23 @@ export function resolvePolicy(global: Policy, overrides: Policy = {}) {
   return {
     effective,
     values: merged,
-    provenance: Object.fromEntries(fieldNames.map(key => [key, key in overrides ? "overridden" : key in global ? "inherited" : "unconfigured"])) as Record<Field, "overridden" | "inherited" | "unconfigured">,
+    provenance: Object.fromEntries(fieldNames.map(key => [key, key in overrides ? "overridden" : key in merged && key in global ? "inherited" : "unconfigured"])) as Record<Field, "overridden" | "inherited" | "unconfigured">,
   };
 }
 /** Validate the combined policy, while allowing independent terms to remain unset. */
 export function policyErrors(policy: Policy): string[] {
   const errors: string[] = [];
+  if (policy.hotelGstEnabled && !policy.taxTemplate) errors.push("Save an approved GST rule before activating hotel GST.");
+  if (policy.duesEnforcementEnabled && (policy.duesLimit?.type !== "limited" || policy.duesGraceDays === undefined)) errors.push("Configure a finite dues limit and grace period before activating enforcement.");
+  if (policy.settlementChargesEnabled && (!policy.settlementCharges || !policy.statutoryRules)) errors.push("Configure settlement charges and accountant-confirmed TCS/TDS treatment before activation.");
+  if (policy.paymentPolicyEnabled && !policy.guestPaymentOptions?.length) errors.push("Select permitted guest payment options before activation.");
   if (policy.guestPaymentOptions?.includes("partial_advance") && !policy.advance) errors.push("Partial advance requires a fixed amount or percentage advance.");
   if (policy.payoutCycle === "weekly" && !policy.payoutWeekday) errors.push("Select a payout weekday for the weekly cycle.");
   if (policy.commissionBasis === "rooms_and_extras" && !policy.eligibleExtraCategories?.length) errors.push("Select at least one eligible extra category.");
   if (policy.duesLimit?.type === "limited" && policy.duesWarningPaise !== undefined && policy.duesWarningPaise > policy.duesLimit.amountPaise) errors.push("Dues warning threshold cannot exceed the dues limit.");
   return errors;
 }
-/** Preparation only: never imported by checkout or payment processing. */
+/** Fixed advances cannot exceed the guest's outstanding amount. */
 export function cappedFixedAdvance(amountPaise: number, outstandingPaise: number) {
   return Math.min(amountPaise, Math.max(0, outstandingPaise));
 }
@@ -79,5 +97,7 @@ export function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 export type Workspace = ReturnType<typeof resolvePolicy> & {
+  timezone?: string;
+  taxIdentity?: { legalName: string | null; registration: string | null; gstin: string | null };
   stored: Policy; global: Policy; revision: number; globalRevision: number; propertyId: string | null;
 };

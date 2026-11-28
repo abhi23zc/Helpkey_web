@@ -118,7 +118,7 @@ export function stagePresentation(stage: FinanceStage): {
       };
     case "awaiting_evidence_review":
       return {
-        label: "Evidence review",
+        label: "Under review",
         tone: "border-amber-200 bg-amber-50 text-amber-900",
         icon: "review",
       };
@@ -162,5 +162,44 @@ export function reportStatusPresentation(status: ReportStatus): {
         label: "Withdrawn",
         tone: "border-slate-200 bg-slate-100 text-slate-700",
       };
+  }
+}
+
+export function bookingStatusPresentation(
+  status: string | null | undefined,
+): { label: string; tone: string } | null {
+  switch (status) {
+    case "no_show":
+      return {
+        label: "No-show",
+        tone: "border-rose-200 bg-rose-50 text-rose-800",
+      };
+    case "cancelled":
+      return {
+        label: "Cancelled",
+        tone: "border-rose-200 bg-rose-50 text-rose-800",
+      };
+    case "checked_out":
+      return {
+        label: "Checked out",
+        tone: "border-slate-200 bg-slate-100 text-slate-700",
+      };
+    case "checked_in":
+      return {
+        label: "Checked in",
+        tone: "border-sky-200 bg-sky-50 text-sky-900",
+      };
+    case "confirmed":
+      return {
+        label: "Confirmed",
+        tone: "border-slate-200 bg-slate-100 text-slate-700",
+      };
+    case "failed":
+      return {
+        label: "Failed",
+        tone: "border-rose-200 bg-rose-50 text-rose-800",
+      };
+    default:
+      return null;
   }
 }

@@ -1,3 +1,4 @@
+import { prepareEnforcementUpdate } from "./enforcement";
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { FieldPath, FieldValue } from "firebase-admin/firestore";
@@ -24,6 +25,7 @@ import {
   verifyR2Object,
 } from "../r2";
 import { buildSearchTokens, markOwnerFinanceDirty } from "../finances/projections";
+import { markAdminFinanceDirty } from "../admin-finances/projections";
 import { backgroundMode } from "../background/config";
 import { writeProjection } from "../background/enqueue";
 import {
@@ -486,6 +488,10 @@ export async function submitDuesReport(
         result: txResult,
       });
       if (pendingUploadRef) tx.delete(pendingUploadRef);
+      markAdminFinanceDirty(db, tx, propertyId);
+      if (backgroundMode() !== "legacy") {
+        writeProjection(db, tx, "admin_finance", propertyId);
+      }
       return txResult;
     });
 
@@ -576,6 +582,10 @@ export async function withdrawDuesReport(
       at,
       result,
     });
+    markAdminFinanceDirty(db, tx, propertyId);
+    if (backgroundMode() !== "legacy") {
+      writeProjection(db, tx, "admin_finance", propertyId);
+    }
     return result;
   });
 }
@@ -979,6 +989,10 @@ export async function linkReportReceiptInTx(
     report,
     outcome: "recorded",
   });
+  markAdminFinanceDirty(db, tx, propertyId);
+  if (backgroundMode() !== "legacy") {
+    writeProjection(db, tx, "admin_finance", propertyId);
+  }
   return { reportId: report.id, paymentId: receipt.id, status: "Recorded" as const };
 }
 
@@ -1025,6 +1039,10 @@ export async function rejectReportInTx(
     outcome: "rejected",
     reason,
   });
+  markAdminFinanceDirty(db, tx, propertyId);
+  if (backgroundMode() !== "legacy") {
+    writeProjection(db, tx, "admin_finance", propertyId);
+  }
   return { reportId: report.id, status: "Rejected" as const };
 }
 
@@ -1061,6 +1079,10 @@ export async function flagReportUnrecordableInTx(
     actorId: uid,
     at,
   });
+  markAdminFinanceDirty(db, tx, propertyId);
+  if (backgroundMode() !== "legacy") {
+    writeProjection(db, tx, "admin_finance", propertyId);
+  }
   return { reportId: report.id, status: "Pending" as const };
 }
 
@@ -1161,6 +1183,11 @@ export async function commitReportPaymentInTx(
     conflict("A payment journal reference already exists; review accounting.");
   }
 
+  const applyEnforcement = await prepareEnforcementUpdate(db, tx, propertyId, events.map(event => {
+    const evidence = data.find(r => r.position.bookingId === event.bookingId)!.evidence;
+    return { bookingId: event.bookingId, confirmedAt: evidence.booking?.financeConfirmedAt, duesPaise: summary([...evidence.journal, event]).duesPaise };
+  }));
+  applyEnforcement();
   tx.create(paymentRef, payment);
   tx.create(paymentRef.collection("history").doc("received"), {
     type: "Payment received",

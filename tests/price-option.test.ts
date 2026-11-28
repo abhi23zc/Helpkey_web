@@ -6,7 +6,7 @@ import { rateOwnerError } from "@/lib/partner/rate-owner-error";
 
 describe("owner price options", () => {
   it("accepts omitted codes, retains valid legacy codes and decimal precision", () => {
-    const base = { roomTypeId: "room", name: "Standard", cancellationPolicyId: "policy", basePricePaise: 70050, taxBasisPoints: 1234, customerFeePaise: 1051, depositBasisPoints: 2555 };
+    const base = { roomTypeId: "room", name: "Standard", cancellationPolicyId: "policy", basePricePaise: 70050, gstPriceTreatment: "included", customerFeePaise: 1051, depositBasisPoints: 2555 };
     expect(ratePlanSchema.parse(base)).toMatchObject(base);
     expect(ratePlanSchema.parse({ ...base, code: "OLD_CODE" }).code).toBe("OLD_CODE");
     expect(ratePlanSchema.safeParse({ ...base, code: "bad code" }).success).toBe(false);

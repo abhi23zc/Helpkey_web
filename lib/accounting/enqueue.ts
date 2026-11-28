@@ -15,7 +15,13 @@ export function enqueueAccounting(
     ): unknown;
   },
   bookingId: string,
+  propertyId?: string,
 ) {
+  if (propertyId) {
+    writer.set(db.collection("hotelAdminFinanceSummaryV1").doc(propertyId), {
+      propertyId, dirty: true, coverageComplete: false, freshness: "stale", updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+  }
   const outbox = db.collection("projectionOutbox").doc();
   writer.set(outbox, {
     kind: "booking_accounting",

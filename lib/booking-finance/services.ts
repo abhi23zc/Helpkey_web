@@ -137,6 +137,7 @@ export function serviceFinance(b: RecordData, a: Agreement, sources: Sources) {
     agreements = sources.serviceAgreements ?? [];
   let totalPaise = 0,
     commissionPaise = 0;
+  let preTaxPaise: number | null = 0;
   const requests: RecordData[] = b.customizations ?? [];
   const allocations: RecordData[] = b.stayPaymentReceipts ?? [];
   const fail = (r: RecordData, code: string, message: string) =>
@@ -285,6 +286,7 @@ export function serviceFinance(b: RecordData, a: Agreement, sources: Sources) {
       );
     if (refunded === 0 && !["cancelled", "declined"].includes(r.status)) {
       totalPaise += saved.amountPaise;
+      preTaxPaise = preTaxPaise !== null && validMoney(saved.preTaxPaise) ? preTaxPaise + saved.preTaxPaise : null;
       commissionPaise += saved.commissionPaise;
     }
   }
@@ -330,5 +332,5 @@ export function serviceFinance(b: RecordData, a: Agreement, sources: Sources) {
       "SERVICE_TOTAL_INVALID",
       "The service totals could not be verified.",
     );
-  return { totalPaise, commissionPaise, issues };
+  return { totalPaise, commissionPaise, preTaxPaise, issues };
 }

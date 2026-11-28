@@ -1,8 +1,11 @@
+import { deductionsForEvidence } from "../payouts/automatic";
+import { deductionCategories, deductionItem, deductionTotal, type Assessment } from "../payouts/deductions";
 import { createHash } from "node:crypto";
 import {
   resolveBookingFinance,
   type Agreement,
   type CheckoutProof,
+  type SettlementResolution,
   type Sources,
 } from "../booking-finance/domain";
 import type { RecordData } from "../partner/dashboard/domain";
@@ -22,6 +25,8 @@ export const accounts = [
   "external_payment_clearing",
   "deduction_commissionTax",
   "deduction_statutory",
+  "deduction_tcs",
+  "deduction_tds",
   "deduction_gatewayFees",
   "deduction_other",
 ] as const;
@@ -116,10 +121,12 @@ export function assess(
   agreement: Agreement | null,
   proof: CheckoutProof | null,
   sources: Sources,
+  resolution?: SettlementResolution,
+  duesAssessment?: Assessment,
 ) {
   const reasons: string[] = [],
     effects: Effect[] = [];
-  const model = resolveBookingFinance(b, agreement, proof, sources);
+  const model = resolveBookingFinance(b, agreement, proof, sources, resolution);
   if (model.status === "historical")
     reasons.push("Saved booking agreement unavailable.");
   else reasons.push(...model.reviewReasons);
@@ -130,7 +137,11 @@ export function assess(
     reasons.push("Agreement ownership differs from booking.");
   if (b.currency !== "INR")
     reasons.push("Unsupported or missing booking currency.");
+  const releasedException =
+    resolution?.decision === "release_to_hotel" &&
+    ["cancelled", "no_show"].includes(b.bookingStatus);
   if (
+    !releasedException &&
     ["cancelled", "no_show", "expired", "payment_failed", "failed"].includes(
       b.bookingStatus,
     )
@@ -138,14 +149,15 @@ export function assess(
     reasons.push(
       "Cancellation, no-show or failed-booking treatment requires review.",
     );
-  if (
-    sources.online.some(
-      (r) => !r.stayQuote && ["refund_pending", "refunded"].includes(r.status),
-    )
-  )
-    reasons.push(
-      "Provider refund status requires review against refund evidence.",
-    );
+  const processedRefunds = sources.refunds.filter(r => r.status === "processed");
+  if (sources.online.some(r => {
+    if (r.stayQuote) return false;
+    if (r.status === "refund_pending") return true;
+    if (r.status !== "refunded") return false;
+    const paid = processedRefunds.filter(refund => refund.paymentId === (r.paymentId || r.id))
+      .reduce((total, refund) => total + refund.amountPaise, 0);
+    return !agreement?.terms.effective.settlementChargesEnabled || paid !== r.amountPaise;
+  })) reasons.push("Provider refund status requires review against refund evidence.");
   const captured = new Map<string, RecordData>();
   for (const r of sources.online)
     if (["captured", "refund_pending", "refunded"].includes(r.status)) {
@@ -358,6 +370,15 @@ export function assess(
     model.outstandingPaise === 0 &&
     model.positionPaise !== null;
   const recognition: Line[] = [];
+  const configuredItems = deductionsForEvidence(agreement, commission, effects, model.status === "historical" ? null : model.supplementalPreTaxPaise);
+  // Only bookings without a positive base payout may recover charges as dues.
+  const duesRecovery = settled && configuredItems && online <= commission! ? {
+    fingerprint: hash([agreement, proof, commission, effects.map(e => [e.key, e.sourceFingerprint])]),
+    automaticItems: configuredItems,
+  } : null;
+  const duesItems = duesRecovery && duesAssessment?.fingerprint === duesRecovery.fingerprint
+    ? duesAssessment!.items : duesRecovery?.automaticItems;
+  const additionalDues = duesItems ? deductionTotal(duesItems) : 0;
   if (!review && commission !== null)
     recognition.push(
       line("commission_unallocated", commission),
@@ -374,7 +395,13 @@ export function assess(
       line("commission_unallocated", 0, commission!),
     );
     if (payable) recognition.push(line("hotel_payable", 0, payable));
-    if (dues) recognition.push(line("hotel_dues", dues));
+    if (dues || additionalDues) recognition.push(line("hotel_dues", dues + (additionalDues ?? 0)));
+    if (duesItems && additionalDues !== null) {
+      for (const key of deductionCategories(duesItems)) {
+        const item = deductionItem(duesItems, key);
+        if (item.status === "amount" && item.amountPaise) recognition.push(line(`deduction_${key}`, 0, item.amountPaise));
+      }
+    }
   } else if (review) {
     if (online > 0)
       recognition.push(
@@ -400,6 +427,9 @@ export function assess(
   return {
     effects,
     recognition,
+    duesRecovery,
+    configuredItems,
+    unresolvedDuesDeductions: !!duesRecovery && additionalDues === null,
     occurredAt,
     reasons: [...new Set(reasons)],
     status: review ? "review" : settled ? "recognized" : "pending",

@@ -3,6 +3,7 @@ import type { RecordData } from "../dashboard/domain";
 import { createHash } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
+import { bookingFinancePolicy } from "@/lib/finance-settings/booking-policy";
 import { ApiException } from "@/lib/api/errors";
 import { propertyAccess, operationalAccess } from "../pms/access";
 import { readBillingSources, requireReconciled } from "../billing/service";
@@ -18,6 +19,7 @@ import {
   reductions,
   settingsBlockers,
   validateParticular,
+  allocateSavedInvoiceTax,
   particularsTotal,
   hotelDate,
   documentNumber,
@@ -112,6 +114,16 @@ export async function saveSettings(
     if ((previous.get("revision") ?? 0) !== input.expectedRevision)
       fail("Invoice settings changed. Refresh and review your retained draft.");
     assertInvoiceIdentityUnlocked(previous.get("settings"), input.settings, !!previous.get("used"));
+    const { effective: finance, previousGst } = await bookingFinancePolicy(propertyId, tx);
+    if (finance.hotelGstEnabled) {
+      const oldIdentity = previous.get("settings") as InvoiceSettings | undefined;
+      const identityChanged = oldIdentity && (["registration", "gstin", "stateCode"] as const)
+        .some(key => oldIdentity[key] !== input.settings[key]);
+      const incompatibleRule = [finance.taxTemplate, previousGst]
+        .some(rule => rule && rule.registrationTreatment !== input.settings.registration);
+      if (identityChanged || incompatibleRule)
+        fail("GST is active for this hotel. Disable hotel GST in Finance settings before changing registration, GSTIN or state, then review and approve matching tax rules before reactivating.");
+    }
     const revision = input.expectedRevision + 1;
     const event = {
       revision,
@@ -226,7 +238,7 @@ async function workspace(
     if (!p) blockers.push(`Record document details for ${line.description}.`);
     else if (settings)
       blockers.push(
-        ...validateParticular(p, Math.abs(line.amountPaise), settings).map(
+        ...validateParticular(p, Math.abs(line.amountPaise), settings, line.savedTax).map(
           (e) => `${line.description}: ${e}`,
         ),
       );
@@ -345,6 +357,7 @@ export async function saveDocumentDetails(
         p,
         Math.abs(source!.amountPaise),
         w.settings!,
+        source!.savedTax,
       );
       if (errors.length) fail(errors.join(" "));
     }
@@ -362,6 +375,7 @@ export async function saveDocumentDetails(
   });
 }
 export type HotelDocumentLine = Particular & {
+  gstRuleVersion?: string;
   id: string;
   originalLineId?: string;
   originalSourceId?: string;
@@ -435,6 +449,7 @@ export async function issueDocument(
         id: String(i + 1),
         amountPaise: l.amountPaise,
         sign: Math.sign(l.amountPaise),
+        ...(l.gstRuleVersion ? { gstRuleVersion: l.gstRuleVersion } : {}),
       }));
       for (const line of w.remaining)
         state.claims[line.id] = line.amountPaise + (state.claims[line.id] ?? 0);
@@ -488,9 +503,19 @@ export async function issueDocument(
           fail(
             "Allocation must reference a positive original invoice line and the saved reduction.",
           );
-        const p = a.particulars,
-          total = particularsTotal(p);
-        const errors = validateParticular(p, total, invoice!.seller);
+        let p = a.particulars;
+        const total = particularsTotal(p);
+        const capKey = `${input.invoiceId}:${a.lineId}`;
+        const previous = state.credited[capKey];
+        const savedTax = line!.gstRuleVersion ? allocateSavedInvoiceTax({
+          taxablePaise: line!.taxablePaise - (previous?.taxablePaise ?? 0),
+          cgstPaise: line!.cgstPaise - (previous?.cgstPaise ?? 0),
+          sgstPaise: line!.sgstPaise - (previous?.sgstPaise ?? 0),
+          igstPaise: line!.igstPaise - (previous?.igstPaise ?? 0),
+          cgstRate: line!.cgstRate, sgstRate: line!.sgstRate, igstRate: line!.igstRate,
+        }, total) : undefined;
+        if (savedTax) p = { ...p, ...savedTax };
+        const errors = validateParticular(p, total, invoice!.seller, savedTax);
         if (errors.length || !total)
           fail(errors.join(" ") || "Enter a positive credited amount.");
         for (const field of [
@@ -508,7 +533,6 @@ export async function issueDocument(
           line!.sourceId !== input.reductionId
         )
           fail("Allocate this correction to its original source line.");
-        const capKey = `${input.invoiceId}:${a.lineId}`;
         const prior = state.credited[capKey] ?? {
           amountPaise: 0,
           taxablePaise: 0,

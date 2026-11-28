@@ -1,3 +1,6 @@
+import { duesRestriction, type EnforcementBalance } from "./enforcement-domain";
+import { enforcementCollection } from "./enforcement";
+import { prepareEnforcementUpdate } from "./enforcement";
 import "server-only";
 import { z } from "zod";
 import { decodeCursor, encodeCursor } from "../api/pagination";
@@ -585,6 +588,11 @@ export async function duesCommand(
           conflict(
             "A payment journal reference already exists; review accounting.",
           );
+        const applyEnforcement = await prepareEnforcementUpdate(db, tx, propertyId, events.map(event => {
+          const evidence = data.find(r => r.position.bookingId === event.bookingId)!.evidence;
+          return { bookingId: event.bookingId, confirmedAt: evidence.booking?.financeConfirmedAt, duesPaise: summary([...evidence.journal, event]).duesPaise };
+        }));
+        applyEnforcement();
         tx.create(paymentRef, payment);
         tx.create(paymentRef.collection("history").doc("received"), {
           type: "Payment received",
@@ -707,6 +715,11 @@ export async function duesCommand(
         );
         if (existingEvents.some((e) => e.exists))
           conflict("The correction journal already exists; review accounting.");
+        const applyEnforcement = await prepareEnforcementUpdate(db, tx, propertyId, events.map(event => {
+          const evidence = data.find(r => r.position.bookingId === event.bookingId)!.evidence;
+          return { bookingId: event.bookingId, confirmedAt: evidence.booking?.financeConfirmedAt, duesPaise: summary([...evidence.journal, event]).duesPaise };
+        }));
+        applyEnforcement();
         tx.create(
           db.collection(collections.corrections).doc(correction.id),
           correction,
@@ -767,6 +780,7 @@ export async function readDues(
   owner = false,
   paymentId?: string | null,
   reportsAfter?: string | null,
+  reportId?: string | null,
 ) {
   return db.runTransaction(async (tx) => {
     await authorize(uid, propertyId, tx, owner);
@@ -874,6 +888,12 @@ export async function readDues(
     const lastReport = rawReports.at(-1);
     const nextReportsCursor = reportsSnap && reportsSnap.size > 100 && lastReport
       ? encodeCursor({ values: [propertyId, lastReport.submittedAt], id: lastReport.id }) : null;
+    if (!owner && reportId && !rawReports.some((r) => r.id === reportId)) {
+      const direct = await tx.get(db.collection(duesReportsCollection).doc(idSchema.parse(reportId)));
+      if (!direct.exists || direct.get("propertyId") !== propertyId)
+        throw new ApiException("NOT_FOUND", 404, "Payment report not found for this hotel.");
+      rawReports.push(direct.data() as DuesReport);
+    }
     const linkedReceiptIds = new Set(
       rawReports.map((r) => r.linkedReceiptId).filter((v): v is string => !!v),
     );
@@ -928,6 +948,9 @@ export async function readDues(
         })),
       };
     });
+    const enforcementDoc = await tx.get(db.collection(enforcementCollection).doc(propertyId));
+    const enforcementBalance = enforcementDoc.exists ? enforcementDoc.data() as EnforcementBalance : null;
+    const enforcement = { balance: enforcementBalance, limit: policy.duesLimit ?? null, warningPaise: policy.duesWarningPaise ?? null, ...duesRestriction(policy, enforcementBalance) };
     const pendingReportsCount = pendingCount?.data().count ?? 0;
     return {
       hotel: {
@@ -935,6 +958,7 @@ export async function readDues(
         name: String(ctx.hotel.get("name") ?? propertyId),
         timezone: (ctx.hotel.get("timezone") as string | undefined) ?? null,
       },
+      enforcement,
       totals: {
         outstandingPaise,
         paymentsReceivedPaise: ctx.receipts

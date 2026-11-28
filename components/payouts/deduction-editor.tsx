@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import {
   categories,
+  deductionCategories,
   categoryLabels,
   unknownDeductions,
   type Deductions,
@@ -17,6 +18,8 @@ import {
 
 const explanations = {
   commissionTax: "Tax on Helpkey’s commission, if applicable to this booking.",
+  tcs: "Manually confirmed TCS, with accountant reference.",
+  tds: "Manually confirmed TDS, with accountant reference.",
   statutory: "Any required withholding or other statutory deduction.",
   gatewayFees: "A verified payment-processing fee charged to this settlement.",
   other: "Another supported deduction. Explain what it covers.",
@@ -34,6 +37,8 @@ export function AssessmentEditor({
 }: {
   position: {
     grossPaise: number;
+    duesRecovery?: boolean;
+    automaticItems?: Deductions | null;
     assessment: { items: Deductions } | null;
     reservation?: { status?: string } | null;
   };
@@ -43,9 +48,10 @@ export function AssessmentEditor({
   const [draft, setDraft] = useState(() =>
     deductionDraft(position.assessment?.items ?? unknownDeductions()),
   );
+  const visibleCategories = deductionCategories(position.assessment?.items ?? unknownDeductions());
   const [error, setError] = useState("");
   const total = draftDeductionTotal(draft),
-    complete = categories.filter((k) => draft[k].choice !== "unknown").length;
+    complete = visibleCategories.filter((k) => draft[k].choice !== "unknown").length;
   const disabled =
     busy ||
     !!(position.reservation && position.reservation.status !== "released");
@@ -58,7 +64,7 @@ export function AssessmentEditor({
   }
   function submit() {
     try {
-      const items = assessmentFromDraft(draft, position.grossPaise);
+      const items = assessmentFromDraft(draft, position.grossPaise, position.duesRecovery);
       setError("");
       save(items);
     } catch (e) {
@@ -72,7 +78,7 @@ export function AssessmentEditor({
       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-slate-800 [&::-webkit-details-marker]:hidden">
         <span>Review deductions</span>{" "}
         <span className="ml-auto text-xs font-normal text-slate-500">
-          {complete} of 4 reviewed
+          {complete} of {visibleCategories.length} reviewed
         </span>
         <ChevronDown className="size-4" />
       </summary>
@@ -83,17 +89,20 @@ export function AssessmentEditor({
       </p>
       <fieldset disabled={disabled}>
         <div className="grid gap-4 sm:grid-cols-2">
-          {categories.map((k) => {
+          {visibleCategories.map((k) => {
             const item = draft[k],
               label = categoryLabels[k];
+            const configured = position.automaticItems?.[k];
+            const locked = !!configured && configured.status !== "unknown";
             return (
               <fieldset
                 key={k}
+                disabled={locked}
                 className="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-white p-4"
               >
                 <legend className="px-1 text-sm font-semibold">{label}</legend>
                 <p className="text-xs leading-5 text-slate-500">
-                  {explanations[k]}
+                  {configured?.reason ?? explanations[k]}
                 </p>
                 <label className="block text-sm text-slate-600">
                   Review choice
@@ -128,6 +137,7 @@ export function AssessmentEditor({
                     />
                   </label>
                 )}
+                {(k === "tcs" || k === "tds") && item.choice !== "unknown" && <label className="block text-sm text-slate-600">Supporting reference<input className={field} maxLength={200} value={item.reference ?? ""} onChange={e => update(k, { reference: e.target.value })} /></label>}
                 {item.choice !== "unknown" && (
                   <label className="block text-sm text-slate-600">
                     Reason
@@ -164,7 +174,9 @@ export function AssessmentEditor({
             <span>
               {total === null
                 ? "Not ready"
-                : total >= position.grossPaise
+                : position.duesRecovery
+                  ? `${money(total)} added to hotel dues`
+                  : total >= position.grossPaise
                   ? "Must be greater than ₹0"
                   : money(position.grossPaise - total)}
             </span>

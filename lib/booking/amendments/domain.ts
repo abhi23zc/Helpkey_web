@@ -1,3 +1,5 @@
+import { roundedRatio } from "@/lib/finance-settings/calculations";
+import type { Policy } from "@/lib/finance-settings/domain";
 import { z } from "zod";
 import { validDate, type Allocation } from "../domain";
 import type { RecordData } from "@/lib/partner/dashboard/domain";
@@ -64,6 +66,7 @@ export type EditPolicy = {
   cutoffHours: number;
   paymentMode: string;
   depositBasisPoints: number;
+  hotelAdvance?: NonNullable<Policy["advance"]>;
   originalRatePlanId: string;
   equivalentRatePlanIds: string[];
   cancellationDeadline: string | null;
@@ -131,6 +134,7 @@ export function snapshotPolicy(
     cutoffHours: hours,
     paymentMode: b.paymentMode,
     depositBasisPoints: b.depositBasisPoints,
+    ...(b.paymentPolicySnapshot?.advance ? { hotelAdvance: b.paymentPolicySnapshot.advance } : {}),
     originalRatePlanId: b.ratePlan.id,
     equivalentRatePlanIds: Array.isArray(rate.equivalentRatePlanIds)
       ? rate.equivalentRatePlanIds
@@ -210,9 +214,13 @@ export function acceptPrice(published: Breakdown, previous: Breakdown) {
 }
 export function requiredAdvance(
   total: number,
-  policy: Pick<EditPolicy, "paymentMode" | "depositBasisPoints">,
+  policy: Pick<EditPolicy, "paymentMode" | "depositBasisPoints" | "hotelAdvance">,
 ) {
   if (policy.paymentMode === "pay_at_property") return 0;
+  if (policy.paymentMode === "deposit" && policy.hotelAdvance) {
+    const advance = policy.hotelAdvance;
+    return advance.type === "fixed" ? Math.min(total, advance.amountPaise) : roundedRatio(total, advance.basisPoints);
+  }
   return policy.paymentMode === "deposit"
     ? Number(
         (BigInt(total) * BigInt(policy.depositBasisPoints) + BigInt(5000)) /

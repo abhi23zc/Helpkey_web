@@ -1,3 +1,4 @@
+import { enqueueAccounting } from "../accounting/enqueue";
 import "server-only";
 import { readinessInTransaction } from "../payout-readiness/service";
 import {
@@ -24,6 +25,7 @@ import { backgroundMode } from "../background/config";
 import { writeProjection } from "../background/enqueue";
 import {
   categories,
+  deductionItem,
   bookingPosition,
   deductionsSchema,
   deductionTotal,
@@ -315,7 +317,7 @@ export async function previewPayout(
         categories.map((k) => [
           k,
           p.bookings.reduce((n, b) => {
-            const item = b.assessment.items[k];
+            const item = deductionItem(b.assessment.items, k);
             return n + (item.status === "amount" ? item.amountPaise : 0);
           }, 0),
         ]),
@@ -362,27 +364,40 @@ export async function payoutCommand(
         blocked(
           "Booking is reserved or already paid. Cancel its unpaid payout before changing an assessment.",
         );
-      if (position.baseReasons.length) blocked(position.baseReasons.join(" "));
+      if (position.assessmentBlockers.length) blocked(position.assessmentBlockers.join(" "));
       if ((position.assessment?.version ?? 0) !== input.expectedVersion)
         throw new ApiException(
           "ASSESSMENT_CONFLICT",
           409,
           "Assessment changed. Refresh before saving.",
         );
+      if (position.automaticItems) {
+        if (!input.items.tcs || !input.items.tds || input.items.statutory.status !== "not_applicable") blocked("Confirm TCS and TDS separately for this booking.");
+        for (const key of ["commissionTax", "gatewayFees", "other", "tcs", "tds"] as const) {
+          const automatic = position.automaticItems[key];
+          const supplied = input.items[key];
+          if (automatic && automatic.status !== "unknown" && hash(automatic) !== hash(supplied)) blocked("Calculated deductions must match the saved booking rules. Refresh this review.");
+          if ((key === "tcs" || key === "tds") && supplied?.status !== "unknown" && !supplied?.reference) blocked("Add a supporting reference for TCS and TDS.");
+        }
+      }
       const deduction = deductionTotal(input.items);
-      if (deduction !== null && deduction >= position.grossPaise)
+      if (!position.duesRecovery && deduction !== null && deduction >= position.grossPaise)
         blocked(
           "Deductions must leave a positive hotel payment. Credits and unrelated dues are unsupported.",
         );
       const assessment: Assessment = {
         version: input.expectedVersion + 1,
-        fingerprint: position.fingerprint,
+        fingerprint: position.assessmentFingerprint,
         items: input.items,
         actorId: uid,
         assessedAt: at,
       };
       const ref = db.collection(collections.assessments).doc(input.bookingId);
       tx.set(ref, assessment);
+      if (position.duesRecovery) {
+        tx.set(db.collection(stateCollection).doc(input.bookingId), { duesAssessment: assessment }, { merge: true });
+        enqueueAccounting(db, tx, input.bookingId, propertyId);
+      }
       tx.create(ref.collection("versions").doc(String(assessment.version)), {
         ...assessment,
         propertyId,

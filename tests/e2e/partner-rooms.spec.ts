@@ -329,13 +329,15 @@ for (const width of [390, 768, 1366])
       .getByText("Additional charges and stay rules", { exact: false })
       .first()
       .click();
-    await dialog.getByLabel("Tax added to the room price (%)").fill("12.34");
+    await expect(dialog.getByLabel("Tax added to the room price (%)")).toHaveCount(0);
+    await expect(dialog.getByLabel("Approved GST category")).toHaveCount(0);
+    await dialog.getByLabel("GST price treatment").selectOption("included");
     await dialog.getByLabel("Additional charge per booking (₹)").fill("10.51");
     await dialog.getByLabel("When the guest pays").selectOption("deposit");
     await dialog.getByLabel("Percentage paid when booking (%)").fill("25.55");
     await expect(
-      dialog.getByRole("region", { name: "Example guest price" }),
-    ).toContainText("₹797.45");
+      dialog.getByRole("region", { name: "Room price example" }),
+    ).toContainText("₹700.50");
     await dialog.getByLabel("When the guest pays").selectOption("full");
     await expect(
       dialog.getByLabel("Percentage paid when booking (%)"),
@@ -358,11 +360,13 @@ for (const width of [390, 768, 1366])
     );
     expect(saved).toMatchObject({
       basePricePaise: 70050,
-      taxBasisPoints: 1234,
+      gstPriceTreatment: "included",
       customerFeePaise: 1051,
       depositBasisPoints: 2555,
     });
     expect(saved).not.toHaveProperty("code");
+    expect(saved).not.toHaveProperty("taxBasisPoints");
+    expect(saved).not.toHaveProperty("gstClassification");
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,

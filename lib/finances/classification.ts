@@ -1,3 +1,4 @@
+import { deductionCategories, deductionItem, categoryLabels } from "../payouts/deductions";
 import { assess, hash, iso } from "../accounting/domain";
 import { eligible, summary } from "../accounting/posting";
 import { duesPosition } from "../dues/domain";
@@ -46,6 +47,7 @@ export type OwnerBookingAmounts = {
   commissionPaise: number | null;
   grossPayablePaise: number | null;
   deductionsPaise: number | null;
+  deductionBreakdown?: { label: string; status: "unknown" | "amount" | "not_applicable"; amountPaise: number | null }[];
   finalPayablePaise: number | null;
   duesPaise: number | null;
   guestOutstandingPaise: number | null;
@@ -227,7 +229,7 @@ export function classifyBookingFinance(params: {
   let expected: ReturnType<typeof assess> | null = null;
   if (b) {
     try {
-      expected = assess(bookingId, b, agreement, proof, sources);
+      expected = assess(bookingId, b, agreement, proof, sources, state?.settlementResolution, state?.duesAssessment);
     } catch {
       expected = null;
     }
@@ -263,6 +265,10 @@ export function classifyBookingFinance(params: {
     commissionPaise,
     grossPayablePaise: invalidJournal ? null : actual.payablePaise,
     deductionsPaise,
+    ...(payoutPos?.assessmentCurrent && payoutPos.assessment ? { deductionBreakdown: deductionCategories(payoutPos.assessment.items).map(key => {
+      const item = deductionItem(payoutPos.assessment!.items, key);
+      return { label: categoryLabels[key], status: item.status, amountPaise: item.status === "amount" ? item.amountPaise : null };
+    }) } : {}),
     finalPayablePaise,
     duesPaise: invalidJournal ? null : actual.duesPaise,
     guestOutstandingPaise,
@@ -494,43 +500,75 @@ export function classifyBookingFinance(params: {
       "Collections stay pending until guest checkout is completed and reconciled.";
     pendingReasons = ["Stay checkout has not been completed yet."];
   } else {
-    stage = "awaiting_evidence_review";
-    filterGroup = "awaiting";
-    direction =
-      actual.duesPaise > 0
-        ? "dues"
-        : actual.payablePaise > 0
-          ? "payable"
-          : "pending";
-    awaitingClearanceCategory = "evidence_review";
-    awaitingClearanceAmountPaise =
-      actual.reviewOnlinePaise +
-      actual.reviewHotelPaise +
-      actual.pendingOnlinePaise +
-      actual.pendingHotelPaise +
-      Math.max(0, actual.payablePaise) +
-      Math.max(0, actual.duesPaise);
-    beforeUnassessedDeductions =
-      actual.payablePaise > 0 &&
-      (!payoutPos?.assessmentCurrent || payoutPos?.deductionsPaise === null);
-    const combinedReasons = [
-      ...(payoutPos?.reasons ?? []),
-      ...duesPos.reasons,
-    ].filter(
-      (r) =>
-        r !== "No outstanding hotel payable." &&
-        r !== "Deduction assessment is missing or evidence changed." &&
-        r !== "All deduction categories require an explicit assessment.",
-    );
-    ownerSummary =
-      "Under evidence or settlement review before funds can clear.";
-    pendingReasons = combinedReasons.length
-      ? uniqueOwnerReasons(combinedReasons)
-      : ["Settlement evidence is under review."];
-    if (["checked_out", "completed"].includes(String(b?.bookingStatus)) &&
-        guestOutstandingPaise !== null && guestOutstandingPaise > 0) {
-      ownerSummary = "Checkout is complete. Guest payment remains outstanding before settlement can clear.";
-      pendingReasons = ["Collect and reconcile the remaining guest balance from the reservation."];
+    if (
+      state.settlementResolution?.decision === "hold_for_refund" &&
+      ["no_show", "cancelled"].includes(String(b?.bookingStatus ?? "")) &&
+      !isProcessing &&
+      !invalidJournal &&
+      !hasProcessingError
+    ) {
+      stage = "settled_zero";
+      filterGroup = "paid";
+      direction = "excluded";
+      awaitingClearanceCategory = null;
+      awaitingClearanceAmountPaise = 0;
+      ownerSummary = "Held for guest refund (excluded from hotel payout).";
+      pendingReasons = state.settlementResolution.note
+        ? [String(state.settlementResolution.note)]
+        : [];
+    } else {
+      stage = "awaiting_evidence_review";
+      filterGroup = "awaiting";
+      direction =
+        actual.duesPaise > 0
+          ? "dues"
+          : actual.payablePaise > 0
+            ? "payable"
+            : "pending";
+      awaitingClearanceCategory = "evidence_review";
+      awaitingClearanceAmountPaise =
+        actual.reviewOnlinePaise +
+        actual.reviewHotelPaise +
+        actual.pendingOnlinePaise +
+        actual.pendingHotelPaise +
+        Math.max(0, actual.payablePaise) +
+        Math.max(0, actual.duesPaise);
+      beforeUnassessedDeductions =
+        actual.payablePaise > 0 &&
+        (!payoutPos?.assessmentCurrent || payoutPos?.deductionsPaise === null);
+      const isNoShowOrCancelled = ["no_show", "cancelled"].includes(
+        String(b?.bookingStatus ?? ""),
+      );
+      const combinedReasons = [
+        ...(payoutPos?.reasons ?? []),
+        ...duesPos.reasons,
+      ].filter(
+        (r) =>
+          r !== "No outstanding hotel payable." &&
+          r !== "Deduction assessment is missing or evidence changed." &&
+          r !== "All deduction categories require an explicit assessment." &&
+          !(isNoShowOrCancelled && /Completed, reconciled checkout is required/i.test(r)),
+      );
+      ownerSummary =
+        isNoShowOrCancelled && state.settlementResolution?.decision === "release_to_hotel"
+          ? "Approved for hotel settlement. Remaining settlement checks require review."
+          : b?.bookingStatus === "no_show"
+          ? "Guest marked as no-show. Decide whether collected funds go to the hotel or are refunded."
+          : b?.bookingStatus === "cancelled"
+            ? "Booking was cancelled. Decide whether collected funds go to the hotel or are refunded."
+            : "Under review before funds can clear.";
+      const mapped = uniqueOwnerReasons(combinedReasons);
+      pendingReasons =
+        mapped.length > 1
+          ? mapped.filter((r) => r !== "Under settlement review by Helpkey.")
+          : mapped.length
+            ? mapped
+            : ["Settlement details are under review."];
+      if (["checked_out", "completed"].includes(String(b?.bookingStatus)) &&
+          guestOutstandingPaise !== null && guestOutstandingPaise > 0) {
+        ownerSummary = "Checkout is complete. Guest payment remains outstanding before settlement can clear.";
+        pendingReasons = ["Collect and reconcile the remaining guest balance from the reservation."];
+      }
     }
   }
 

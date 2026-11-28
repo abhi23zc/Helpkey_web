@@ -73,6 +73,7 @@ describe("in-house stay change rules", () => {
       startAt: "2030-01-01T08:30:00.000Z",
       endAt: "2030-01-02T05:30:00.000Z",
       checkIn: "2030-01-01",
+      taxBasisPoints: 1000,
     };
     const q = extensionQuote(
       b,
@@ -81,7 +82,7 @@ describe("in-house stay change rules", () => {
       {
         basePricePaise: 10000,
         datePrices: { "2030-01-02": { basePricePaise: 14000 } },
-        taxBasisPoints: 1000,
+        taxBasisPoints: 2000,
         customerFeePaise: 999,
         stayRules: { minimumAdvanceMinutes: 100000, maximumAdvanceDays: 0 },
       },

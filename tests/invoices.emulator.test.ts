@@ -151,6 +151,29 @@ describe.skipIf(!safe)(
         key,
       );
     }
+    it("keeps invoice tax identity consistent with active GST before the first invoice", async () => {
+      const propertyId = `${prefix}-active-gst`;
+      const propertyRef = db.collection("properties").doc(propertyId);
+      const financeRef = db.collection("hotelFinanceSettingsV1").doc(`hotel_${propertyId}`);
+      const membershipRef = db.collection("propertyMemberships").doc(`${propertyId}_${owner}`);
+      try {
+        await propertyRef.set({ ...(await db.collection("properties").doc(hotel).get()).data(), ownerId: owner, pms: {} });
+        await membershipRef.set({ propertyId, userId: owner, role: "owner", status: "active" });
+        await service.saveSettings(owner, propertyId, { expectedRevision: 0, settings: seller });
+        await financeRef.set({ settings: { hotelGstEnabled: true } });
+        const registered = { ...seller, registration: "registered", gstin: "27AAAAA0000A1Z5" };
+        await expect(service.saveSettings(owner, propertyId, { expectedRevision: 1, settings: registered }))
+          .rejects.toMatchObject({ code: "INVOICE_REVIEW_REQUIRED", message: expect.stringContaining("Disable hotel GST") });
+        expect((await propertyRef.collection("invoiceConfiguration").doc("current").get()).get("revision")).toBe(1);
+        await service.saveSettings(owner, propertyId, { expectedRevision: 1, settings: { ...seller, contact: "Updated contact" } });
+        await financeRef.set({ settings: { hotelGstEnabled: false } });
+        await service.saveSettings(owner, propertyId, { expectedRevision: 2, settings: registered });
+      } finally {
+        await db.recursiveDelete(propertyRef);
+        await db.recursiveDelete(financeRef);
+        await membershipRef.delete();
+      }
+    });
     it("issues concurrently across bookings on first use without treating the internal series lock as a seller edit", async () => {
       const a = await booking(),
         b = await booking();
