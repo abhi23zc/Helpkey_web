@@ -16,7 +16,7 @@ export function taxCalculationFacts(snapshot: TaxSnapshot): Omit<TaxSnapshot, "r
   return { calculationVersion, ruleVersion, supplyAt, rounding, lines, preTaxPaise, taxPaise, totalPaise };
 }
 type Stay = ReturnType<typeof evaluateStay>;
-type CatalogPrice = { gstPriceTreatment?: unknown; gstClassification?: unknown; basePricePaise?: number; bookingMode?: string; taxBasisPoints?: number; datePrices?: Record<string, { basePricePaise?: number }> };
+type CatalogPrice = { gstPriceTreatment?: unknown; gstClassification?: unknown; basePricePaise?: number; bookingMode?: string; datePrices?: Record<string, { basePricePaise?: number }> };
 
 export function roomGstPriceTreatment(rate: CatalogPrice) {
   const current = gstPriceTreatmentSchema.safeParse(rate.gstPriceTreatment);
@@ -46,10 +46,7 @@ export function priceRoomTax(stay: Stay, rate: CatalogPrice, rule: TaxRule | nul
   const payment = { paymentMode: stay.paymentMode, depositBasisPoints: stay.depositBasisPoints, customerFeePaise: stay.customerFeePaise };
   if (!rule) return {
     ...stay,
-    ...calculateGuestPrice(options.negotiatedPaise ?? stay.subtotalPaise, {
-      ...payment,
-      taxBasisPoints: options.legacyTaxBasisPoints ?? rate.taxBasisPoints,
-    }),
+    ...calculateGuestPrice(options.negotiatedPaise ?? stay.subtotalPaise, { ...payment, taxBasisPoints: options.legacyTaxBasisPoints }),
     roomTaxSnapshot: null,
   };
   const historical = options.historicalRule ? taxClassificationSchema.safeParse(rate.gstClassification) : null;

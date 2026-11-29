@@ -639,7 +639,7 @@ export async function pricingPreview(
       : { ...input, durationMinutes: durationPrices[0]?.hours * 60 },
     property.data()!,
     room.data()!,
-    effective,
+    { ...effective, taxBasisPoints: 0 },
   );
   const { roomTaxSnapshot: _taxEvidence, ...price } = priceRoomTax(stay, effective, approvedRule(finance.effective, Date.now(), finance.previousGst));
   return {

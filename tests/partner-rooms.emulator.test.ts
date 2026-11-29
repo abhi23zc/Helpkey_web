@@ -147,7 +147,7 @@ describe.skipIf(!safe)("room workspace transactions", () => {
     };
     const quote = await bookings.quote(input);
     expect(quote.subtotalPaise).toBe(30000);
-    expect(quote.totalPaise).toBe(33000);
+    expect(quote.totalPaise).toBe(30000);
     const manual = await bookings.createManualReservation(
       uid,
       {
@@ -156,7 +156,7 @@ describe.skipIf(!safe)("room workspace transactions", () => {
         guestName: "Ada Guest",
         guestEmail: "ada@example.com",
         guestPhone: "+919876543210",
-        expectedTotalPaise: 33000,
+        expectedTotalPaise: 30000,
       },
       "date-quote",
     );
@@ -171,7 +171,7 @@ describe.skipIf(!safe)("room workspace transactions", () => {
     expect((await bookings.quote(input)).subtotalPaise).toBe(20000);
     expect(
       (await db.collection("bookings").doc(manual.id).get()).get("totalPaise"),
-    ).toBe(33000);
+    ).toBe(30000);
   }, 30000);
   it("uses hourly arrival-date overrides across midnight and agrees with live search", async () => {
     const f = await fixture();
@@ -439,6 +439,6 @@ describe.skipIf(!safe)("room workspace transactions", () => {
       checkIn: next(1),
       checkOut: next(2),
     });
-    expect(JSON.stringify(preview)).toContain("33000");
+    expect(JSON.stringify(preview)).toContain("30000");
   }, 30000);
 });

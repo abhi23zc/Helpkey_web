@@ -69,7 +69,7 @@ export async function availableOffers(db: Firestore, property: QueryDocumentSnap
     if (!room?.exists || !roomData || roomData.propertyId !== property.id || roomData.status !== "active") return [];
     try {
       const datedRate = { ...rate.data(), datePrices: Object.fromEntries(overrideDates.flatMap(date => { const doc = datePrices.get(`rateDatePrices/${datePriceId(property.id, rate.id, date)}`); return doc?.exists ? [[date, doc.data()!]] : []; })) };
-      const rawStay = evaluateStay(input, settings, roomData, datedRate, now);
+      const rawStay = evaluateStay(input, settings, roomData, { ...datedRate, taxBasisPoints: 0 }, now);
       const stay = applyGuestPaymentPolicy(priceRoomTax(rawStay, datedRate, taxRule), finance);
       if (stay.payableNowPaise < stay.totalPaise && !restriction.allowDeferred) return [];
       const policy = policies.get(`cancellationPolicies/${rate.get("cancellationPolicyId")}`)?.data();

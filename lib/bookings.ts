@@ -305,7 +305,7 @@ async function buildQuote(input: BookingInput, timing: QuoteTiming, staffUid?: s
 
   const [datedRate, financePolicy] = await Promise.all([withDatePrices(property.id, rate.id, rateData, input), bookingFinancePolicy(property.id)]);
   const rule = approvedRule(financePolicy.effective, Date.now(), financePolicy.previousGst);
-  const evaluated = priceRoomTax(evaluateStay(input, propertyData ?? {}, roomData, datedRate, Date.now(), walkIn), datedRate, rule, { negotiatedPaise });
+  const evaluated = priceRoomTax(evaluateStay(input, propertyData ?? {}, roomData, { ...datedRate, taxBasisPoints: 0 }, Date.now(), walkIn), datedRate, rule, { negotiatedPaise });
   if (input.bookingMode === "hourly" && propertyData.inventoryEngine !== "interval_v1") throw new Error("INVENTORY_CUTOVER_REQUIRED");
   const nights = dateRange(evaluated.checkIn, evaluated.checkOut);
   const inventory = asNumber(roomData.totalInventory, 0);
@@ -434,7 +434,7 @@ async function holdInventoryAndCreateBooking(uid: string, input: CreateBookingIn
     }
     const datedRate = await withDatePrices(propertyRef.id, rateRef.id, rate, input, tx);
     const rule = approvedRule(authoritativePolicy.effective, Date.now(), authoritativePolicy.previousGst);
-    const current = priceRoomTax(evaluateStay(input, property, room, datedRate, Date.now(), manual?.walkIn), datedRate, rule, { negotiatedPaise: manual?.negotiatedPaise });
+    const current = priceRoomTax(evaluateStay(input, property, room, { ...datedRate, taxBasisPoints: 0 }, Date.now(), manual?.walkIn), datedRate, rule, { negotiatedPaise: manual?.negotiatedPaise });
     customizations = priceBookingExtras(customizations, offerings, rule, current);
     if (JSON.stringify(agreedRequests(customizations)) !== JSON.stringify(agreedRequests(quoteData.customizations))) throw new Error("QUOTE_CHANGED");
     if (JSON.stringify(customizations.map(r => [r.gstClassification, r.taxSnapshot])) !== JSON.stringify(quoteData.customizations.map(r => [r.gstClassification, r.taxSnapshot]))) throw new Error("QUOTE_CHANGED");
