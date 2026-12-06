@@ -10,7 +10,7 @@ import {
 import { z } from "zod";
 import { adminDb as db } from "../firebase/admin";
 import { authorizeFinanceAdmin } from "../finance-settings/service";
-import { policySchema, resolvePolicy } from "../finance-settings/domain";
+import { resolveStoredFinance } from "../finance-settings/property-policy";
 import { propertyAccess } from "../partner/pms/access";
 import { ApiException } from "../api/errors";
 import { hash, assertBalanced } from "../accounting/domain";
@@ -176,10 +176,7 @@ async function settings(tx: FirebaseFirestore.Transaction, propertyId: string) {
     tx.get(db.collection("hotelFinanceSettingsV1").doc(`hotel_${propertyId}`)),
   ]);
   if (!hotel.exists) throw new ApiException("NOT_FOUND", 404);
-  const policy = resolvePolicy(
-    policySchema.parse(global.get("settings") ?? {}),
-    policySchema.parse(local.get("settings") ?? {}),
-  ).effective;
+  const policy = (await resolveStoredFinance(db, propertyId, hotel.data(), global, local, tx)).effective;
   return {
     hotel,
     policy,

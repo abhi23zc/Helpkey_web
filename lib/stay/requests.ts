@@ -204,8 +204,9 @@ export async function decideRequest(
         );
       const roomTax = (b.quoteSnapshot?.roomTaxSnapshot ?? b.roomTaxSnapshot) as TaxSnapshot | undefined;
       let taxSnapshot;
-      if (roomTax && amount > 0) {
-        const classification = r.gstClassification ?? input.gstClassification;
+      const classification = r.gstClassification ?? input.gstClassification;
+      if (roomTax && amount > 0 && (classification || (!roomTax.rule.unclassifiedAddOnsUntaxed &&
+        roomTax.rule.categories.some((category) => category.kind === "add_on")))) {
         try {
           const supplyAt = r.inputs?.serviceAt ?? (roomTax.rule.amendmentDateBasis === "original_supply" ? roomTax.supplyAt : b.startAt);
           const saved = priceAddOnTax(r, roomTax.rule, b.bookingMode ?? "overnight", supplyAt, classification, input.action === "approve_price" ? undefined : amount);

@@ -27,6 +27,29 @@ function fixture(interval = false) {
 describe("live search availability", () => {
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-01-01T00:00Z")); });
   afterEach(() => vi.useRealTimers());
+  it("keeps quoting with existing prices without a matching global GST rule, then applies a verified match", async () => {
+    const f = fixture();
+    Reflect.set(f.settings, "ownerId", "partner");
+    f.records.set("hotelFinanceSettingsV1/global", { settings: {
+      globalGstEnabled: true,
+      globalGstRules: { registered: {
+        version: "gst-search", approvalReference: "Approved fixture", registrationTreatment: "registered",
+        effectiveFrom: "2025-01-01T00:00:00.000Z", effectiveUntil: null,
+        supplyDetails: "Room GST", amendmentDateBasis: "original_supply",
+        categories: [{ id: "rooms", kind: "room", stayModes: ["overnight"], pricingBasis: "unit",
+          bandPriceBasis: "configured_price", bands: [{ fromPaise: 0, toPaiseExclusive: null,
+            basisPoints: 500, components: [{ name: "GST", basisPoints: 500 }] }] }],
+      } },
+    } });
+    f.records.set("hotelFinanceSettingsV1/hotel_hotel", { settings: {
+      sellerTaxIdentity: { legalName: "Example Hotel", registration: "unregistered", gstin: "" },
+    } });
+    expect(await minimumAvailableOffer(f.db, f.property, input)).toMatchObject({ taxPaise: 0, totalPaise: 10500 });
+    f.records.set("hotelFinanceSettingsV1/hotel_hotel", { settings: {
+      sellerTaxIdentity: { legalName: "Example Hotel", registration: "registered", gstin: "27ABCDE1234F1Z5" },
+    } });
+    expect(await minimumAvailableOffer(f.db, f.property, input)).toMatchObject({ taxPaise: 500, totalPaise: 11000 });
+  });
   it("ignores legacy room tax, includes the booking fee and reads shared room/inventory once per request", async () => {
     const f = fixture();
     expect(await minimumAvailableOffer(f.db, f.property, input)).toMatchObject({ taxPaise: 0, customerFeePaise: 500, totalPaise: 10500 });

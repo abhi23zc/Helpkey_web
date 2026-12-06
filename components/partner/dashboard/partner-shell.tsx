@@ -1,14 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { hasSubmittedOnboarding, onboardingDestination } from "@/lib/partner/onboarding-access";
 import { Building2, Check, ChevronDown, CircleHelp, Loader2, LogOut, Menu, UserRound } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { HotelCapabilitiesProvider } from "./hotel-capabilities";
 import { useAuth } from "@/components/auth/auth-provider";
 import { WorkspaceAccessNotice } from "./workspace-access-notice";
 import { ShellReservationWorkspace } from "./shell-reservation-workspace";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api/client";
+import type { PmsStatus } from "./pms-settings-page";
 import { invalidateOperationalQueries } from "@/lib/partner/operational-queries";
 import { ReservationSearch } from "./reservation-search";
 import { PropertyImage } from "./property-image";
@@ -154,6 +157,7 @@ export function PartnerShell({
 }) {
   const data = usePartnerDashboardData();
   const pathname = usePathname();
+  const router = useRouter();
   const { logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -214,12 +218,20 @@ export function PartnerShell({
     return () => { window.removeEventListener("operational-data-changed", refresh); window.removeEventListener("stay-request-updated", refresh); };
   }, [operationalClient, data.selectedPropertyId]);
   const selected = data.selectedProperty;
+  const onboardingRedirect = !data.loading && !data.error && (!selected || !hasSubmittedOnboarding(selected))
+    ? onboardingDestination(selected) : null;
+  useEffect(() => {
+    if (onboardingRedirect) router.replace(onboardingRedirect);
+  }, [onboardingRedirect, router]);
+  const setupQuery = useQuery({ queryKey: ["partner", selected?.id, "pms"], enabled: !!selected?.id && !onboardingRedirect, queryFn: ({ signal }) => apiFetch<PmsStatus>(`/api/partner/properties/${selected!.id}/pms`, { signal }), refetchInterval: 15000 });
+  const initialSetup = setupQuery.data?.marketplace.firstActivationPending === true;
   const required: Record<string, string> = { "/partner/cashier-shifts": "shift.operate", "/partner/daily-closing": "closing.manage", "/partner/dashboard": "reports.read", "/partner/reservations": "reservation.read", "/partner/rooms": "rooms.manage", "/partner/listing": "listing.manage", "/partner/reviews": "reviews.manage", "/partner/stay-customizations": "listing.manage" };
-  const denied = selected?.permissions && required[pathname] && !selected.permissions.includes(required[pathname]);
-  const blockedReason = ["/partner/dashboard", "/partner/reservations", "/partner/operations"].includes(pathname) ? selected?.operationsReason || null : null;
+  const denied = selected?.permissions && required[pathname] && !selected.permissions.includes(required[pathname]) && !(pathname === "/partner/dashboard" && (initialSetup || setupQuery.isPending || setupQuery.isError));
+  const blockedReason = !initialSetup && !setupQuery.isPending && !setupQuery.isError && ["/partner/dashboard", "/partner/reservations", "/partner/operations"].includes(pathname) ? selected?.operationsReason || null : null;
   // Content cannot report its loading state when an access/setup/error gate
   // prevents it from mounting. Never let that stale state cover the gate.
-  const showLoading = data.loading || (!!selected && !data.error && !denied && !blockedReason && contentLoading);
+  const showLoading = data.loading || (!!selected && !data.error && !denied && !blockedReason && !initialSetup && !setupQuery.isError && !setupQuery.isPending && contentLoading);
+  if (onboardingRedirect) return <PartnerWorkspaceSkeleton />;
   return (
     <>
     {showLoading ? <div className="fixed inset-0 z-[100] overflow-y-auto"><PartnerWorkspaceSkeleton /></div> : null}
@@ -228,7 +240,7 @@ export function PartnerShell({
         sidebarCollapsed ? "lg:pl-20" : "lg:pl-[264px]"
       }`}
     >
-      <PartnerSidebar owner={selected?.role === "owner"} permissions={selected?.permissions} propertyId={data.selectedPropertyId} date={data.reportingDate}
+      <PartnerSidebar initialSetup={initialSetup} owner={selected?.role === "owner"} permissions={selected?.permissions} propertyId={data.selectedPropertyId} date={data.reportingDate}
         open={menuOpen}
         collapsed={sidebarCollapsed}
         onClose={() => setMenuOpen(false)}
@@ -259,7 +271,7 @@ export function PartnerShell({
             loading={data.loading}
           />
 
-          {(!selected?.permissions || selected.permissions.includes("reservation.read")) && <ReservationSearch key={data.selectedPropertyId} propertyId={data.selectedPropertyId} date={data.reportingDate} />}
+          {!initialSetup && (!selected?.permissions || selected.permissions.includes("reservation.read")) && <ReservationSearch key={data.selectedPropertyId} propertyId={data.selectedPropertyId} date={data.reportingDate} />}
 
           <div className="flex items-center justify-end gap-3 md:justify-self-end">
             <NotificationBell partner />
@@ -306,7 +318,7 @@ export function PartnerShell({
           </div>
         )}
 
-        {data.loading ? null : data.error ? <button type="button" className="underline" onClick={() => void data.reload()}>Retry loading hotels</button> : (denied || blockedReason) && selected ? <WorkspaceAccessNotice property={selected} reason={blockedReason} /> : <div key={`${data.user?.uid}:${selected?.id}:${selected?.role}:${selected?.accessRevision}`}><HotelCapabilitiesProvider value={selected?.permissions ?? null}>{children(data)}{selected?.permissions?.includes("reservation.read") && <ShellReservationWorkspace propertyId={selected.id} />}</HotelCapabilitiesProvider></div>}
+        {data.loading ? null : data.error ? <button type="button" className="underline" onClick={() => void data.reload()}>Retry loading hotels</button> : (denied || blockedReason) && selected ? <WorkspaceAccessNotice property={selected} reason={blockedReason} /> : <div key={`${data.user?.uid}:${selected?.id}:${selected?.role}:${selected?.accessRevision}`}><HotelCapabilitiesProvider value={selected?.permissions ?? null}>{children(data)}{!initialSetup && selected?.permissions?.includes("reservation.read") && <ShellReservationWorkspace propertyId={selected.id} />}</HotelCapabilitiesProvider></div>}
       </section>
     </main>
     </>

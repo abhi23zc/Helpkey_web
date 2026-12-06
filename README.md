@@ -2,6 +2,8 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 For Docker, VPS, worker, Firebase, and troubleshooting commands, see the [Helpkey command library](docs/commands.md).
 
+For the internal messaging service and provider configuration, see [Messaging service](docs/messaging-service.md).
+
 To start Next.js and all local media processes together, run `npm run dev:all`.
 
 ## Getting Started

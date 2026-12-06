@@ -8,7 +8,7 @@ import { adminDb as db } from "../firebase/admin";
 import { ApiException } from "../api/errors";
 import { authorizeFinanceAdmin } from "../finance-settings/service";
 import { propertyAccess } from "../partner/pms/access";
-import { policySchema, resolvePolicy } from "../finance-settings/domain";
+import { resolveStoredFinance } from "../finance-settings/property-policy";
 import { hash, assertBalanced } from "../accounting/domain";
 import {
   readEvidence,
@@ -829,10 +829,7 @@ export async function readDues(
         return p.reasons.length > 0 && !untouchedHistorical;
       })
       .map(({ position }) => position);
-    const policy = resolvePolicy(
-      policySchema.parse(global.get("settings") ?? {}),
-      policySchema.parse(local.get("settings") ?? {}),
-    ).effective;
+    const policy = (await resolveStoredFinance(db, propertyId, ctx.hotel.data(), global, local, tx)).effective;
     const outstandingPaise = outstanding.reduce((n, p) => n + p.duesPaise, 0);
     const history = await Promise.all(
       ctx.receipts

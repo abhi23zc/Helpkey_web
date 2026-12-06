@@ -6,6 +6,8 @@ import "server-only";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
 import { retryDelay } from "@/lib/background/config";
+import { adminPhone, submissionMessage } from "@/lib/partner/submission-message";
+import { approvalMessage, approvalRecipient, pauseMessage } from "@/lib/partner/approval-message";
 export function enqueueBookingNotification(tx: FirebaseFirestore.Transaction, bookingId: string, propertyId: string, guestId: string, bookingStatus: string) {
   tx.create(adminDb.collection("bookingNotificationOutbox").doc(`${bookingId}_${bookingStatus}`), { bookingId, propertyId, guestId: typeof guestId === "string" ? guestId : "", bookingStatus, status: "pending", attempts: 0, nextAttemptAt: Timestamp.now(), createdAt: FieldValue.serverTimestamp() });
 }
@@ -16,6 +18,57 @@ export async function processBookingNotifications(recordId?: string) {
   for (const document of eligible) {
     try {
       if (document.get("channel") === "whatsapp") { await processBookingWhatsapp(document.id); continue; }
+      if (["property_approval_whatsapp", "property_pause_whatsapp"].includes(document.get("channel"))) {
+        await adminDb.runTransaction(async tx => {
+          const event = (await tx.get(document.ref)).data();
+          if (!event || !["pending", "retry"].includes(event.status) || event.nextAttemptAt?.toMillis() > Date.now()) return;
+          const baseUrl = process.env.ADMIN_ALERT_BASE_URL;
+          if (!baseUrl) throw new Error("ADMIN_ALERT_BASE_URL_REQUIRED");
+          const ownerRef = typeof event.ownerId === "string" && event.ownerId ? adminDb.collection("users").doc(event.ownerId) : null;
+          const [owner, contact] = await Promise.all([
+            ownerRef ? tx.get(ownerRef) : Promise.resolve(null),
+            tx.get(adminDb.collection("propertyVerificationContacts").doc(event.propertyId)),
+          ]);
+          const phone = approvalRecipient(owner?.get("phoneNumber"), contact.get("verificationPhone"));
+          if (!phone) {
+            tx.update(document.ref, { status: "skipped", reason: "INVALID_OR_MISSING_OWNER_PHONE", completedAt: FieldValue.serverTimestamp() });
+            return;
+          }
+          const details = { propertyName: event.propertyName, city: event.city, state: event.state, ownerName: owner?.get("fullName") || "Partner" };
+          const isPause = event.channel === "property_pause_whatsapp";
+          const message = isPause ? pauseMessage({ ...details, pausedAt: event.pausedAt.toDate().toISOString(), reason: event.reason || "" }, baseUrl) : approvalMessage({ ...details, approvedAt: event.approvedAt.toDate().toISOString() }, baseUrl);
+          tx.create(adminDb.collection("bookingNotificationOutbox").doc(`${document.id}_owner`), { channel: "whatsapp", purpose: isPause ? "property_pause" : "property_approval", propertyId: event.propertyId, recipientPhone: phone, message, status: "pending", attempts: 0, nextAttemptAt: Timestamp.now(), createdAt: FieldValue.serverTimestamp() });
+          tx.update(document.ref, { status: "completed", completedAt: FieldValue.serverTimestamp() });
+        });
+        continue;
+      }
+      if (document.get("channel") === "property_submission_whatsapp") {
+        await adminDb.runTransaction(async tx => {
+          const event = (await tx.get(document.ref)).data();
+          if (!event || !["pending", "retry"].includes(event.status) || event.nextAttemptAt?.toMillis() > Date.now()) return;
+          const baseUrl = process.env.ADMIN_ALERT_BASE_URL;
+          if (!baseUrl) throw new Error("ADMIN_ALERT_BASE_URL_REQUIRED");
+          const message = submissionMessage({ ...event, submittedAt: event.submittedAt.toDate().toISOString() } as Parameters<typeof submissionMessage>[0], baseUrl);
+          const admins = await tx.get(adminDb.collection("users").where("roles", "array-contains", "admin"));
+          if (admins.size > 400) throw new Error("ADMIN_ALERT_FANOUT_LIMIT");
+          let queued = 0, skipped = 0;
+          for (const admin of admins.docs) {
+            const account = admin.data();
+            if (account.accountStatus !== "active" || account.isActive === false) continue;
+            const phone = adminPhone(account.phoneNumber);
+            const delivery = adminDb.collection("bookingNotificationOutbox").doc(`${document.id}_${admin.id}`);
+            if (!phone) {
+              tx.create(delivery, { channel: "property_submission_skipped", propertyId: event.propertyId, adminId: admin.id, status: "skipped", reason: "INVALID_OR_MISSING_PHONE", createdAt: FieldValue.serverTimestamp() });
+              skipped++;
+            } else {
+              tx.create(delivery, { channel: "whatsapp", purpose: "property_submission", propertyId: event.propertyId, adminId: admin.id, recipientPhone: phone, message, status: "pending", attempts: 0, nextAttemptAt: Timestamp.now(), createdAt: FieldValue.serverTimestamp() });
+              queued++;
+            }
+          }
+          tx.update(document.ref, { status: "completed", queued, skipped, completedAt: FieldValue.serverTimestamp() });
+        });
+        continue;
+      }
       await adminDb.runTransaction(async tx => {
         const event = (await tx.get(document.ref)).data();
         if (!event || event.backgroundAttention?.notifications || !["pending", "retry"].includes(event.status) || event.nextAttemptAt?.toMillis() > Date.now()) return;

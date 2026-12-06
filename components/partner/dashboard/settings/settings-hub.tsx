@@ -390,14 +390,14 @@ export function SettingsHub({
                 onClick={() =>
                   void send("marketplace", {
                     action: "marketplace",
-                    paused: !data.marketplace.ownerPaused,
+                    paused: data.marketplace.bookable,
                   })
                 }
               >
                 {busyAction === "marketplace"
                   ? "Updating…"
-                  : data.marketplace.ownerPaused
-                    ? "Resume public bookings"
+                  : !data.marketplace.bookable
+                    ? "Activate public bookings"
                     : "Pause public bookings"}
               </button>
             </div>

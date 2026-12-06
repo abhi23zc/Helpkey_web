@@ -1,6 +1,6 @@
 import { taxRuleSchema } from "../finance-settings/taxes";
 import { approvedRule, priceRoomTax } from "../finance-settings/booking-tax";
-import { policySchema, resolvePolicy } from "../finance-settings/domain";
+import { resolveStoredFinance } from "../finance-settings/property-policy";
 import { applyGuestPaymentPolicy } from "../finance-settings/payments";
 import { duesRestriction, type EnforcementBalance } from "../dues/enforcement-domain";
 import { enforcementCollection } from "../dues/enforcement";
@@ -57,7 +57,8 @@ export async function availableOffers(db: Firestore, property: QueryDocumentSnap
     db.collection("hotelFinanceSettingsV1").doc(`hotel_${property.id}`),
     db.collection(enforcementCollection).doc(property.id),
   );
-  const finance = resolvePolicy(policySchema.parse(globalFinance.get("settings") ?? {}), policySchema.parse(hotelFinance.get("settings") ?? {})).effective;
+  const resolved = await resolveStoredFinance(db, property.id, settings, globalFinance, hotelFinance);
+  const finance = resolved.effective;
   const restriction = duesRestriction(finance, enforcement.exists ? enforcement.data() as EnforcementBalance : null);
   if (!restriction.allowPrepaid) return [];
   const now = Date.now();

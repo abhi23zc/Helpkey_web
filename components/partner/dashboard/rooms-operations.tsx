@@ -7,7 +7,6 @@ import { formatPaise } from "@/lib/currency";
 import { DurationPriceEditor } from "@/components/partner/duration-price-editor";
 import type { DurationPrice } from "@/lib/booking/duration-pricing";
 import type { ListingRoomType, ListingRatePlan } from "./use-property-listing";
-import { PhysicalRoomRegister } from "./reservation-operations";
 import { Drawer } from "./drawer";
 import {
   AlertCircle,
@@ -140,6 +139,7 @@ export function RoomsOperations({
   start,
   data,
   refresh,
+  onManageRoomNumbers,
   mode,
 }: {
   propertyId: string;
@@ -148,6 +148,7 @@ export function RoomsOperations({
   start: string;
   data: RoomsWorkspace;
   refresh: () => Promise<unknown>;
+  onManageRoomNumbers: () => void;
   mode: "calendar" | "housekeeping";
 }) {
   const findDefaultRate = (targetRoomId: string) => {
@@ -183,8 +184,7 @@ export function RoomsOperations({
         durationPrices?: DurationPrice[];
       }[];
     } | null>(null);
-  const [register, setRegister] = useState(false),
-    [filter, setFilter] = useState("all"),
+  const [filter, setFilter] = useState("all"),
     [search, setSearch] = useState(""),
     [hkRoomType, setHkRoomType] = useState("all"),
     [hkFloor, setHkFloor] = useState("all"),
@@ -558,7 +558,7 @@ export function RoomsOperations({
           <button
             type="button"
             className={button}
-            onClick={() => setRegister(true)}
+            onClick={onManageRoomNumbers}
           >
             <Layers className="h-4 w-4 text-slate-500" />
             Manage room numbers
@@ -1347,7 +1347,7 @@ export function RoomsOperations({
               <button
                 type="button"
                 className={`${button} mt-2`}
-                onClick={() => setRegister(true)}
+                onClick={onManageRoomNumbers}
               >
                 <Layers className="h-4 w-4 text-slate-500" />
                 Manage room numbers
@@ -2164,16 +2164,7 @@ export function RoomsOperations({
           timezone={data.timezone}
         />
       </Drawer>
-      {register && (
-        <PhysicalRoomRegister
-          propertyId={propertyId}
-          rooms={rooms}
-          onClose={() => {
-            setRegister(false);
-            void refresh();
-          }}
-        />
-      )}
+
     </div>
   );
 }

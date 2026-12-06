@@ -6,7 +6,7 @@ import { ApiException } from "../api/errors";
 import { hash } from "../accounting/domain";
 import { decodeCursor } from "../api/pagination";
 import { authorizeFinanceAdmin } from "../finance-settings/service";
-import { policySchema, resolvePolicy } from "../finance-settings/domain";
+import { resolveStoredFinance } from "../finance-settings/property-policy";
 import {
   ensureFreshOwnerProjections,
   ownerFinanceCollections,
@@ -527,6 +527,7 @@ export async function readAdminHotelOverview(
     globalPolicySnap,
     hotelPolicySnap,
     queueSnap,
+    propertySnap,
   ] = await Promise.all([
     db.runTransaction((tx) => readinessInTransaction(tx, propertyId)),
     db
@@ -549,11 +550,10 @@ export async function readAdminHotelOverview(
       .orderBy(FieldPath.documentId(), "asc")
       .limit(12)
       .get(),
+    db.collection("properties").doc(propertyId).get(),
   ]);
 
-  const globalPolicy = policySchema.parse(globalPolicySnap.get("settings") ?? {});
-  const hotelPolicy = policySchema.parse(hotelPolicySnap.get("settings") ?? {});
-  const effective = resolvePolicy(globalPolicy, hotelPolicy).effective;
+  const { effective } = await resolveStoredFinance(db, propertyId, propertySnap.data(), globalPolicySnap, hotelPolicySnap);
 
   const rStatus = readinessStatus(readinessState.complete, readinessState.reviewed);
   const preparedPayouts = preparedSnap.docs

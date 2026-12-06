@@ -1,15 +1,15 @@
 # HelpKey finance rollout
 
-Open **Admin → Finances → hotel → Settings** to configure the hotel. Commission, guest payments, payouts and hotel dues use the existing settings and history. **Taxes** and **Settlement charges** are in the same workspace. Owner terms and booking breakdowns remain in Owner Finances.
+Open **Admin → Finances → Settings** to publish rules for approved partner hotels. Use **Commission**, **Booking GST**, and **Settlement charges** to enable each rule family. To set an exception or verify seller details, open the hotel's **Settings**. Partners can inspect their terms and booking breakdowns in Owner Finances.
 
-## Before enabling a hotel
+## Before enabling global rules
 
-1. In **Taxes**, save the accountant's approved GST version and effective dates. A global template can be copied into the hotel. Edit the copy independently and use a new version identifier for approved changes. Match the registration shown in the existing Invoice settings.
-2. In **Taxes**, use exactly one applicable room category for each stay type the hotel sells. Room price options choose **Tax included** or **Tax extra**. Paid add-on editors still select their approved category and price treatment. Activation validates active catalog items and blocks missing invoice identity or invalid tax setup. When you save a future replacement, the current approved version continues until the replacement takes effect.
-3. In **Settlement charges**, review the examples for online and pay-at-hotel payments, and enter the separate TCS/TDS treatment for each booking source under **Taxes**. Manually reviewed amounts require supporting references. New bookings save the effective rules.
-4. Enable each relevant hotel switch after checking a test booking, its saved calculation, the invoice draft and the resulting settlement. Test a verified dues allocation and correction when dues limits are enabled.
+1. Publish the approved room GST setups by seller registration. The setup needs one applicable room category for each stay type it covers. Rates still specify whether tax is included in the entered price. Verify any missing seller details in the hotel's Finance settings. A hotel with verified details in its existing invoice record can use those details.
+2. Use **Check a hotel rate** to compare sample prices and find missing details or unsupported room rates. Hotels without a verified seller or a matching global rule keep their current booking tax setup and show **Needs review**. A matching rule still requires valid room coverage for each quoted rate. Commission and settlement eligibility are checked independently.
+3. In **Settlement charges**, review commission tax, gateway fees, other adjustments and TCS/TDS. Use the appropriate TCS/TDS treatment for each booking source. Manually reviewed amounts require supporting references.
+4. Compare legacy hotel settings and scheduled tax versions before publishing. Existing hotel switches and saved tax rules retain their scope. Publish first against test data, then verify the saved booking calculation, invoice draft and resulting settlement before enabling the global settings in the target environment.
 
-While hotel GST is active, keep the invoice registration, GSTIN and state consistent with its approved rules. Before changing those fields, a finance administrator must disable hotel GST, review the updated identity and tax rules, and reactivate GST. An active hotel cannot remove its own approved rule and silently fall back to the global template.
+Invoice issuance still requires its own seller and document details. Keep those details consistent with the verified seller and the approved rule. An admin can remove the hotel's explicit GST switch to return the hotel to global GST. Verify the hotel's matching global setup before doing so.
 
 ## What to verify
 
@@ -24,4 +24,4 @@ While hotel GST is active, keep the invoice registration, GSTIN and state consis
 - Invoice issuance still follows the existing document eligibility rules, including local issuance restrictions for IRP and unsupported registration or tax component treatments. For changes without an approved classification or price band, staff must review the price before collecting it.
 - Validate the approved per-hotel rules against real catalog and accountant examples before enabling them. No real property was activated during development.
 - The new GST activation check queries active rate plans by property and status using the same query shape as existing rate-plan reads. No production index changes were deployed for this increment.
-- For rollback, disable the corresponding hotel switch. Retain approved versions, booking snapshots, assessments, journals and dues activation history.
+- For rollback of a global rule, turn off its global switch. Explicitly enabled hotel exceptions still apply and can be managed separately. Keep approved versions, booking snapshots, assessments, journals and dues activation history.

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ApiException } from "../api/errors";
 import { hash } from "../accounting/domain";
 import { policySchema } from "../finance-settings/domain";
+import { financeContext } from "../finance-settings/property-policy";
 import { settingsSchema } from "../partner/invoices/domain";
 import {
   businessComplete,
@@ -85,9 +86,11 @@ export async function readinessSnapshotFromDb(
           version: bankVersion,
         }
       : null;
+  const localPolicy = policySchema.parse(local.get("settings") ?? {});
   const commercial = commercialTerms(
     policySchema.parse(global.get("settings") ?? {}),
-    policySchema.parse(local.get("settings") ?? {}),
+    localPolicy,
+    financeContext(property.data(), localPolicy, i),
   );
   const fingerprints = {
     business: hash([ownerId, business]),

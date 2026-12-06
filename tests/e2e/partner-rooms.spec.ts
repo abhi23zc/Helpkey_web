@@ -147,6 +147,8 @@ async function fixture(page: Page, hourly = false) {
         media: [],
         documents: [],
       };
+    else if (url.pathname === "/api/partner/properties/hotel-one/pms")
+      body = { marketplace: {} };
     else if (url.pathname === "/api/partner/physical-units")
       body = { units: [], features: { allocation: true } };
     else body = {};
@@ -236,6 +238,165 @@ test("room setup preserves bed configurations and protects unsaved edits", async
   await dialog.getByRole("button", { name: "Close panel" }).click();
   await expect(dialog).not.toBeVisible();
 });
+test("saving room details advances to amenities only when the save succeeds", async ({
+  page,
+}) => {
+  await fixture(page);
+  await page.route("**/api/partner/properties/hotel-one/pms", (route) =>
+    route.fulfill({ json: { marketplace: {} } }),
+  );
+  let failNext = false;
+  await page.route(
+    "**/api/partner/properties/hotel-one/room-types/room-one",
+    async (route) => {
+      const body = route.request().postDataJSON();
+      if (failNext) {
+        failNext = false;
+        return route.fulfill({
+          status: 422,
+          json: { error: "Save failed. Try again." },
+        });
+      }
+      await route.fulfill({ json: { roomType: { ...room, ...body } } });
+    },
+  );
+  await page.goto(
+    "/partner/rooms?propertyId=hotel-one&date=2026-11-03&section=types",
+  );
+  await page.getByRole("button", { name: "Edit room", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const detailsTab = dialog.getByRole("button", { name: "Details", exact: true });
+  const amenitiesTab = dialog.getByRole("button", {
+    name: "Amenities",
+    exact: true,
+  });
+  await expect(detailsTab).toHaveAttribute("aria-pressed", "true");
+
+  // Invalid input stays on Details.
+  await dialog.getByLabel("Adults", { exact: true }).fill("0");
+  await dialog.getByRole("button", { name: "Save details", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Adults");
+  await expect(detailsTab).toHaveAttribute("aria-pressed", "true");
+  await dialog.getByLabel("Adults", { exact: true }).fill("2");
+
+  // Failed API saves stay on Details.
+  failNext = true;
+  await dialog.getByLabel("Room name", { exact: true }).fill("Updated Deluxe");
+  await dialog.getByRole("button", { name: "Save details", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Save failed");
+  await expect(detailsTab).toHaveAttribute("aria-pressed", "true");
+
+  // A successful save advances to Amenities.
+  await dialog.getByRole("button", { name: "Save details", exact: true }).click();
+  await expect(dialog.getByRole("status")).toContainText("Room details saved.");
+  await expect(amenitiesTab).toHaveAttribute("aria-pressed", "true");
+});
+
+test("saving a room section advances to the next tab", async ({ page }) => {
+  await fixture(page);
+  await page.route("**/api/partner/properties/hotel-one/pms", (route) =>
+    route.fulfill({ json: { marketplace: {} } }),
+  );
+  await page.route(
+    "**/api/partner/properties/hotel-one/inventory-blocks**",
+    (route) =>
+      route.fulfill({
+        json: { capacity: 2, calendar: {}, blocks: [] },
+      }),
+  );
+  await page.route(
+    "**/api/partner/properties/hotel-one/room-types/room-one",
+    async (route) => {
+      const body = route.request().postDataJSON();
+      await route.fulfill({ json: { roomType: { ...room, ...body } } });
+    },
+  );
+  await page.goto(
+    "/partner/rooms?propertyId=hotel-one&date=2026-11-03&section=types",
+  );
+  await page.getByRole("button", { name: "Edit room", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const tab = (name: string) =>
+    dialog.getByRole("button", { name, exact: true });
+
+  await tab("Amenities").click();
+  await dialog
+    .getByRole("button", { name: "Save amenities", exact: true })
+    .click();
+  await expect(tab("Photos")).toHaveAttribute("aria-pressed", "true");
+
+  await dialog
+    .getByRole("button", { name: "Save photos", exact: true })
+    .click();
+  await expect(tab("Availability")).toHaveAttribute("aria-pressed", "true");
+
+  await dialog
+    .getByRole("button", { name: "Save availability", exact: true })
+    .click();
+  await expect(tab("Prices")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("room photos show private previews before publication", async ({ page }) => {
+  await fixture(page);
+  await page.route("**/api/partner/properties/hotel-one/pms", (route) =>
+    route.fulfill({ json: { marketplace: {} } }),
+  );
+  const photo = {
+    id: "photo-one",
+    kind: "property_image",
+    category: "room",
+    roomTypeId: room.id,
+    fileName: "one.jpg",
+    altText: "Room view",
+    moderationStatus: "pending",
+    isCover: false,
+    imageUrl: null,
+  };
+  await page.route("**/api/partner/properties/hotel-one?*", (route) =>
+    route.fulfill({
+      json: {
+        property: {
+          id: "hotel-one",
+          name: "First Hotel",
+          slug: "first-hotel",
+          timezone: "Asia/Kolkata",
+          inventoryEngine: "interval_v1",
+          bookingModes: ["overnight", "hourly"],
+          status: "active",
+          approvalStatus: "approved",
+          currency: "INR",
+          amenityIds: [],
+          cancellationPolicyIds: [],
+          description: "Test hotel",
+          coverMediaId: photo.id,
+        },
+        roomTypes: [room],
+        ratePlans: [rate],
+        policies: [],
+        media: [photo],
+        documents: [],
+      },
+    }),
+  );
+  await page.route(
+    "**/api/partner/properties/hotel-one/media/preview-urls**",
+    (route) =>
+      route.fulfill({
+        json: { previews: [{ id: photo.id, url: "/preview-photo-one.jpg" }] },
+      }),
+  );
+  await page.goto(
+    "/partner/rooms?propertyId=hotel-one&date=2026-11-03&section=types",
+  );
+  await page.getByRole("button", { name: "Edit room", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Photos", exact: true }).click();
+  await expect(dialog.locator('img[alt="Room view"]')).toHaveAttribute(
+    "src",
+    "/preview-photo-one.jpg",
+  );
+});
+
 test("calendar range stays shareable without header date navigation", async ({
   page,
 }) => {
@@ -316,9 +477,9 @@ for (const width of [390, 768, 1366])
       .getByRole("button", { name: "Manage prices", exact: true })
       .click();
     const dialog = page.getByRole("dialog");
-    await expect(
-      dialog.getByRole("heading", { name: "Stay and price", exact: true }),
-    ).toBeVisible();
+    await expect(dialog.getByRole("heading", { name: "Overnight stays" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(dialog.getByRole("heading", { name: "Stay and price", exact: true })).toBeVisible();
     await expect(
       dialog.getByText("Overnight stays", { exact: true }),
     ).toBeVisible();
@@ -326,7 +487,7 @@ for (const width of [390, 768, 1366])
     const price = dialog.getByLabel("Price per room, per night (₹)");
     await price.fill("700.50");
     await dialog
-      .getByText("Additional charges and stay rules", { exact: false })
+      .getByText("Advanced settings", { exact: false })
       .first()
       .click();
     await expect(dialog.getByLabel("Tax added to the room price (%)")).toHaveCount(0);
@@ -347,7 +508,7 @@ for (const width of [390, 768, 1366])
       dialog.getByLabel("Percentage paid when booking (%)"),
     ).toHaveValue("25.55");
     page.once("dialog", (d) => d.dismiss());
-    await dialog.getByRole("button", { name: "New price option" }).click();
+    await dialog.getByRole("button", { name: "All stay types" }).click();
     await expect(price).toHaveValue("700.50");
     page.once("dialog", (d) => d.dismiss());
     await dialog.getByRole("button", { name: "Close panel" }).click();
@@ -391,9 +552,7 @@ for (const width of [390, 768, 1366])
     await expect(
       dialog.getByText("Hourly stays", { exact: true }),
     ).toBeVisible();
-    await expect(
-      dialog.getByRole("button", { name: "Flexible", exact: true }),
-    ).toHaveAttribute("aria-pressed", "true");
+    await dialog.getByRole("button", { name: "Edit", exact: true }).click();
     await expect(
       dialog.getByRole("button", { name: "Prices", exact: true }),
     ).toBeVisible();
@@ -419,6 +578,7 @@ for (const width of [390, 768, 1366])
 
 async function amenitiesFixture(page: Page) {
   await fixture(page);
+  await page.route("**/api/partner/properties/hotel-one/pms", route => route.fulfill({ json: { marketplace: { firstActivationPending: false } } }));
   const state = {
     rooms: [
       { ...room, id: "normal", name: "Normal", amenityIds: ["catalog-wifi", "Legacy lamp"] },
@@ -470,7 +630,7 @@ for (const width of [390, 768, 1366]) test(`room amenities stay independent and 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await dialog.getByRole("button", { name: "Save amenities", exact: true }).click();
   await expect(dialog.getByRole("status")).toContainText("Room amenities saved.");
-  expect(state.patches.at(-1)).toEqual({ id: "normal", body: { amenityIds: ["catalog-wifi", "Legacy lamp", "bathtub"] } });
+  expect(state.patches.at(-1)).toEqual({ id: "normal", body: { amenityIds: ["catalog-wifi", "Legacy lamp", "bathtub"], customAmenities: [] } });
   expect(state.rooms.find(item => item.id === "standard")?.amenityIds).toEqual([]);
   await dialog.getByRole("button", { name: "Close panel" }).click();
   await page.reload();
@@ -519,17 +679,55 @@ test("search is not dirty; clearing requires save and unsaved close can be cance
   await dialog.getByRole("button", { name: "Save amenities", exact: true }).click();
   await expect(dialog.getByRole("status")).toContainText("Room amenities saved.");
   await dialog.getByRole("button", { name: "Close panel" }).click();
-  await expect(page.getByText("No amenities configured", { exact: true })).toHaveCount(2);
+  await expect(page.getByText("No amenities added", { exact: true })).toHaveCount(2);
 });
 
 test("live room board displays rooms with executive cards and supports compact density toggle", async ({ page }) => {
   await fixture(page);
   await page.goto("/partner/rooms?propertyId=hotel-one&date=2026-11-03&section=board");
-  await expect(page.getByRole("button", { name: "Live Room Board", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Comfortable Cards", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Compact Grid", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Compact Grid", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Compact Grid", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: /Live Room Board/ })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Cards", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Compact", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Compact", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Compact", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("live room board is disabled until physical rooms exist", async ({ page }) => {
+  await fixture(page);
+  await page.route("**/api/partner/properties/hotel-one/pms", (route) =>
+    route.fulfill({ json: { marketplace: {} } }),
+  );
+  await page.route(
+    "**/api/partner/properties/hotel-one/rooms-workspace?*",
+    (route) =>
+      route.fulfill({
+        json: {
+          features: { calendar: true, housekeeping: true },
+          interval: true,
+          timezone: "Asia/Kolkata",
+          dates: ["2026-11-03"],
+          calendars: [],
+          prices: [],
+          units: [],
+          blocks: [],
+        },
+      }),
+  );
+  await page.goto(
+    "/partner/rooms?propertyId=hotel-one&date=2026-11-03&section=board",
+  );
+  await expect(
+    page.getByRole("button", { name: /Live Room Board/ }),
+  ).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: /Room types/ }),
+  ).toHaveAttribute("aria-current", "page");
+  await expect(page).toHaveURL(/section=types/);
+  await expect(
+    page.getByText(
+      "Register physical room numbers to unlock the Live Room Board.",
+    ),
+  ).toBeVisible();
 });
 
 test("live room board allows quick marking a dirty room clean with one click", async ({ page }) => {
@@ -577,3 +775,101 @@ for (const { date, purpose, arrivalTime } of [
     await expect(dialog.getByText("Total: ₹200.00", { exact: true })).toBeVisible();
   });
 }
+
+test("custom room amenities can be added, saved and removed", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  const state = await amenitiesFixture(page);
+  await page.getByRole("button", { name: "Amenities for Standard", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit Standard", exact: true });
+  const input = dialog.getByLabel("Custom amenity name");
+  await input.fill("  Window seat  ");
+  await input.press("Enter");
+  await expect(dialog.getByRole("list", { name: "Custom amenities" })).toContainText("Window seat");
+  await input.fill("window seat");
+  await dialog.getByRole("button", { name: "Add amenity" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("already");
+  await dialog.getByRole("button", { name: "Save amenities" }).click();
+  await expect(dialog.getByRole("status").filter({ hasText: "Room amenities saved." })).toBeVisible();
+  expect(state.patches.at(-1)?.body).toMatchObject({ amenityIds: [], customAmenities: ["Window seat"] });
+  await dialog.getByRole("button", { name: "Close panel" }).click();
+  await page.getByRole("button", { name: "Amenities for Standard", exact: true }).click();
+  await expect(dialog.getByRole("list", { name: "Custom amenities" })).toContainText("Window seat");
+  await dialog.getByRole("button", { name: "Remove Window seat" }).click();
+  await dialog.getByRole("button", { name: "Save amenities" }).click();
+  expect(state.patches.at(-1)?.body).toMatchObject({ customAmenities: [] });
+});
+
+test("upload room and bathroom photos from the room editor", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await amenitiesFixture(page);
+  const uploads: Array<{ category: string; roomTypeId: string }> = [];
+  await page.route("**/api/partner/properties/hotel-one/media/upload-url", async route => {
+    const body = route.request().postDataJSON();
+    uploads.push(body);
+    await route.fulfill({ json: { uploadId: `upload-${uploads.length}`, uploadUrl: `http://127.0.0.1:3004/mock-storage`, headers: {} } });
+  });
+  await page.route("**/mock-storage", route => route.fulfill({ status: 200, body: "" }));
+  await page.route("**/api/partner/properties/hotel-one/media/finalize", async route => {
+    const id = `photo-${uploads.length}`;
+    await route.fulfill({ json: { mediaId: id, media: { id, kind: "property_image", category: uploads.at(-1)?.category, roomTypeId: "standard", fileName: "room.jpg", altText: "", moderationStatus: "pending", isCover: false, imageUrl: "/photo.jpg" } } });
+  });
+  await page.getByRole("button", { name: "Amenities for Standard", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit Standard", exact: true });
+  await dialog.getByRole("button", { name: "Photos", exact: true }).click();
+  await dialog.getByLabel("Choose room photos").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not a photo") });
+  await expect(dialog.getByRole("alert")).toContainText("Choose a JPG, PNG, or WebP");
+  expect(uploads).toHaveLength(0);
+  await dialog.getByLabel("Choose room photos").setInputFiles({ name: "bedroom.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
+  await expect(dialog.getByText(/photo uploaded and assigned/)).toBeVisible();
+  expect(uploads[0]).toMatchObject({ category: "room", roomTypeId: "standard" });
+  const bedrooms = dialog.getByRole("region", { name: "Room / bedroom" });
+  await expect(bedrooms.getByRole("checkbox")).toBeChecked();
+  await expect(bedrooms.getByText("Pending review")).toBeVisible();
+  await expect(bedrooms.getByText("Photo type assigned to Standard")).toBeVisible();
+  await expect(dialog.getByLabel("Photo type")).toHaveValue("bathroom");
+  await expect(dialog.getByLabel("Photo type").locator('option[value="room"]')).toHaveCount(0);
+  await dialog.getByLabel("Choose room photos").setInputFiles({ name: "bathroom.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
+  await expect.poll(() => uploads.length).toBe(2);
+  await expect(dialog.getByText(/photo uploaded and assigned/)).toBeVisible();
+  expect(uploads[1]).toMatchObject({ category: "bathroom", roomTypeId: "standard" });
+  await expect(dialog.getByRole("checkbox")).toHaveCount(2);
+  await expect(dialog.getByRole("region", { name: "Bathroom" }).getByRole("checkbox")).toBeChecked();
+  await expect(dialog.getByLabel("Photo type")).toHaveCount(0);
+  await expect(dialog.getByText(/Bedroom and bathroom photos have been uploaded/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("room numbers can be registered from the rooms page", async ({ page }) => {
+  await fixture(page);
+  const units: { id: string; label: string; roomTypeId: string; status: string }[] = [];
+  await page.route("**/api/partner/physical-units?*", route => route.fulfill({ json: { units } }));
+  await page.route("**/api/partner/physical-units", async route => {
+    if (route.request().method() === "POST") {
+      const body = route.request().postDataJSON();
+      units.push({ id: "unit-added", label: body.label, roomTypeId: body.roomTypeId, status: body.status });
+      await route.fulfill({ json: { ok: true } });
+    } else await route.fulfill({ json: { units } });
+  });
+  await page.goto("/partner/rooms?propertyId=hotel-one&date=2026-11-03&section=types");
+  await page.getByRole("button", { name: "Manage room numbers", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Room numbers" });
+  await dialog.getByRole("combobox", { name: "Room type" }).selectOption("room-one");
+  await dialog.getByRole("textbox", { name: "Room number" }).fill("101");
+  await dialog.getByRole("button", { name: "Add room number", exact: true }).click();
+  await expect(dialog.getByText("Room register saved. Sellable capacity is unchanged.")).toBeVisible();
+  await expect(dialog.getByText("101", { exact: true })).toBeVisible();
+  await dialog.getByRole("textbox", { name: "Room number" }).fill("101");
+  await dialog.getByRole("button", { name: "Add room number", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText("already registered");
+  await page.route("**/api/partner/physical-units/bulk", async route => {
+    const body = route.request().postDataJSON();
+    expect(body.source).toEqual({ mode: "range", start: "102", end: "102" });
+    await route.fulfill({ json: { previewId: "preview", proposed: ["102"], newLabels: ["102"], existing: [], duplicates: [], remainingCapacity: 1, capacityAfter: 0, canSave: true } });
+  });
+  await dialog.getByRole("button", { name: "Add multiple room numbers", exact: true }).click();
+  await dialog.getByRole("combobox", { name: "Room type for multiple numbers" }).selectOption("room-one");
+  await dialog.getByLabel("First number").fill("102");
+  await dialog.getByLabel("Last number").fill("102");
+  await dialog.getByRole("button", { name: "Preview room numbers" }).click();
+  await expect(dialog.getByLabel("Room numbers preview")).toContainText("102");
+});

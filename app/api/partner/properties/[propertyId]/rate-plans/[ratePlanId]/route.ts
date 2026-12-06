@@ -29,7 +29,6 @@ const rawPATCH = async function PATCH(
       if (!snap.exists || data?.propertyId !== propertyId) throw new Error("RATE_PLAN_NOT_FOUND");
 
       if (data?.status === "archived") throw new Error("RATE_PLAN_ARCHIVED");
-      if (!eligiblePricing(data)) throw new Error("Archive this old hourly rate and create a new rate with duration prices.");
       if (input.bookingMode && input.bookingMode !== (data.bookingMode ?? "overnight")) throw new Error("STAY_TYPE_FIXED");
       const merged = { ...data, ...input };
       const { effective, previousGst } = await bookingFinancePolicy(propertyId, tx);

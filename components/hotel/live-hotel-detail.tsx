@@ -623,6 +623,7 @@ export function LiveHotelDetail({ slug }: { slug: string }) {
                           ].filter(Boolean) as string[]
                         }
                         amenities={accommodationAmenityCodes(room.amenityCodes)}
+                        customAmenities={room.customAmenities ?? []}
                         price={pricesUnavailable ? null : cheapest.totalPaise ?? cheapest.basePricePaise}
                         checking={checking}
                         disabled={pricesUnavailable}
@@ -998,6 +999,7 @@ function RoomCard({
   description,
   tags,
   amenities,
+  customAmenities = [],
   price,
   currency,
   image,
@@ -1019,6 +1021,7 @@ function RoomCard({
   description: string;
   tags: string[];
   amenities: string[];
+  customAmenities?: string[];
   price: number | null;
   currency: string;
   image: string | null;
@@ -1094,10 +1097,10 @@ function RoomCard({
               </span>
             ))}
           </div>
-          {amenities.length > 0 && <div className="mt-3 text-xs text-slate-600">
+          {(amenities.length > 0 || customAmenities.length > 0) && <div className="mt-3 text-xs text-slate-600">
             <p className="font-semibold text-slate-700">Room amenities</p>
             <div className="mt-2 flex flex-wrap gap-1.5">{amenities.slice(0, 4).map(code =>
-              <span key={code} className="rounded-lg bg-slate-100 px-2.5 py-1">{amenityLabel(code)}</span>)}</div>
+              <span key={code} className="rounded-lg bg-slate-100 px-2.5 py-1">{amenityLabel(code)}</span>)}{customAmenities.map(name => <span key={`custom-${name}`} className="rounded-lg bg-slate-100 px-2.5 py-1">{name}</span>)}</div>
             {amenities.length > 4 && <details className="mt-2">
               <summary className="cursor-pointer font-semibold">Show all {amenities.length} room amenities</summary>
               <ul className="mt-2 grid grid-cols-2 gap-2">{amenities.map(code => <li key={code}>{amenityLabel(code)}</li>)}</ul>

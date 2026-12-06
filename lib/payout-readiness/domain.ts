@@ -4,6 +4,7 @@ import {
   resolvePolicy,
   type Policy,
   type Field,
+  type FinancePolicyContext,
 } from "../finance-settings/domain";
 export const bankSchema = z
   .object({
@@ -63,8 +64,8 @@ export const commercialFields: Field[] = [
   "payoutCycle",
   "payoutWeekday",
 ];
-export function commercialTerms(global: Policy, local: Policy) {
-  const resolved = resolvePolicy(global, local);
+export function commercialTerms(global: Policy, local: Policy, context?: FinancePolicyContext) {
+  const resolved = resolvePolicy(global, local, context);
   const values = Object.fromEntries(
     commercialFields
       .filter((k) => resolved.effective[k] !== undefined)

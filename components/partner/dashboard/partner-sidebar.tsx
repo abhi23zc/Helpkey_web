@@ -15,7 +15,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
-  ShieldCheck,
   Star,
   Wallet,
   X,
@@ -37,6 +36,7 @@ const navItems = [
 ] as const;
 
 export function PartnerSidebar({
+  initialSetup = false,
   propertyId,
   permissions,
   owner,
@@ -46,6 +46,7 @@ export function PartnerSidebar({
   onClose,
   onToggleCollapse,
 }: {
+  initialSetup?: boolean;
   propertyId?: string;
   permissions?: readonly string[];
   owner?: boolean;
@@ -150,6 +151,8 @@ export function PartnerSidebar({
             },
           ]
             .filter((item) => {
+              if (initialSetup && !["/partner/dashboard", "/partner/rooms", "/partner/listing"].includes(item.href)) return false;
+              if (initialSetup && item.href === "/partner/dashboard") return true;
               if (item.href === "/partner/finances" && !owner) return false;
               if (!permissions) return item.href !== "/partner/operations" && item.href !== "/partner/finances";
               const required: Record<string, string> = {

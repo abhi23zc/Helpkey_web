@@ -20,7 +20,9 @@ import { QueryProvider } from '@/components/providers/query-provider';
 import { PartnerOverviewPage } from '@/components/partner/dashboard/partner-overview-page';
 import { PartnerReservationsPage } from '@/components/partner/dashboard/partner-reservations-page';
 import { PartnerRoomsRatesPage } from '@/components/partner/dashboard/partner-rooms-rates-page';
-createRoot(document.getElementById('root')).render(<QueryProvider>{location.pathname.startsWith("/partner/rooms") ? <PartnerRoomsRatesPage /> : location.pathname.startsWith("/partner/reservations") ? <PartnerReservationsPage /> : <PartnerOverviewPage />}</QueryProvider>);`;
+import { PartnerPropertyListingPage } from '@/components/partner/dashboard/partner-property-listing-page';
+import { PartnerOnboarding } from '@/components/partner/partner-onboarding';
+createRoot(document.getElementById('root')).render(<QueryProvider>{location.pathname.startsWith("/partner/onboarding") ? <PartnerOnboarding /> : location.pathname.startsWith("/partner/rooms") ? <PartnerRoomsRatesPage /> : location.pathname.startsWith("/partner/listing") ? <PartnerPropertyListingPage /> : location.pathname.startsWith("/partner/reservations") ? <PartnerReservationsPage /> : <PartnerOverviewPage />}</QueryProvider>);`;
 const bundle = await build({
   stdin: { contents: entry, loader: "tsx", resolveDir: process.cwd() },
   bundle: true,

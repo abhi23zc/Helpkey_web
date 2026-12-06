@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { ExternalLink, FileText, ImageOff } from "lucide-react";
+import { Check, ExternalLink, FileText, ImageOff } from "lucide-react";
 import { propertyPhotoCategories } from "@/lib/partner/photo-requirements";
 import { label, textValue, type AdminRecord, type PropertyDetail } from "./types";
 import { Button, buttonClass, Card, Chips, EmptyState, Fact, Facts, inputClass, StatusChip } from "./ui";
@@ -95,7 +95,7 @@ function EditListingForm({ property, busy, mutate, onDone }: { property: AdminRe
 
 export function OverviewTab({ data, busy, mutate }: { data: PropertyDetail; busy: boolean; mutate: Mutate }) {
   const [editing, setEditing] = useState(false);
-  const { property, owner, partner } = data;
+  const { property, owner, partner, verificationContact } = data;
   const address = asRecord(property.address);
   const amenityNames = Object.fromEntries(data.amenities.map(item => [item.id, textValue(item.name)]));
   const namesFor = (ids: unknown) => (Array.isArray(ids) ? ids.map(id => amenityNames[String(id)]).filter((name): name is string => Boolean(name)) : []);
@@ -123,6 +123,8 @@ export function OverviewTab({ data, busy, mutate }: { data: PropertyDetail; busy
 
       <Card title="Partner & business">
         <Facts>
+          <Fact label="Verification contact phone">{textValue(verificationContact?.verificationPhone)}</Fact>
+          <Fact label="Verification contact email">{textValue(verificationContact?.verificationEmail)}</Fact>
           <Fact label="Owner name">{textValue(owner?.fullName)}</Fact>
           <Fact label="Owner phone">{textValue(owner?.phoneNumber)}</Fact>
           <Fact label="Owner email">{textValue(owner?.email)}</Fact>
@@ -268,27 +270,56 @@ const photoFilters = ["pending", "approved", "rejected", "all"] as const;
 const filterLabels: Record<(typeof photoFilters)[number], string> = { pending: "Needs review", approved: "Approved", rejected: "Rejected", all: "All" };
 
 export function PhotosTab({ data, urls, busy, mutate, filter, onFilter }: { data: PropertyDetail; urls: Record<string, string>; busy: boolean; mutate: Mutate; filter: string; onFilter: (value: string) => void }) {
+  const [confirmingApproveAll, setConfirmingApproveAll] = useState(false);
+  const [approvingAll, setApprovingAll] = useState(false);
   const roomNames = Object.fromEntries(data.roomTypes.map(room => [room.id, textValue(room.name) ?? "Room"]));
   const statusOf = (asset: AdminRecord) => asset.moderationStatus ?? asset.status;
   const counts: Record<string, number> = { all: data.media.length, pending: 0, approved: 0, rejected: 0 };
   data.media.forEach(asset => { const key = String(statusOf(asset)); if (key in counts) counts[key] += 1; });
   const shown = data.media.filter(asset => filter === "all" || statusOf(asset) === filter);
 
+  async function approveAll() {
+    if (approvingAll || counts.pending === 0) return;
+    setApprovingAll(true);
+    const saved = await mutate("/assets/media/approve-all", {}, { success: "All pending photos approved." });
+    setApprovingAll(false);
+    if (saved) setConfirmingApproveAll(false);
+  }
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Filter photos">
-        {photoFilters.map(key => (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={filter === key}
-            onClick={() => onFilter(key)}
-            className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-[13px] font-semibold outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-500 ${filter === key ? "border-navy-950 bg-navy-950 text-white" : "border-line bg-white text-muted hover:text-ink"}`}
-          >
-            {filterLabels[key]}<span className={filter === key ? "text-white/70" : "text-slate-400"}>{counts[key]}</span>
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter photos">
+          {photoFilters.map(key => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={filter === key}
+              onClick={() => onFilter(key)}
+              className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-[13px] font-semibold outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-500 ${filter === key ? "border-navy-950 bg-navy-950 text-white" : "border-line bg-white text-muted hover:text-ink"}`}
+            >
+              {filterLabels[key]}<span className={filter === key ? "text-white/70" : "text-slate-400"}>{counts[key]}</span>
+            </button>
+          ))}
+        </div>
+        {counts.pending > 0 && (
+          <Button variant="success" disabled={busy || approvingAll} onClick={() => setConfirmingApproveAll(true)}>
+            <Check size={14} aria-hidden />Approve all ({counts.pending})
+          </Button>
+        )}
       </div>
+      {confirmingApproveAll && counts.pending > 0 && (
+        <div role="group" aria-label="Approve all pending photos" className="rounded-xl border border-success/25 bg-success-bg p-4">
+          <p className="text-sm font-semibold text-ink">Approve all {counts.pending} pending {counts.pending === 1 ? "photo" : "photos"}?</p>
+          <p className="mt-1 text-xs text-muted">Every photo waiting for review will be approved and published. Rejected and already approved photos are not changed.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button variant="success" disabled={busy || approvingAll} onClick={() => void approveAll()}>
+              <Check size={14} aria-hidden />{approvingAll ? "Approving…" : `Approve ${counts.pending} ${counts.pending === 1 ? "photo" : "photos"}`}
+            </Button>
+            <Button disabled={busy || approvingAll} onClick={() => setConfirmingApproveAll(false)}>Cancel</Button>
+          </div>
+        </div>
+      )}
       {shown.length ? (
         <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {shown.map(asset => <PhotoCard key={asset.id} asset={asset} url={urls[asset.id]} roomName={asset.roomTypeId ? roomNames[asset.roomTypeId] : undefined} isCover={data.property.coverMediaId === asset.id} busy={busy} mutate={mutate} />)}
@@ -305,9 +336,9 @@ export function PhotosTab({ data, urls, busy, mutate, filter, onFilter }: { data
 /* ============================== Documents ============================== */
 
 const documentKinds = [
-  { kind: "pan", name: "PAN card", required: true },
-  { kind: "government_id_front", name: "Government ID (front)", required: true },
-  { kind: "government_id_back", name: "Government ID (back)", required: true },
+  { kind: "pan", name: "PAN card", required: false },
+  { kind: "government_id_front", name: "Government ID (front)", required: false },
+  { kind: "government_id_back", name: "Government ID (back)", required: false },
   { kind: "gst", name: "GST certificate", required: false },
 ] as const;
 
@@ -340,7 +371,7 @@ export function DocumentsTab({ data, urls, busy, mutate }: { data: PropertyDetai
   const known = documentKinds.map(item => item.kind as string);
   const extras = data.documents.filter(document => !known.includes(String(document.documentType)));
   return (
-    <Card title="Identity & business documents" subtitle="PAN and both sides of a government ID must be approved. GST is optional.">
+    <Card title="Identity & business documents" subtitle="All documents are optional. Review any documents the partner provides.">
       <ul className="divide-y divide-line">
         {documentKinds.flatMap(({ kind, name, required }) => {
           const matches = data.documents.filter(document => document.documentType === kind);

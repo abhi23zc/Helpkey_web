@@ -5,6 +5,7 @@ export class ApiClientError extends Error {
     message = code,
     public readonly requestId?: string,
     public readonly eligibility?: import("@/lib/partner/reservations/eligibility").ActionEligibility,
+    public readonly fieldErrors?: Record<string, string[]>,
   ) {
     super(message);
   }
@@ -43,7 +44,12 @@ export async function apiFetch<T>(
     const payload = (await response.json()) as Record<string, unknown>;
     if (!response.ok) {
       const standard = (payload.apiError ?? payload.error) as
-        { code?: string; message?: string; eligibility?: import("@/lib/partner/reservations/eligibility").ActionEligibility } | string | undefined;
+        {
+          code?: string;
+          message?: string;
+          eligibility?: import("@/lib/partner/reservations/eligibility").ActionEligibility;
+          fieldErrors?: Record<string, string[]>;
+        } | string | undefined;
       const code =
         typeof standard === "string"
           ? standard
@@ -58,6 +64,7 @@ export async function apiFetch<T>(
           ? payload.requestId
           : (response.headers.get("x-request-id") ?? undefined),
         typeof standard === "object" ? standard?.eligibility : undefined,
+        typeof standard === "object" ? standard?.fieldErrors : undefined,
       );
     }
     if (typeof window !== "undefined" && !["GET", "HEAD"].includes((request.method || "GET").toUpperCase())) {

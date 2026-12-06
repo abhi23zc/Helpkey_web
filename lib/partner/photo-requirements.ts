@@ -29,3 +29,13 @@ export function photoRequirements(assets: PhotoRequirementAsset[], rooms: PhotoR
   ];
   return { photos, minimum, checks, missing: checks.filter((check) => !check.complete).map((check) => check.label), complete: checks.every((check) => check.complete) };
 }
+
+/** Listing review requires general photos; room assignment is checked separately for bookings. */
+export function listingPhotoRequirements(assets: PhotoRequirementAsset[], coverMediaId?: string | null) {
+  const photos = assets.filter(asset => asset.kind === "property_image" && ["pending", "approved"].includes(asset.moderationStatus ?? asset.status ?? ""));
+  const checks = [
+    { key: "total", label: "At least 3 photos uploaded", complete: photos.length >= 3 },
+    { key: "cover", label: "Choose a main photo", complete: photos.some(photo => photo.id === coverMediaId) },
+  ];
+  return { photos, minimum: 3, checks, missing: checks.filter(check => !check.complete).map(check => check.label), complete: checks.every(check => check.complete) };
+}

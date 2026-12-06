@@ -11,6 +11,7 @@ export type BookableRoom = {
   maxOccupancy: number;
   roomSizeSqFt: number | null;
   amenityCodes: string[];
+  customAmenities?: string[];
   bedConfigurations?: Array<{ bedType: string; count: number }>;
   imageUrl: string | null;
   imageSrcSet?: string;

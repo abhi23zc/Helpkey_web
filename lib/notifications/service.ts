@@ -105,7 +105,7 @@ export async function notifyPropertyDecision(params: {
     approved: {
       eventType: "property.approved",
       title: "Listing approved",
-      body: `${params.propertyName} is approved and now live for guests.`,
+      body: `${params.propertyName} is approved. Complete booking setup and activate bookings to receive guests.`,
     },
     changes_requested: {
       eventType: "property.changes_requested",

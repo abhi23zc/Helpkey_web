@@ -24,6 +24,8 @@ function fieldLabel(path: Array<PropertyKey>) {
     description: "Description",
     publicPhone: "Public phone",
     publicEmail: "Public email",
+    verificationPhone: "Verification phone",
+    verificationEmail: "Verification email",
     checkInTime: "Check-in time",
     checkOutTime: "Check-out time",
     floors: "Floors",
@@ -41,6 +43,8 @@ function validationMessage(error: unknown) {
   const label = fieldLabel(issue.path);
   if (issue.path[0] === "publicPhone") return "Enter the public phone in international format, for example +919876543210.";
   if (issue.path[0] === "publicEmail") return "Enter a valid public email address.";
+  if (issue.path[0] === "verificationPhone") return "Enter a valid verification contact phone number.";
+  if (issue.path[0] === "verificationEmail") return "Enter a valid verification contact email address.";
   if (issue.path[0] === "description") return "Add a description of at least 20 characters.";
   return `${label}: ${issue.message}`;
 }
@@ -54,7 +58,7 @@ const rawGET = async function GET(request: Request, { params }: RouteContext<"/a
     const { propertyAccess } = await import("@/lib/partner/pms/access");
     await propertyAccess(user.uid, propertyId, view === "rooms" ? "rooms.read" : "listing.manage");
     const ref = adminDb.collection("properties").doc(propertyId);
-    const [property, rooms, rates, policies, media, documents, amenityOptions] = await Promise.all([
+    const [property, rooms, rates, policies, media, documents, amenityOptions, contact] = await Promise.all([
       ref.get(),
       adminDb.collection("roomTypes").where("propertyId", "==", propertyId).limit(50).get(),
       adminDb.collection("ratePlans").where("propertyId", "==", propertyId).limit(100).get(),
@@ -62,6 +66,7 @@ const rawGET = async function GET(request: Request, { params }: RouteContext<"/a
       adminDb.collection("mediaAssets").where("propertyId", "==", propertyId).limit(50).get(),
       view === "listing" ? adminDb.collection("verificationDocuments").where("propertyId", "==", propertyId).limit(50).get() : Promise.resolve(null),
       loadRoomAmenityOptions(),
+      view === "listing" ? adminDb.collection("propertyVerificationContacts").doc(propertyId).get() : Promise.resolve(null),
     ]);
     const p = property.data() ?? {};
     return Response.json({
@@ -84,6 +89,8 @@ const rawGET = async function GET(request: Request, { params }: RouteContext<"/a
         checkOutTime: p.checkOutTime,
         publicPhone: p.publicPhone,
         publicEmail: p.publicEmail,
+        verificationPhone: contact?.get("verificationPhone") ?? null,
+        verificationEmail: contact?.get("verificationEmail") ?? null,
         floors: p.floors ?? 0,
         totalPhysicalRooms: p.totalPhysicalRooms,
         otaUrls: p.otaUrls ?? [],
@@ -123,6 +130,7 @@ const rawGET = async function GET(request: Request, { params }: RouteContext<"/a
           roomSizeSqFt: typeof room.roomSizeSqFt === "number" ? room.roomSizeSqFt : null,
           bathroomType: room.bathroomType === "shared" ? "shared" : "private",
           amenityIds: room.amenityIds ?? [],
+          customAmenities: room.customAmenities ?? [],
           mediaIds: room.mediaIds ?? [],
           coverMediaId: room.coverMediaId ?? null,
           status: room.status === "paused" ? "paused" : "active",
@@ -208,7 +216,8 @@ const rawPATCH = async function PATCH(request: Request, { params }: RouteContext
       const assets = await Promise.all(required.map((id) => adminDb.collection("mediaAssets").doc(id).get()));
       if (assets.some((asset) => !asset.exists || asset.data()?.propertyId !== propertyId || asset.data()?.kind !== "property_image")) throw new Error("INVALID_PROPERTY_MEDIA");
     }
-    const update: Record<string, unknown> = { ...patch, updatedAt: FieldValue.serverTimestamp(), updatedBy: user.uid };
+    const { verificationPhone, verificationEmail, ...propertyPatch } = patch;
+    const update: Record<string, unknown> = { ...propertyPatch, updatedAt: FieldValue.serverTimestamp(), updatedBy: user.uid };
     if (patch.latitude !== undefined && patch.longitude !== undefined) {
       update.geoPoint = new GeoPoint(patch.latitude, patch.longitude);
       update.geohash = `${patch.latitude.toFixed(4)}:${patch.longitude.toFixed(4)}`;
@@ -223,6 +232,9 @@ const rawPATCH = async function PATCH(request: Request, { params }: RouteContext
         if (current.inventoryCutoverAt || !calendars.empty) throw new Error("TIMEZONE_LOCKED_AFTER_INVENTORY_CUTOVER");
       }
       tx.update(ref, update);
+      if (verificationPhone !== undefined || verificationEmail !== undefined) {
+        tx.set(adminDb.collection("propertyVerificationContacts").doc(propertyId), { ...(verificationPhone !== undefined ? { verificationPhone } : {}), ...(verificationEmail !== undefined ? { verificationEmail } : {}), updatedAt: FieldValue.serverTimestamp(), updatedBy: user.uid }, { merge: true });
+      }
     });
     enqueueProjection(batch, "property_search", propertyId);
     await batch.commit(); await invalidatePublic("home", "search:*", "property:*", "bookable:*");

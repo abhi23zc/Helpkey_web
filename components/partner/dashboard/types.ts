@@ -15,6 +15,7 @@ export type Property = {
   propertyType: string;
   status: string;
   approvalStatus: string;
+  submittedAt?: string | null;
   rejectionReason: string | null;
   address?: { city?: string; state?: string };
   onboarding?: { currentStep: number; completedSteps?: number[] };

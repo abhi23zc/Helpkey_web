@@ -303,7 +303,7 @@ async function buildQuote(input: BookingInput, timing: QuoteTiming, staffUid?: s
     throw new Error("ROOM_CAPACITY_EXCEEDED");
   }
 
-  const [datedRate, financePolicy] = await Promise.all([withDatePrices(property.id, rate.id, rateData, input), bookingFinancePolicy(property.id)]);
+  const [datedRate, financePolicy] = await Promise.all([withDatePrices(property.id, rate.id, rateData, input), bookingFinancePolicy(property.id, undefined, propertyData)]);
   const rule = approvedRule(financePolicy.effective, Date.now(), financePolicy.previousGst);
   const evaluated = priceRoomTax(evaluateStay(input, propertyData ?? {}, roomData, { ...datedRate, taxBasisPoints: 0 }, Date.now(), walkIn), datedRate, rule, { negotiatedPaise });
   if (input.bookingMode === "hourly" && propertyData.inventoryEngine !== "interval_v1") throw new Error("INVENTORY_CUTOVER_REQUIRED");
@@ -373,7 +373,8 @@ async function buildQuote(input: BookingInput, timing: QuoteTiming, staffUid?: s
     cancellationPolicy: policyData ? { name: policyData.name ?? "Cancellation policy", description: policyData.description ?? "", refundableUntilHours: asNumber(policyData.refundableUntilHours), cancellationFeePercent: asNumber(policyData.cancellationFeePercent) } : null,
     quotedAt: new Date().toISOString(),
     expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
-    fingerprint: createHash("sha256").update(JSON.stringify({ input: { ...input, travelerPreferences: [] }, evaluated, paymentPolicySnapshot, totals, includedAmenities, customizations: agreedRequests(customizations), extraTaxes: customizations.map(r => [r.gstClassification, r.taxSnapshot]), policy: policyData ? { name: policyData.name ?? "Cancellation policy", description: policyData.description ?? "", refundableUntilHours: asNumber(policyData.refundableUntilHours), cancellationFeePercent: asNumber(policyData.cancellationFeePercent) } : null, breakfastIncluded: rateData.breakfastIncluded === true })).digest("hex"),
+    financeRevisions: [financePolicy.globalRevision, financePolicy.hotelRevision],
+    fingerprint: createHash("sha256").update(JSON.stringify({ input: { ...input, travelerPreferences: [] }, evaluated, paymentPolicySnapshot, financeRevisions: [financePolicy.globalRevision, financePolicy.hotelRevision], totals, includedAmenities, customizations: agreedRequests(customizations), extraTaxes: customizations.map(r => [r.gstClassification, r.taxSnapshot]), policy: policyData ? { name: policyData.name ?? "Cancellation policy", description: policyData.description ?? "", refundableUntilHours: asNumber(policyData.refundableUntilHours), cancellationFeePercent: asNumber(policyData.cancellationFeePercent) } : null, breakfastIncluded: rateData.breakfastIncluded === true })).digest("hex"),
   };
 }
 
@@ -421,7 +422,9 @@ async function holdInventoryAndCreateBooking(uid: string, input: CreateBookingIn
     const offerings = offeringDocs.flatMap(d => { const o = d.exists ? readOffering(d.id, d.data()!) : null; return o ? [o] : []; });
     let customizations = selectedRequests(offerings, input.customizationSelections, roomRef.id, input.bookingMode, quoteData.startAt, quoteData.cancellationPolicy, Date.now(), { startAt: quoteData.startAt, endAt: quoteData.endAt, nights: quoteData.nights, adults: input.adults, children: input.children, petsAllowed: propertyAllowsPets(property), includedCodes: [...amenitySnapshot.roomAmenities, ...amenitySnapshot.propertyAmenities, ...amenitySnapshot.rateInclusions].map(a => a.code) });
     customizations.push(...unlistedSnapshots(input.unlistedRequests, quoteData.startAt, quoteData.endAt));
-    const authoritativePolicy = await bookingFinancePolicy(propertyRef.id, tx);
+    const authoritativePolicy = await bookingFinancePolicy(propertyRef.id, tx, property);
+    if (authoritativePolicy.globalRevision !== quoteData.financeRevisions[0] ||
+        authoritativePolicy.hotelRevision !== quoteData.financeRevisions[1]) throw new Error("QUOTE_CHANGED");
     if (!manual) {
       if (input.quoteExpiresAt && Date.parse(input.quoteExpiresAt) <= Date.now()) throw new Error("QUOTE_CHANGED");
       await enforceMarketplaceDues(adminDb, tx, propertyRef.id, quoteData.payableNowPaise >= quoteData.totalPaise ? "full" : quoteData.paymentMode, authoritativePolicy.effective);
@@ -453,7 +456,7 @@ async function holdInventoryAndCreateBooking(uid: string, input: CreateBookingIn
     const saveAgreement = await prepareBookingAgreement(tx, id, {
       ...quoteData, customizations, quantity: 1,
       ...(manual ? { source: "manual_partner", reservationPurpose: manual.purpose || "reservation", totalPaise: manual.totalPaise, subtotalPaise: manual.subtotalPaise, taxPaise: manual.taxPaise, customerFeePaise: manual.customerFeePaise, payableNowPaise: 0 } : {}),
-    }, property, offerings);
+    }, property, offerings, authoritativePolicy);
     let assignment: Record<string, unknown> = {};
     if (quoteData.inventoryEngine === "interval_v1") {
       const docs = await Promise.all(allocations.map((a) => tx.get(calendarRef(propertyRef.id, roomRef.id, a.date))));
@@ -686,7 +689,7 @@ export async function createBooking(uid: string, raw: unknown, idempotencyKey?: 
 
 /** Guest quote responses carry calculated figures, with the approval record kept on the server. */
 export function publicBookingQuote<T extends FirebaseFirestore.DocumentData>(quote: T) {
-  const { roomTaxSnapshot, ...publicQuote } = quote;
+  const { roomTaxSnapshot, financeRevisions: _financeRevisions, ...publicQuote } = quote;
   delete publicQuote.roomPricingSnapshot;
   return {
     ...publicQuote,

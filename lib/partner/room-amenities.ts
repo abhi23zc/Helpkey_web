@@ -66,6 +66,19 @@ export function normalizeRoomAmenities(values: readonly string[], options: reado
   return [...new Set(values.map(value => roomAmenityOption(value, options)?.id ?? value))];
 }
 
+export function validateCustomRoomAmenities(values: readonly string[], selected: readonly string[], options: readonly RoomAmenityOption[]) {
+  if (values.length + selected.length > 50) throw new Error("Select no more than 50 room amenities in total.");
+  const seen = new Set<string>();
+  return values.map(value => {
+    const label = value.trim().replace(/\s+/g, " ");
+    const key = label.toLocaleLowerCase();
+    if (label.length < 2 || label.length > 80 || /[\u0000-\u001f\u007f]/.test(label)) throw new Error("Custom amenity names must be between 2 and 80 characters.");
+    if (seen.has(key) || roomAmenityOption(label, options)) throw new Error("This amenity is already available or has been added.");
+    seen.add(key);
+    return label;
+  });
+}
+
 /** Unknown values can only survive on the room where they were already saved. */
 export function validateRoomAmenities(values: readonly string[], existing: readonly string[], options: readonly RoomAmenityOption[]) {
   if (values.length > 50) throw new Error("Select no more than 50 room amenities.");

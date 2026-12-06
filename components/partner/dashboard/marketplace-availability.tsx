@@ -33,7 +33,7 @@ export function MarketplaceAvailability({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "marketplace",
-          paused: !query.data?.marketplace.ownerPaused,
+          paused: query.data?.marketplace.bookable === true,
         }),
       });
       await client.invalidateQueries({ queryKey: ["partner"] });
@@ -66,7 +66,7 @@ export function MarketplaceAvailability({
     if (!query.data) return null;
 
     const bookable = query.data.marketplace.bookable;
-    const isPaused = query.data.marketplace.ownerPaused;
+    const isPaused = query.data.marketplace.ownerPaused || query.data.marketplace.activationRequired;
 
     return (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-2.5 text-xs shadow-2xs">
@@ -133,13 +133,21 @@ export function MarketplaceAvailability({
               {query.data.reason ||
                 "A voluntary public pause does not disable a ready PMS."}
             </p>
+            {!query.data.marketplace.bookable && query.data.marketplace.checks && (
+              <div className="mt-4 rounded-xl bg-amber-50 p-4 text-sm">
+                <p className="font-bold">Complete booking setup</p>
+                <ul className="mt-2 space-y-1">{query.data.marketplace.checks.map(check => <li key={check.label}>{check.complete ? "✓" : "○"} {check.label}</li>)}</ul>
+                <p className="mt-3"><a className="font-bold underline" href="/partner/rooms">Set up rooms and rates</a> · <a className="font-bold underline" href="/partner/listing">Edit listing and guest contact</a></p>
+                <p className="mt-2">After approval and setup, activate bookings when you are ready.</p>
+              </div>
+            )}
             {query.data.role === "owner" && (
               <button
                 className={`${pmsButton} mt-3`}
                 disabled={busy}
                 onClick={() => void toggle()}
               >
-                {query.data.marketplace.ownerPaused
+                {!query.data.marketplace.bookable
                   ? "Resume public bookings"
                   : "Pause public bookings"}
               </button>

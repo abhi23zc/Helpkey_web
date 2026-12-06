@@ -2,8 +2,6 @@
 
 import { useState } from "react";
 import {
-  ArrowRight,
-  Building2,
   Check,
   ChevronDown,
   Copy,
@@ -17,8 +15,6 @@ import type { Workspace } from "@/lib/finance-settings/domain";
 import {
   nextTaxCategoryId,
   reviseTaxRule,
-  taxDateInstant,
-  taxLocalDate,
   taxVersion,
 } from "./tax-editor-domain";
 
@@ -35,12 +31,6 @@ const modes = {
   overnight: "Overnight stays",
   hourly: "Hourly stays",
   package: "Packages",
-};
-const registrations: Record<string, string> = {
-  registered: "GST registered",
-  unregistered: "Not GST registered",
-  exempt: "Exempt",
-  composition: "Composition scheme",
 };
 const money = (value: number) =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(
@@ -73,58 +63,35 @@ function splitComponents(type: string, rate: number): Band["components"] {
     ];
   return [];
 }
-function Step({
-  number,
-  title,
-  description,
-}: {
-  number: string;
-  title: string;
-  description: string;
-}) {
-  return (
-    <div className="flex items-start gap-3">
-      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-amber-100 text-xs font-semibold text-amber-800">
-        {number}
-      </span>
-      <div>
-        <h4 className="text-sm font-semibold text-slate-900">{title}</h4>
-        <p className="mt-1 text-xs leading-5 text-slate-500">{description}</p>
-      </div>
-    </div>
-  );
-}
-
 export function TaxRuleEditor({
   value,
   template,
   savedVersion,
   identity,
-  timezone = "Asia/Kolkata",
+  fixedTreatment,
   onChange,
 }: {
   value?: TaxRule;
   template?: TaxRule;
   savedVersion?: string;
   identity?: Workspace["taxIdentity"];
-  timezone?: string;
+  fixedTreatment?: TaxRule["registrationTreatment"];
   onChange: (value: unknown) => void;
 }) {
   const registration = identity?.registration;
   const rule: TaxRule = value ?? {
     version: "",
     approvalReference: "",
-    effectiveFrom: "",
+    effectiveFrom: new Date().toISOString(),
     effectiveUntil: null,
     registrationTreatment:
-      registration === "unregistered" || registration === "exempt"
+      fixedTreatment ?? (registration === "unregistered" || registration === "exempt"
         ? registration
-        : "registered",
+        : "registered"),
     supplyDetails: "Hotel room and add-on GST setup",
     amendmentDateBasis: "original_supply",
     categories: [],
   };
-  const [dateError, setDateError] = useState("");
   const update = (patch: Partial<TaxRule>) =>
     onChange(reviseTaxRule(rule, patch, savedVersion));
   const category = (index: number, patch: Partial<Category>) =>
@@ -134,13 +101,15 @@ export function TaxRuleEditor({
       ),
     });
   function addCategory(kind: Category["kind"]) {
+    const covered = new Set(rule.categories.filter(category => category.kind === "room").flatMap(category => category.stayModes));
     update({
       categories: [
         ...rule.categories,
         {
           id: nextTaxCategoryId(rule, kind),
           kind,
-          stayModes: ["overnight"],
+          stayModes: kind === "room"
+            ? (["overnight", "hourly"] as const).filter(mode => !covered.has(mode)) : ["overnight"],
           pricingBasis: "unit",
           bandPriceBasis: "configured_price",
           bands: [
@@ -158,76 +127,222 @@ export function TaxRuleEditor({
       ],
     });
   }
-  function dateChange(key: "effectiveFrom" | "effectiveUntil", local: string) {
-    try {
-      const instant = taxDateInstant(local, timezone);
-      setDateError("");
-      update({ [key]: instant || (key === "effectiveUntil" ? null : "") });
-    } catch {
-      setDateError(
-        "This local time is unavailable or occurs twice. Choose another time.",
-      );
-      update({ [key]: local });
-    }
-  }
+  const renderCategory = (c: Category, index: number) => (
+
+    <section
+      key={c.id}
+      aria-label={`Tax category ${index + 1}`}
+      className="min-w-0 overflow-hidden rounded-xl border border-slate-200"
+    >
+      <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-slate-50/80 px-4 py-3">
+        <div>
+          <h5 className="text-sm font-semibold text-slate-900">
+            {c.kind === "room" ? "Room tax" : "Add-on tax"}
+            {rule.categories.filter((item) => item.kind === c.kind)
+              .length > 1
+              ? ` · ${c.id.replaceAll("_", " ")}`
+              : ""}
+          </h5>
+          <p className="mt-1 text-[11px] text-slate-500">
+            {c.stayModes.map((mode) => modes[mode]).join(" · ") ||
+              "Choose a stay type below"}
+          </p>
+
+        </div>
+        <button
+          className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-700"
+          type="button"
+          aria-label={`Remove tax category ${index + 1}`}
+          onClick={() =>
+            update({
+              categories: rule.categories.filter((_, i) => i !== index),
+            })
+          }
+        >
+          <Trash2 className="size-4" />
+        </button>
+      </div>
+      <div className="space-y-4 p-4">
+        {c.bands.map((band, b) => (
+          <BandEditor
+            key={b}
+            band={band}
+            ranged={
+              c.bands.length > 1 ||
+              band.fromPaise !== 0 ||
+              band.toPaiseExclusive !== null
+            }
+            index={b}
+            onChange={(patch) =>
+              category(index, {
+                bands: c.bands.map((item, i) => {
+                  if (i === b) return { ...item, ...patch };
+                  if (
+                    i === b + 1 &&
+                    patch.toPaiseExclusive !== undefined &&
+                    patch.toPaiseExclusive !== null &&
+                    (!Number.isFinite(item.fromPaise) ||
+                      item.fromPaise === band.toPaiseExclusive)
+                  )
+                    return { ...item, fromPaise: patch.toPaiseExclusive };
+                  return item;
+                }),
+              })
+            }
+            remove={
+              c.bands.length > 1
+                ? () =>
+                    category(index, {
+                      bands: c.bands.filter((_, i) => i !== b),
+                    })
+                : undefined
+            }
+          />
+        ))}
+        <button
+          className={button}
+          type="button"
+          disabled={c.bands.length >= 20}
+          onClick={() => {
+            const last = c.bands.at(-1);
+            category(index, {
+              bands:
+                last?.toPaiseExclusive === null
+                  ? [
+                      ...c.bands.slice(0, -1),
+                      { ...last, toPaiseExclusive: NaN },
+                      {
+                        fromPaise: NaN,
+                        toPaiseExclusive: null,
+                        basisPoints: 0,
+                        components: [],
+                      },
+                    ]
+                  : [
+                      ...c.bands,
+                      {
+                        fromPaise: last?.toPaiseExclusive ?? 0,
+                        toPaiseExclusive: null,
+                        basisPoints: 0,
+                        components: [],
+                      },
+                    ],
+            });
+          }}
+        >
+          <Plus className="size-3.5" />
+          {c.bands.length ? "Add price range" : "Add GST rate"}
+        </button>
+        <details className="border-t border-slate-100">
+          <summary className={summary}>
+            <span className="flex items-center gap-2">
+              <Settings2 className="size-3.5" />
+              Advanced category settings
+            </span>
+            <ChevronDown className="size-3.5" />
+          </summary>
+          {c.kind === "room" && c.stayModes.includes("overnight") && c.stayModes.includes("hourly") &&
+            !rule.categories.some(other => other !== c && other.kind === "room" && other.stayModes.includes("hourly")) && (
+              <button type="button" className="mt-2 text-xs font-medium text-slate-700 underline" onClick={() => {
+                update({ categories: [
+                  ...rule.categories.map((item, itemIndex) => itemIndex === index
+                    ? { ...item, stayModes: item.stayModes.filter(mode => mode !== "hourly") } : item),
+                  { ...structuredClone(c), id: nextTaxCategoryId(rule, "room"), stayModes: ["hourly"] },
+                ] });
+              }}>Set a separate rate for hourly stays</button>
+            )}
+
+          <div className="space-y-3 pb-2 pt-1">
+            <fieldset>
+              <legend className="text-xs font-medium text-slate-600">
+                Applies to these stays
+              </legend>
+              <div className="mt-1 flex flex-wrap gap-x-4">
+                {(["overnight", "hourly", "package"] as const).map(
+                  (mode) => (
+                    <label
+                      key={mode}
+                      className="flex min-h-10 items-center gap-2 text-xs text-slate-600"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={c.stayModes.includes(mode)}
+                        onChange={(e) =>
+                          category(index, {
+                            stayModes: e.target.checked
+                              ? [...c.stayModes, mode]
+                              : c.stayModes.filter((m) => m !== mode),
+                          })
+                        }
+                      />
+                      {modes[mode]}
+                    </label>
+                  ),
+                )}
+              </div>
+            </fieldset>
+            <label className={label}>
+              Price used for the range
+              <select
+                className={field}
+                value={c.pricingBasis}
+                onChange={(e) =>
+                  category(index, {
+                    pricingBasis: e.target
+                      .value as Category["pricingBasis"],
+                  })
+                }
+              >
+                <option value="unit">
+                  One approved unit (for example, one room night)
+                </option>
+                <option value="line_total">The complete charge</option>
+              </select>
+            </label>
+            <label className={label}>
+              Compare ranges against
+              <select
+                className={field}
+                value={c.bandPriceBasis}
+                onChange={(e) =>
+                  category(index, {
+                    bandPriceBasis: e.target
+                      .value as Category["bandPriceBasis"],
+                  })
+                }
+              >
+                <option value="configured_price">
+                  The entered price
+                </option>
+                <option value="pre_tax">The price before tax</option>
+              </select>
+            </label>
+            <p className="text-[11px] leading-5 text-slate-500">
+              Category reference:{" "}
+              <span className="break-all font-mono text-slate-700">
+                {c.id}
+              </span>
+              . Use this reference when assigning room rates or add-ons.
+              Existing references are preserved.
+            </p>
+          </div>
+        </details>
+      </div>
+    </section>
+  );
   return (
     <div className="space-y-6" data-tax-setup>
-      <div className="rounded-2xl bg-[#0b2038] p-4 text-white sm:p-5">
-        <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-amber-300">
-          Guest taxes
-        </p>
-        <h4 className="mt-1.5 text-base font-semibold">
-          A clear tax setup for this hotel
-        </h4>
-        <p className="mt-2 text-xs leading-5 text-slate-300">
-          Confirm the hotel details, enter the approved rates, then check an
-          example. Commission tax and TCS/TDS are managed separately.
-        </p>
-        {template && (
-          <>
-            <button
-              type="button"
-              className={`${button} mt-4 !border-white/20 !bg-white/10 !text-white hover:!bg-white/20`}
-              onClick={() =>
-                onChange({
-                  ...structuredClone(template),
-                  version: taxVersion(),
-                  approvalReference: "",
-                })
-              }
-            >
-              <Copy className="size-3.5" />
-              Use global tax template
-            </button>
-            <p className="mt-2 text-[11px] leading-5 text-slate-300">
-              Creates an independent copy. Confirm it for this hotel before
-              saving.
-            </p>
-          </>
-        )}
-      </div>
+      {template && (
+        <button type="button" className={button} onClick={() => onChange({
+          ...structuredClone(template),
+          version: taxVersion(),
+          approvalReference: "",
+        })}>
+          <Copy className="size-3.5" /> Copy rates into this override
+        </button>
+      )}
 
-      <section aria-label="Hotel tax details" className="space-y-3">
-        <Step
-          number="1"
-          title="Confirm hotel details"
-          description="Use the business information already saved in Invoice settings."
-        />
-        {identity && (
-          <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-            <Building2 className="mt-0.5 size-4 shrink-0 text-slate-500" />
-            <div className="min-w-0 text-xs">
-              <p className="font-semibold text-slate-800">
-                {identity.legalName ?? "Business name not added"}
-              </p>
-              <p className="mt-1 break-words leading-5 text-slate-500">
-                {registrations[identity.registration ?? ""] ??
-                  "Registration not added"}
-                {identity.gstin ? ` · ${identity.gstin}` : ""}
-              </p>
-            </div>
-          </div>
-        )}
+      {!fixedTreatment && <section aria-label="Hotel tax treatment" className="max-w-sm space-y-3">
         <label className={label}>
           Tax treatment
           <select
@@ -251,236 +366,36 @@ export function TaxRuleEditor({
             role="status"
             className="rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900"
           >
-            This treatment differs from Invoice settings. Review it with your
-            accountant before activation.
+            Tax treatment must match the verified seller registration.
           </p>
         )}
-        <p className="text-[11px] leading-5 text-slate-500">
-          Use the treatment and rates approved by your accountant. Existing
-          bookings keep their saved setup.
-        </p>
-      </section>
+      </section>}
 
       <section aria-label="Room and add-on tax rates" className="space-y-4">
-        <Step
-          number="2"
-          title="Set room and add-on taxes"
-          description="Start with one rate. Add price ranges only if different rates are needed."
-        />
-        {!rule.categories.length && (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center">
-            <ReceiptText className="mx-auto size-6 text-slate-400" />
-            <p className="mt-2 text-sm font-semibold text-slate-700">
-              Which charges need a tax setup?
-            </p>
-            <p className="mt-1 text-xs leading-5 text-slate-500">
-              Add room tax first, then any paid add-ons with their own
-              treatment.
-            </p>
-          </div>
-        )}
-        {rule.categories.map((c, index) => (
-          <section
-            key={index}
-            aria-label={`Tax category ${index + 1}`}
-            className="min-w-0 overflow-hidden rounded-xl border border-slate-200"
-          >
-            <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-slate-50/80 px-4 py-3">
-              <div>
-                <h5 className="text-sm font-semibold text-slate-900">
-                  {c.kind === "room" ? "Room tax" : "Add-on tax"}
-                  {rule.categories.filter((item) => item.kind === c.kind)
-                    .length > 1
-                    ? ` · ${c.id.replaceAll("_", " ")}`
-                    : ""}
-                </h5>
-                <p className="mt-1 text-[11px] text-slate-500">
-                  {c.stayModes.map((mode) => modes[mode]).join(" · ") ||
-                    "Choose a stay type below"}
-                </p>
-              </div>
-              <button
-                className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-700"
-                type="button"
-                aria-label={`Remove tax category ${index + 1}`}
-                onClick={() =>
-                  update({
-                    categories: rule.categories.filter((_, i) => i !== index),
-                  })
-                }
-              >
-                <Trash2 className="size-4" />
-              </button>
-            </div>
-            <div className="space-y-4 p-4">
-              {c.bands.map((band, b) => (
-                <BandEditor
-                  key={b}
-                  band={band}
-                  ranged={
-                    c.bands.length > 1 ||
-                    band.fromPaise !== 0 ||
-                    band.toPaiseExclusive !== null
-                  }
-                  index={b}
-                  onChange={(patch) =>
-                    category(index, {
-                      bands: c.bands.map((item, i) => {
-                        if (i === b) return { ...item, ...patch };
-                        if (
-                          i === b + 1 &&
-                          patch.toPaiseExclusive !== undefined &&
-                          patch.toPaiseExclusive !== null &&
-                          (!Number.isFinite(item.fromPaise) ||
-                            item.fromPaise === band.toPaiseExclusive)
-                        )
-                          return { ...item, fromPaise: patch.toPaiseExclusive };
-                        return item;
-                      }),
-                    })
-                  }
-                  remove={
-                    c.bands.length > 1
-                      ? () =>
-                          category(index, {
-                            bands: c.bands.filter((_, i) => i !== b),
-                          })
-                      : undefined
-                  }
-                />
-              ))}
-              <button
-                className={button}
-                type="button"
-                disabled={c.bands.length >= 20}
-                onClick={() => {
-                  const last = c.bands.at(-1);
-                  category(index, {
-                    bands:
-                      last?.toPaiseExclusive === null
-                        ? [
-                            ...c.bands.slice(0, -1),
-                            { ...last, toPaiseExclusive: NaN },
-                            {
-                              fromPaise: NaN,
-                              toPaiseExclusive: null,
-                              basisPoints: 0,
-                              components: [],
-                            },
-                          ]
-                        : [
-                            ...c.bands,
-                            {
-                              fromPaise: last?.toPaiseExclusive ?? 0,
-                              toPaiseExclusive: null,
-                              basisPoints: 0,
-                              components: [],
-                            },
-                          ],
-                  });
-                }}
-              >
-                <Plus className="size-3.5" />
-                {c.bands.length ? "Add price range" : "Add GST rate"}
-              </button>
-              <details className="border-t border-slate-100">
-                <summary className={summary}>
-                  <span className="flex items-center gap-2">
-                    <Settings2 className="size-3.5" />
-                    Advanced category settings
-                  </span>
-                  <ChevronDown className="size-3.5" />
-                </summary>
-                <div className="space-y-3 pb-2 pt-1">
-                  <fieldset>
-                    <legend className="text-xs font-medium text-slate-600">
-                      Applies to these stays
-                    </legend>
-                    <div className="mt-1 flex flex-wrap gap-x-4">
-                      {(["overnight", "hourly", "package"] as const).map(
-                        (mode) => (
-                          <label
-                            key={mode}
-                            className="flex min-h-10 items-center gap-2 text-xs text-slate-600"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={c.stayModes.includes(mode)}
-                              onChange={(e) =>
-                                category(index, {
-                                  stayModes: e.target.checked
-                                    ? [...c.stayModes, mode]
-                                    : c.stayModes.filter((m) => m !== mode),
-                                })
-                              }
-                            />
-                            {modes[mode]}
-                          </label>
-                        ),
-                      )}
-                    </div>
-                  </fieldset>
-                  <label className={label}>
-                    Price used for the range
-                    <select
-                      className={field}
-                      value={c.pricingBasis}
-                      onChange={(e) =>
-                        category(index, {
-                          pricingBasis: e.target
-                            .value as Category["pricingBasis"],
-                        })
-                      }
-                    >
-                      <option value="unit">
-                        One approved unit (for example, one room night)
-                      </option>
-                      <option value="line_total">The complete charge</option>
-                    </select>
-                  </label>
-                  <label className={label}>
-                    Compare ranges against
-                    <select
-                      className={field}
-                      value={c.bandPriceBasis}
-                      onChange={(e) =>
-                        category(index, {
-                          bandPriceBasis: e.target
-                            .value as Category["bandPriceBasis"],
-                        })
-                      }
-                    >
-                      <option value="configured_price">
-                        The entered price
-                      </option>
-                      <option value="pre_tax">The price before tax</option>
-                    </select>
-                  </label>
-                  <p className="text-[11px] leading-5 text-slate-500">
-                    Category reference:{" "}
-                    <span className="break-all font-mono text-slate-700">
-                      {c.id}
-                    </span>
-                    . Use this reference when assigning room rates or add-ons.
-                    Existing references are preserved.
-                  </p>
-                </div>
-              </details>
-            </div>
-          </section>
-        ))}
+        <div>
+          <h4 className="text-base font-semibold text-slate-900">Room rates</h4>
+          <p className="mt-1 text-sm text-slate-600">Set one rate for all room prices or add price ranges.</p>
+        </div>
+        {rule.categories.map((c, index) => c.kind === "room" ? renderCategory(c, index) : null)}
         <div className="flex flex-wrap gap-2">
           <button
             className={button}
             type="button"
-            disabled={rule.categories.length >= 100}
+            disabled={rule.categories.length >= 100 || (["overnight", "hourly"] as const).every(mode =>
+              rule.categories.some(category => category.kind === "room" && category.stayModes.includes(mode)))}
             onClick={() => addCategory("room")}
           >
             <Plus className="size-3.5" />
             Add room tax
           </button>
+        </div>
+        <details className="rounded-xl border border-slate-200 px-4">
+          <summary className={summary}><span>Paid add-ons{rule.categories.some(c => c.kind === "add_on") ? " · Configured" : ""}</span><ChevronDown className="size-4" /></summary>
+          <div className="space-y-4">
+            {rule.categories.map((c, index) => c.kind === "add_on" ? renderCategory(c, index) : null)}
+          </div>
           <button
-            className={button}
+            className={`${button} my-4`}
             type="button"
             disabled={rule.categories.length >= 100}
             onClick={() => addCategory("add_on")}
@@ -488,15 +403,11 @@ export function TaxRuleEditor({
             <Plus className="size-3.5" />
             Add add-on tax
           </button>
-        </div>
+        </details>
       </section>
 
-      <section aria-label="Tax approval and start date" className="space-y-3">
-        <Step
-          number="3"
-          title="Confirm approval and start date"
-          description="Save this setup after checking the rates with your accountant."
-        />
+      <section aria-label="Tax approval" className="space-y-3">
+        <h4 className="text-base font-semibold text-slate-900">Approval</h4>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className={label}>
             Accountant approval reference
@@ -508,26 +419,8 @@ export function TaxRuleEditor({
               onChange={(e) => update({ approvalReference: e.target.value })}
             />
           </label>
-          <label className={label}>
-            Starts on
-            <input
-              className={field}
-              type="datetime-local"
-              value={taxLocalDate(rule.effectiveFrom, timezone)}
-              onChange={(e) => dateChange("effectiveFrom", e.target.value)}
-            />
-            <span className="mt-1.5 block text-[11px] font-normal text-slate-500">
-              Hotel time · {timezone.replaceAll("_", " ")}
-            </span>
-          </label>
         </div>
-        {dateError && (
-          <p role="alert" className="text-xs text-rose-700">
-            {dateError}
-          </p>
-        )}
       </section>
-      <PricePreview rule={rule} />
       <details className="rounded-xl border border-slate-200 px-4">
         <summary className={summary}>
           <span className="flex items-center gap-2">
@@ -537,19 +430,6 @@ export function TaxRuleEditor({
           <ChevronDown className="size-3.5" />
         </summary>
         <div className="space-y-4 border-t border-slate-100 pb-4 pt-3">
-          <label className={label}>
-            Ends on (optional)
-            <input
-              className={field}
-              type="datetime-local"
-              value={taxLocalDate(rule.effectiveUntil, timezone)}
-              onChange={(e) => dateChange("effectiveUntil", e.target.value)}
-            />
-            <span className="mt-1.5 block text-[11px] font-normal text-slate-500">
-              Leave blank to keep using these rules. Times are shown in{" "}
-              {timezone}.
-            </span>
-          </label>
           <label className={label}>
             Tax setup notes
             <textarea
@@ -590,11 +470,6 @@ export function TaxRuleEditor({
           </div>
         </div>
       </details>
-      <p className="flex items-start gap-2 text-[11px] leading-5 text-slate-500">
-        <ArrowRight className="mt-1 size-3 shrink-0" />
-        Save the finance settings to keep this draft. Activate hotel GST
-        separately after checking the room and add-on classifications.
-      </p>
     </div>
   );
 }
@@ -831,7 +706,7 @@ function BandEditor({
   );
 }
 
-function PricePreview({ rule }: { rule: TaxRule }) {
+export function PricePreview({ rule }: { rule: TaxRule }) {
   const [category, setCategory] = useState("");
   const [amount, setAmount] = useState("1000");
   const [treatment, setTreatment] = useState<"included" | "extra">("extra");
@@ -879,7 +754,9 @@ function PricePreview({ rule }: { rule: TaxRule }) {
       <p className="mt-1 text-xs leading-5 text-slate-500">
         An example using your draft rates. It does not change any room price.
       </p>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+      <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start">
+        <div>
+      <div className="grid gap-3 sm:grid-cols-2">
         <label className={label}>
           Example price (₹)
           <input
@@ -920,7 +797,8 @@ function PricePreview({ rule }: { rule: TaxRule }) {
           </select>
         </label>
       )}
-      <div className="mt-4" aria-live="polite">
+        </div>
+      <div aria-live="polite">
         {preview ? (
           <div className="rounded-xl border border-amber-100 bg-white p-4">
             <div className="flex justify-between gap-3 text-xs text-slate-600">
@@ -950,6 +828,7 @@ function PricePreview({ rule }: { rule: TaxRule }) {
             {error}
           </p>
         )}
+      </div>
       </div>
       {selected && (
         <p className="mt-2 text-[11px] text-slate-500">

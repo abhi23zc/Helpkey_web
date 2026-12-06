@@ -3,7 +3,7 @@ import "server-only";
 import crypto from "crypto";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
-import { providerFetch } from "@/lib/providers/http";
+import { sendMessage } from "@/lib/messaging/service";
 
 const OTP_COLLECTION = "otpChallenges";
 const OTP_TTL_MS = 5 * 60 * 1000;
@@ -43,29 +43,7 @@ function hashOtp(challengeId: string, phoneNumber: string, otp: string) {
 }
 
 async function sendWhatsappOtp(phoneNumber: string, otp: string) {
-  const apiKey = process.env.WHATSAPP_OTP_API_KEY ?? process.env.DINEEZY_WHATSAPP_API_KEY;
-
-  if (!apiKey) {
-    throw new Error("WHATSAPP_OTP_API_KEY is required.");
-  }
-
-  const baseUrl =
-    process.env.WHATSAPP_OTP_API_URL ??
-    "https://api2.dineezy.in/api/v1/dev/create-message";
-  const url = new URL(baseUrl);
-
-  url.searchParams.set("apikey", apiKey);
-  url.searchParams.set("to", phoneNumber);
-  url.searchParams.set(
-    "message",
-    `Your Helpkey verification code is ${otp}. It expires in 5 minutes.`,
-  );
-
-  const response = await providerFetch("whatsapp", url, { method: "GET", timeoutMs: 8_000, idempotent: false });
-
-  if (!response.ok) {
-    throw new Error("OTP_SEND_FAILED");
-  }
+  await sendMessage({ purpose: "otp", recipient: phoneNumber, content: { kind: "text", text: `Your Helpkey verification code is ${otp}. It expires in 5 minutes.` } });
 }
 
 export async function createOtpChallenge(rawPhoneNumber: string) {

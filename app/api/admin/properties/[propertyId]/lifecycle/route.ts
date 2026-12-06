@@ -1,6 +1,7 @@
+import { bookingReadiness } from "@/lib/partner/booking-readiness";
 import { lifecycleActions } from "@/lib/admin/lifecycle";
 import { withApiHandler } from "@/lib/api/handler";
-import { FieldValue } from "firebase-admin/firestore";
+import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { z } from "zod";
 import { getAuthenticatedUser } from "@/lib/auth/session";
 import { adminDb } from "@/lib/firebase/admin";
@@ -8,7 +9,7 @@ import { requireAdmin, recordReviewEvent, type ReviewAction } from "@/lib/admin/
 import { enqueueProjection } from "@/lib/projections";
 import { invalidatePublic } from "@/lib/api/cache";
 
-const schema = z.object({ action: z.enum(["pause", "resume", "archive", "restore"]) }).strict();
+const schema = z.object({ action: z.enum(["pause", "resume", "archive", "restore"]), reason: z.string().trim().max(1000).optional() }).strict();
 
 const LIFECYCLE_ACTION: Record<z.infer<typeof schema>["action"], ReviewAction> = {
   pause: "paused",
@@ -22,21 +23,29 @@ const rawPOST = async function POST(request: Request, { params }: RouteContext<"
   try {
     await requireAdmin(user.uid);
     const { propertyId } = await params;
-    const { action } = schema.parse(await request.json());
+    const { action, reason } = schema.parse(await request.json());
     const ref = adminDb.collection("properties").doc(propertyId);
+    const alertRef = adminDb.collection("bookingNotificationOutbox").doc();
     await adminDb.runTransaction(async (tx) => {
       const current = await tx.get(ref);
       if (!current.exists) throw new Error("PROPERTY_NOT_FOUND");
       const data = current.data()!;
       if (!lifecycleActions(data).includes(action)) throw new Error("INVALID_LIFECYCLE_TRANSITION");
+      const readiness = (action === "resume" || action === "restore") ? await bookingReadiness(propertyId, data, tx) : null;
+      const canBook = data.approvalStatus === "approved" && data.marketplaceOwnerPaused !== true && data.marketplaceActivationRequired !== true && readiness?.ready === true;
       const fromStatus = String(data.status ?? "draft");
+      if (action === "pause") {
+        tx.create(alertRef, { channel: "property_pause_whatsapp", propertyId, ownerId: data.ownerId ?? data.partnerId ?? null,
+          propertyName: typeof data.name === "string" ? data.name : "Your property", city: data.address?.city ?? "", state: data.address?.state ?? "",
+          reason: reason || "", pausedAt: Timestamp.now(), status: "pending", attempts: 0, nextAttemptAt: Timestamp.now(), createdAt: FieldValue.serverTimestamp() });
+      }
       const changes = action === "pause"
         ? { status: "paused", isBookable: false, pausedAt: FieldValue.serverTimestamp() }
         : action === "resume"
-          ? { status: "active", isBookable: data.marketplaceOwnerPaused !== true, pausedAt: null }
+          ? { status: "active", isBookable: canBook, pausedAt: null }
           : action === "archive"
             ? { status: "archived", isBookable: false, archivedAt: FieldValue.serverTimestamp() }
-            : { status: data.approvalStatus === "approved" ? "active" : data.approvalStatus === "pending" ? "pending_review" : "draft", isBookable: data.approvalStatus === "approved" && data.marketplaceOwnerPaused !== true, archivedAt: null };
+            : { status: data.approvalStatus === "approved" ? "active" : data.approvalStatus === "pending" ? "pending_review" : "draft", isBookable: canBook, archivedAt: null };
       tx.update(ref, { ...changes, updatedAt: FieldValue.serverTimestamp(), updatedBy: user.uid });
       recordReviewEvent(tx, {
         propertyId,
@@ -47,6 +56,7 @@ const rawPOST = async function POST(request: Request, { params }: RouteContext<"
         toApprovalStatus: String(data.approvalStatus ?? "not_submitted"),
         fromStatus,
         toStatus: String(changes.status),
+        ...(action === "pause" && reason ? { reason } : {}),
       });
       enqueueProjection(tx, "property_search", propertyId);
     });

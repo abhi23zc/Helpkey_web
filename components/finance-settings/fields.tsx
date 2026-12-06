@@ -3,11 +3,22 @@ import {
   offeringCategories,
   offeringCategoryLabels,
 } from "@/lib/stay/contracts";
-import { TaxRuleEditor } from "./tax-rule-editor";
 import { CommercialRuleEditor, StatutoryRuleEditor } from "./rule-editors";
-import { type Field, type Policy, type Workspace } from "@/lib/finance-settings/domain";
+import {
+  applicabilityMode,
+  gstTreatments,
+  isBooleanField,
+  type Field,
+  type Policy,
+  type SellerTaxIdentity,
+} from "@/lib/finance-settings/domain";
+import { ApplicabilityControl, ToggleSwitch } from "./applicability";
 
 export const labels: Record<Field, string> = {
+  commissionEnabled: "Apply commission to new bookings",
+  globalGstEnabled: "Apply global GST to new bookings",
+  globalGstRules: "Room GST by seller registration",
+  sellerTaxIdentity: "Verified seller details",
   hotelGstEnabled: "Use this GST setup for new bookings",
   duesEnforcementEnabled: "Enforce the hotel dues limit for new bookings",
   paymentPolicyEnabled: "Enforce hotel guest payment settings",
@@ -60,6 +71,9 @@ export const choices: Partial<Record<Field, Record<string, string>>> = {
 const input =
   "min-h-11 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-100 disabled:bg-slate-50";
 export function initialValue(key: Field): unknown {
+  if (key === "globalGstRules") return {};
+  if (key === "sellerTaxIdentity") return { legalName: "", registration: "registered", gstin: "" };
+  if (key === "commissionEnabled" || key === "globalGstEnabled") return false;
   if (key === "hotelGstEnabled" || key === "duesEnforcementEnabled" || key === "paymentPolicyEnabled" || key === "settlementChargesEnabled") return false;
   if (key === "directCommission" || key === "walkInCommission") return false;
   if (key === "marketplaceCommission") return true;
@@ -79,6 +93,14 @@ export function activeField(key: Field, values: Policy): boolean {
 export function displayValue(key: Field, value: unknown): string {
   if (value === undefined) return "Not configured";
   if (typeof value === "boolean") return value ? "Applies" : "Does not apply";
+  if (key === "globalGstRules") {
+    return Object.entries(value as NonNullable<Policy["globalGstRules"]>)
+      .map(([treatment, rule]) => `${treatment}: ${displayValue("taxTemplate", rule)}`).join(" · ") || "No room GST rules configured";
+  }
+  if (key === "sellerTaxIdentity") {
+    const seller = value as SellerTaxIdentity;
+    return `${seller.legalName || "Seller"} · ${seller.registration}`;
+  }
   if (Array.isArray(value))
     return value.length
       ? value.map((v) => choices[key]?.[v] ?? v).join(", ")
@@ -160,29 +182,51 @@ export function FieldEditor({
   name,
   value,
   onChange,
-  taxTemplate,
-  savedTaxVersion,
-  taxIdentity,
-  timezone,
+  propertyId = null,
 }: {
   name: Field;
-  taxTemplate?: Policy["taxTemplate"];
-  savedTaxVersion?: string;
-  taxIdentity?: Workspace["taxIdentity"];
-  timezone?: string;
   value: unknown;
   onChange: (v: unknown) => void;
+  propertyId?: string | null;
 }) {
   const label = labels[name];
+  const mode = applicabilityMode(name, propertyId);
+  if (name === "sellerTaxIdentity") {
+    const seller = value as SellerTaxIdentity;
+    return <div className="grid gap-3">
+      <label className="text-sm">Verified legal name<input className={input} value={seller.legalName} onChange={event => onChange({ ...seller, legalName: event.target.value })} /></label>
+      <label className="text-sm">Verified registration<select className={input} value={seller.registration}
+        onChange={event => onChange({ ...seller, registration: event.target.value, gstin: "" })}>
+        {gstTreatments.map(treatment => <option key={treatment} value={treatment}>{treatment}</option>)}
+      </select></label>
+      {seller.registration !== "unregistered" && <label className="text-sm">{seller.registration === "exempt" ? "GSTIN (if applicable)" : "GSTIN"}<input className={input} maxLength={15} value={seller.gstin}
+        onChange={event => onChange({ ...seller, gstin: event.target.value.toUpperCase() })} /></label>}
+    </div>;
+  }
   if (name === "settlementCharges") return <CommercialRuleEditor value={value as Policy["settlementCharges"]} onChange={onChange} />;
   if (name === "statutoryRules") return <StatutoryRuleEditor value={value as Policy["statutoryRules"]} onChange={onChange} />;
-  if (name === "taxTemplate") return <TaxRuleEditor value={value as Policy["taxTemplate"]} template={taxTemplate} savedVersion={savedTaxVersion} identity={taxIdentity} timezone={timezone} onChange={onChange} />;
-  if (name === "hotelGstEnabled") return <select aria-label={label} className={input} value={value === undefined ? "" : String(value)} onChange={e => onChange(e.target.value === "" ? undefined : e.target.value === "true")}><option value="">Choose whether to turn on this setup</option><option value="true">On — use the approved GST setup</option><option value="false">Off — keep the current booking taxes</option></select>;
-  if (
-    ["hotelGstEnabled", "duesEnforcementEnabled", "paymentPolicyEnabled", "settlementChargesEnabled", "marketplaceCommission", "directCommission", "walkInCommission"].includes(
-      name,
-    )
-  )
+  if (isBooleanField(name)) {
+    if (mode === "inherit")
+      return (
+        <ApplicabilityControl
+          label={label}
+          value={value}
+          onChange={(next) => onChange(next)}
+        />
+      );
+    if (mode === "switch")
+      return (
+        <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5">
+          <span className="text-sm text-slate-700">
+            {value === true ? "Applies to new bookings" : "Does not apply to new bookings"}
+          </span>
+          <ToggleSwitch
+            checked={value === true}
+            onChange={(checked) => onChange(checked)}
+            label={label}
+          />
+        </div>
+      );
     return (
       <select
         aria-label={label}
@@ -199,6 +243,7 @@ export function FieldEditor({
         <option value="false">Does not apply</option>
       </select>
     );
+  }
   if (name === "guestPaymentOptions" || name === "eligibleExtraCategories")
     return (
       <div className="grid gap-2 sm:grid-cols-2">

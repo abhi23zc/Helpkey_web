@@ -1,5 +1,5 @@
 import { loadRoomAmenityOptions } from "@/lib/partner/room-amenities-server";
-import { validateRoomAmenities } from "@/lib/partner/room-amenities";
+import { validateCustomRoomAmenities, validateRoomAmenities } from "@/lib/partner/room-amenities";
 import { withApiHandler } from "@/lib/api/handler";
 import { getAuthenticatedUser } from "@/lib/auth/session";
 import { propertyOwner, roomTypePatchSchema } from "@/lib/partner/service";
@@ -36,7 +36,7 @@ const rawPATCH = async function PATCH(
       }
     }
 
-    const amenityOptions = input.amenityIds !== undefined ? await loadRoomAmenityOptions() : [];
+    const amenityOptions = input.amenityIds !== undefined || input.customAmenities !== undefined ? await loadRoomAmenityOptions() : [];
     const update: Record<string, unknown> = { ...input, updatedAt: FieldValue.serverTimestamp(), updatedBy: user.uid };
     // Keep denormalized maxOccupancy consistent when adult/child limits change.
     if (input.maxAdults !== undefined || input.maxChildren !== undefined || input.maxInfants !== undefined) {
@@ -66,6 +66,11 @@ const rawPATCH = async function PATCH(
         input.amenityIds = validateRoomAmenities(input.amenityIds, Array.isArray(current.amenityIds) ? current.amenityIds : [], amenityOptions);
         update.amenityIds = input.amenityIds;
       }
+      if (input.amenityIds !== undefined || input.customAmenities !== undefined) {
+        const selected = input.amenityIds ?? (Array.isArray(current.amenityIds) ? current.amenityIds : []);
+        const custom = input.customAmenities ?? (Array.isArray(current.customAmenities) ? current.customAmenities : []);
+        update.customAmenities = validateCustomRoomAmenities(custom, selected, amenityOptions);
+      }
       tx.update(ref, update);
     });
     enqueueProjection(batch, "property_search", propertyId, 1, { components: ["pricing", "amenities"] });
@@ -88,6 +93,7 @@ const rawPATCH = async function PATCH(
         roomSizeSqFt: input.roomSizeSqFt !== undefined ? input.roomSizeSqFt : (data?.roomSizeSqFt ?? null),
         bathroomType: input.bathroomType ?? data?.bathroomType ?? "private",
         amenityIds: input.amenityIds ?? data?.amenityIds ?? [],
+        customAmenities: update.customAmenities ?? data?.customAmenities ?? [],
         mediaIds: input.mediaIds ?? data?.mediaIds ?? [],
         coverMediaId: input.coverMediaId !== undefined ? input.coverMediaId : (data?.coverMediaId ?? null),
         status: input.status ?? data?.status ?? "active",

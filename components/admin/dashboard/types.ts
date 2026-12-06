@@ -54,6 +54,7 @@ export type AdminRecord = AdminAssetRecord & Record<string, unknown>;
 export type PropertyDetail = {
   property: AdminRecord;
   partner: AdminRecord | null;
+  verificationContact?: AdminRecord | null;
   owner: (User & Record<string, unknown>) | null;
   approvalReadiness: { ready: boolean; blockers: string[]; checks: { key: string; label: string; complete: boolean }[] };
   roomTypes: AdminRecord[];

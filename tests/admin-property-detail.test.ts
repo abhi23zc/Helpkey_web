@@ -33,7 +33,7 @@ describe("admin detail review DTO", () => {
     expect(data.media[0]).toMatchObject({ roomTypeId: "suite", roomGalleryIds: ["suite"], reviewedBy: "admin", reviewedAt: "2026-10-20T10:00:00.000Z", publicationStatus: "failed", publicationErrorCode: "SOURCE_MISSING", publicationAttempts: 2 });
     expect(data.documents[0]).toMatchObject({ documentType: "gst", status: "pending", reviewedBy: "admin" });
     expect(JSON.stringify([...data.media, ...data.documents])).not.toMatch(/r2ObjectKey|checksum|private\//);
-    expect(data.approvalReadiness.blockers).toContain("Approved photos: Suite · Bathroom photo");
+    expect(data.approvalReadiness.blockers).toContain("Approved photos: Bathroom photo");
   });
   it("handles absent owner and business records without an invalid document path", async () => {
     mocks.records.properties[0].ownerId = null;

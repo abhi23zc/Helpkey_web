@@ -1,5 +1,6 @@
 import { bookingFinancePolicy } from "@/lib/finance-settings/booking-policy";
 import { approvedRule, priceRoomTax, validateRoomRatePolicy } from "@/lib/finance-settings/booking-tax";
+import { ApiException } from "@/lib/api/errors";
 import { todayTransaction } from "@/lib/partner/today/cache";
 import { operationalAccess, propertyAccess } from "@/lib/partner/pms/access";
 import "server-only";

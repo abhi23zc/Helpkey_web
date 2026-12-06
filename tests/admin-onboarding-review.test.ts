@@ -9,30 +9,30 @@ const media = [{ id: "outside", category: "exterior" }, ...rooms.flatMap(room =>
 const docs = ["pan", "government_id_front", "government_id_back"].map(documentType => ({ documentType, status: "approved" }));
 
 describe("admin onboarding approval evidence", () => {
-  it("requires approved bedroom/bathroom coverage for each room and seven photos for three rooms", () => {
-    expect(approvalReadiness(property, media, rooms, docs).ready).toBe(true);
-    const missing = approvalReadiness(property, media.filter(asset => asset.id !== "suite_bathroom"), rooms, docs);
-    expect(missing.ready).toBe(false);
-    expect(missing.blockers).toContain("Approved photos: Suite · Bathroom photo");
-    expect(missing.blockers).toContain("Approved photos: At least 7 photos");
-    expect(missing.blockers).toEqual(missing.checks.filter(check => !check.complete).map(check => check.label));
+  it("accepts three approved hotel photos and an approved cover without categories or room assignments", () => {
+    const general = media.slice(0, 3).map(asset => ({ ...asset, category: "additional", roomTypeId: undefined }));
+    expect(approvalReadiness(property, general, [], docs).ready).toBe(true);
+    expect(approvalReadiness(property, general.slice(0, 2), [], docs).blockers).toContain("Approved photos: At least 3 photos uploaded");
+    expect(approvalReadiness({ ...property, coverMediaId: null }, general, [], docs).blockers).toContain("Approved photos: Choose a main photo");
   });
   it("does not count pending or rejected photos, or a cover without approved evidence", () => {
-    const check = approvalReadiness(property, media.map(asset => asset.id === "outside" ? { ...asset, moderationStatus: "pending" } : asset), rooms, docs);
-    expect(check.blockers).toContain("Approved photos: Exterior / entrance photo");
-    expect(check.blockers).toContain("Approved photos: Choose a cover photo");
+    const general = media.slice(0, 3).map(asset => ({ ...asset, category: "additional" }));
+    const check = approvalReadiness(property, general.map(asset => asset.id === "outside" ? { ...asset, moderationStatus: "pending" } : asset), rooms, docs);
+    expect(check.blockers).toContain("Approved photos: At least 3 photos uploaded");
+    expect(check.blockers).toContain("Approved photos: Choose a main photo");
   });
-  it("requires all three identity statuses but leaves GST optional", () => {
+  it("allows approval without optional documents", () => {
     expect(approvalReadiness(property, media, rooms, [...docs, { documentType: "gst", status: "rejected" }]).ready).toBe(true);
-    expect(approvalReadiness(property, media, rooms, docs.map(doc => doc.documentType === "pan" ? { ...doc, status: "pending" } : doc)).blockers).toContain("Approved document: pan");
+    expect(approvalReadiness(property, media, rooms, []).ready).toBe(true);
+    expect(approvalReadiness(property, media, rooms, docs.map(doc => doc.documentType === "pan" ? { ...doc, status: "pending" } : doc)).ready).toBe(true);
   });
   it("supports document rejection, changes request, replacement, and resubmission states", () => {
     const rejected = docs.map(doc => doc.documentType === "pan" ? { ...doc, status: "rejected" } : doc);
-    expect(approvalReadiness(property, media, rooms, rejected).ready).toBe(false);
+    expect(approvalReadiness(property, media, rooms, rejected).ready).toBe(true);
     expect(canEditKyc(property)).toBe(false);
     expect(canEditKyc({ status: "draft", approvalStatus: "changes_requested" })).toBe(true);
     const replacement = rejected.map(doc => doc.documentType === "pan" ? { ...doc, status: "pending" } : doc);
-    expect(approvalReadiness(property, media, rooms, replacement).ready).toBe(false);
+    expect(approvalReadiness(property, media, rooms, replacement).ready).toBe(true);
     expect(approvalReadiness(property, media, rooms, docs).ready).toBe(true);
   });
   it.each(["not_submitted", "changes_requested", "rejected"])("allows draft KYC corrections for %s only", approvalStatus => {

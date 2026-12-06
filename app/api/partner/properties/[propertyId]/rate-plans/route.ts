@@ -22,18 +22,28 @@ const rawPOST = async function POST(request: Request, { params }: RouteContext<"
     if (input.arrivalWindow && input.arrivalWindow.start > input.arrivalWindow.end) throw new Error("INVALID_ARRIVAL_WINDOW");
     if (!eligiblePricing(input)) throw new Error("Enter hourly duration prices before saving this rate.");
     const ref = adminDb.collection("ratePlans").doc();
-    const { minimumNights, maximumNights, minimumDurationMinutes, maximumDurationMinutes, minimumAdvanceMinutes, maximumAdvanceDays, ...fields } = input;
+    const { minimumNights, maximumNights, minimumDurationMinutes, maximumDurationMinutes, minimumAdvanceMinutes, maximumAdvanceDays, enableHourly, ...fields } = input;
     const rate = { ...fields, code: fields.code ?? `RATE_${ref.id.toUpperCase()}` };
     await adminDb.runTransaction(async tx => {
-      const [finance, room, policy] = await Promise.all([
+      const roomRef = adminDb.collection("roomTypes").doc(input.roomTypeId);
+      const propertyRef = adminDb.collection("properties").doc(propertyId);
+      const [finance, room, policy, property, existing] = await Promise.all([
         bookingFinancePolicy(propertyId, tx),
-        tx.get(adminDb.collection("roomTypes").doc(input.roomTypeId)),
+        tx.get(roomRef),
         tx.get(adminDb.collection("cancellationPolicies").doc(input.cancellationPolicyId)),
+        tx.get(propertyRef),
+        tx.get(adminDb.collection("ratePlans").where("propertyId", "==", propertyId).where("roomTypeId", "==", input.roomTypeId)),
       ]);
       if (!room.exists || room.get("propertyId") !== propertyId) throw new Error("INVALID_ROOM_TYPE");
+      if (existing.docs.some(doc => doc.get("status") !== "archived" && (doc.get("bookingMode") ?? "overnight") === (input.bookingMode ?? "overnight"))) throw new Error("DUPLICATE_STAY_TYPE");
+      const hourlyDisabled = input.bookingMode === "hourly" && (!(property.get("bookingModes") ?? ["overnight"]).includes("hourly") || !(room.get("bookingModes") ?? ["overnight"]).includes("hourly"));
+      if (hourlyDisabled && !enableHourly) throw new Error("HOURLY_NOT_ENABLED");
       if (policy.get("propertyId") !== propertyId || policy.get("status") !== "active") throw new Error("INVALID_POLICY");
       validateRoomRatePolicy(finance.effective, finance.previousGst, rate);
       if (paymentPlanError(finance.effective, input.paymentMode)) throw new Error("HOTEL_PAYMENT_OPTION_NOT_AVAILABLE");
+      // Serialize creations for this room, including concurrent requests with an empty query.
+      tx.update(roomRef, { ...(hourlyDisabled ? { bookingModes: Array.from(new Set([...(room.get("bookingModes") ?? ["overnight"]), "hourly"])) } : {}), updatedAt: FieldValue.serverTimestamp() });
+      if (hourlyDisabled) tx.update(propertyRef, { bookingModes: Array.from(new Set([...(property.get("bookingModes") ?? ["overnight"]), "hourly"])), updatedAt: FieldValue.serverTimestamp(), updatedBy: user.uid });
       tx.create(ref, {
         propertyId,
         ...rate,

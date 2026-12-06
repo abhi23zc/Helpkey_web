@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { applyChanges, cappedFixedAdvance, policyErrors, policySchema, resolvePolicy, saveSchema, type Policy } from "@/lib/finance-settings/domain";
+import {
+  applicabilityMode,
+  applyChanges,
+  booleanFields,
+  cappedFixedAdvance,
+  hotelInheritedBooleanFields,
+  hotelStandaloneBooleanFields,
+  isBooleanField,
+  policyErrors,
+  policySchema,
+  resolvePolicy,
+  saveSchema,
+  type Policy,
+} from "@/lib/finance-settings/domain";
 
 describe("finance settings domain", () => {
   it("keeps missing terms unconfigured and preserves valid zero terms", () => {
@@ -56,5 +69,30 @@ describe("finance settings domain", () => {
     expect(saveSchema.safeParse({ ...input, reason: " " }).success).toBe(false);
     expect(saveSchema.safeParse({ ...input, remove: ["commissionBasisPoints"] }).success).toBe(false);
     expect(saveSchema.safeParse({ ...input, expectedRevision: -1 }).success).toBe(false);
+  });
+  it("classifies applicability fields so safe switches never hide an inherited state", () => {
+    for (const key of booleanFields) expect(isBooleanField(key)).toBe(true);
+    expect(isBooleanField("commissionBasisPoints")).toBe(false);
+    expect(isBooleanField("taxTemplate")).toBe(false);
+    expect([...hotelInheritedBooleanFields].every(key => booleanFields.has(key))).toBe(true);
+    expect([...hotelStandaloneBooleanFields].every(key => booleanFields.has(key))).toBe(true);
+  });
+  it("uses switches only for binary terms and three states for inherited hotel terms", () => {
+    // Global terms and hotel-only terms can be configured with a plain switch.
+    expect(applicabilityMode("commissionEnabled", null)).toBe("switch");
+    expect(applicabilityMode("marketplaceCommission", null)).toBe("switch");
+    expect(applicabilityMode("settlementChargesEnabled", null)).toBe("switch");
+    expect(applicabilityMode("duesEnforcementEnabled", null)).toBeNull();
+    expect(applicabilityMode("paymentPolicyEnabled", null)).toBeNull();
+    // Inherited hotel terms must keep the unset / applies / does-not-apply states.
+    for (const key of hotelInheritedBooleanFields)
+      expect(applicabilityMode(key, "hotel-1")).toBe("inherit");
+    // Hotel-only terms never inherit a global value.
+    expect(applicabilityMode("duesEnforcementEnabled", "hotel-1")).toBe("switch");
+    expect(applicabilityMode("paymentPolicyEnabled", "hotel-1")).toBe("switch");
+    // Dedicated editors own GST and non-boolean terms.
+    expect(applicabilityMode("globalGstEnabled", "hotel-1")).toBeNull();
+    expect(applicabilityMode("hotelGstEnabled", "hotel-1")).toBeNull();
+    expect(applicabilityMode("commissionBasisPoints", "hotel-1")).toBeNull();
   });
 });

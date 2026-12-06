@@ -7,7 +7,7 @@ export async function validatePhotoRoom(propertyId: string, category: string, ro
     if (roomTypeId) throw new Error("Only bedroom and bathroom photos can be assigned to a room type.");
     return null;
   }
-  if (!roomTypeId) throw new Error("Choose the room type for this bedroom or bathroom photo.");
+  if (!roomTypeId) return null;
   const room = await adminDb.collection("roomTypes").doc(roomTypeId).get();
   if (!room.exists || room.get("propertyId") !== propertyId || room.get("status") === "archived") throw new Error("Choose a room type belonging to this property.");
   return room;

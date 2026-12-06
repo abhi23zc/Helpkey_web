@@ -7,7 +7,7 @@ import {
   eligiblePricing,
   type DurationPrice,
 } from "@/lib/booking/duration-pricing";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BedDouble,
   Camera,
@@ -33,7 +33,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { type CurrencyCode, formatPaise } from "@/lib/currency";
-import { requestJson } from "@/lib/partner/upload-client";
+import { requestJson, uploadPropertyPhoto, uploadErrorMessage } from "@/lib/partner/upload-client";
+import { propertyPhotoCategories } from "@/lib/partner/photo-requirements";
 import {
   type ListingMedia,
   type ListingRatePlan,
@@ -54,16 +55,27 @@ type RoomRow = {
   image: string | null;
 };
 
-/** A room's assigned cover wins; legacy rooms gracefully fall back to a property image. */
+/** A room's assigned cover wins; falls back to assigned/room photos and pending preview URLs. */
 function roomImage(
   room: ListingRoomType,
   media: ListingMedia[],
+  previewUrls?: Record<string, string>,
 ): string | null {
+  const urlOf = (asset: ListingMedia) =>
+    asset.imageUrl || previewUrls?.[asset.id] || null;
   const photos = media.filter(
-    (asset) => asset.kind === "property_image" && asset.imageUrl,
+    (asset) => asset.kind === "property_image" && Boolean(urlOf(asset)),
   );
-  const preferredId = room.coverMediaId ?? room.mediaIds[0];
-  return photos.find((asset) => asset.id === preferredId)?.imageUrl ?? null;
+  const candidateIds = [
+    ...(room.coverMediaId ? [room.coverMediaId] : []),
+    ...room.mediaIds,
+  ];
+  for (const id of candidateIds) {
+    const match = photos.find((asset) => asset.id === id);
+    if (match) return urlOf(match);
+  }
+  const roomMatch = photos.find((asset) => asset.roomTypeId === room.id);
+  return roomMatch ? urlOf(roomMatch) : null;
 }
 
 function cheapestRate(
@@ -134,12 +146,15 @@ type EditorTab = "details" | "amenities" | "photos" | "inventory" | "rates";
 function RoomEditor({
   propertyId,
   timezone,
+  propertyHourlyEnabled,
+  onPricingReload,
   room,
   initialTab,
   media,
   policies,
   rates,
   onRoomUpdated,
+  onPhotoAdded,
   onRateAdded,
   onRateUpdated,
   onDirty,
@@ -149,12 +164,15 @@ function RoomEditor({
 }: {
   propertyId: string;
   timezone: string;
+  propertyHourlyEnabled: boolean;
+  onPricingReload: () => void;
   room: ListingRoomType;
   initialTab: EditorTab;
   media: ListingMedia[];
   policies: ListingResponse["policies"];
   rates: ListingRatePlan[];
   onRoomUpdated: (room: ListingRoomType) => void;
+  onPhotoAdded: (photo: ListingMedia, coverMediaId?: string | null) => void;
   onRateAdded: (rate: ListingRatePlan) => void;
   onRateUpdated: (rate: ListingRatePlan) => void;
   onDirty: (dirty: boolean) => void;
@@ -163,6 +181,20 @@ function RoomEditor({
   rooms: ListingRoomType[];
 }) {
   const [tab, setTab] = useState<EditorTab>(initialTab);
+  const editorRef = useRef<HTMLDivElement>(null);
+  const scrollEditorToTop = () => {
+    requestAnimationFrame(() => {
+      let node = editorRef.current?.parentElement;
+      while (node) {
+        const { overflowY } = getComputedStyle(node);
+        if (overflowY === "auto" || overflowY === "scroll") {
+          node.scrollTo({ top: 0, behavior: "smooth" });
+          return;
+        }
+        node = node.parentElement;
+      }
+    });
+  };
   const [rateDirty, setRateDirty] = useState(false);
   const [dirtyTabs, setDirtyTabs] = useState<string[]>([]);
   const markDirty = () =>
@@ -199,19 +231,134 @@ function RoomEditor({
   );
   const [status, setStatus] = useState<"active" | "paused">(room.status);
   const [amenities, setAmenities] = useState(() => normalizeRoomAmenities(room.amenityIds, amenityOptions));
+  const [customAmenities, setCustomAmenities] = useState<string[]>(room.customAmenities ?? []);
   const [mediaIds, setMediaIds] = useState(room.mediaIds);
+  const savedRoomPhotos = useRef({ ids: [...room.mediaIds], cover: room.coverMediaId });
+  const [uploadCategory, setUploadCategory] = useState<"room" | "bathroom">("room");
+  const [photoUpload, setPhotoUpload] = useState<{ name: string; progress: number; error?: string } | null>(null);
   const [coverMediaId, setCoverMediaId] = useState<string | null>(
     room.coverMediaId,
   );
   const [selectedRateId, setSelectedRateId] = useState(
-    rates.find((rate) => eligiblePricing(rate))?.id ?? "new",
+    "overview",
   );
+  const [previewUrls, setPreviewUrls] = useState<Record<string, string>>({});
+  const fetchedPreviewIds = useRef<Set<string>>(new Set());
 
   const availablePhotos = media.filter(
     (asset) => asset.kind === "property_image",
   );
+  const remainingPhotoTypes = (["room", "bathroom"] as const).filter(category => !availablePhotos.some(photo =>
+    photo.category === category && ["pending", "approved"].includes(photo.moderationStatus) &&
+    (photo.roomTypeId ? photo.roomTypeId === room.id : savedRoomPhotos.current.ids.includes(photo.id)),
+  ));
+  const activeUploadCategory = remainingPhotoTypes.includes(uploadCategory) ? uploadCategory : remainingPhotoTypes[0];
+  const photoGroups = [
+    ...["room", "bathroom", "exterior", "reception", "facilities", "accessibility", "additional"].map(category => ({
+      category,
+      label: propertyPhotoCategories.find(item => item.value === category)?.label ?? category,
+      photos: availablePhotos.filter(photo => photo.category === category),
+    })),
+    { category: "uncategorized", label: "Uncategorized photos", photos: availablePhotos.filter(photo => !propertyPhotoCategories.some(item => item.value === photo.category)) },
+  ].filter(group => group.photos.length > 0);
+  useEffect(() => {
+    // Pending photos only have a private object; sign a preview for the editor.
+    const missing = media
+      .filter(
+        (asset) =>
+          asset.kind === "property_image" &&
+          !asset.imageUrl &&
+          !fetchedPreviewIds.current.has(asset.id),
+      )
+      .map((asset) => asset.id);
+    if (!missing.length) return;
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      const batch = missing.slice(0, 20);
+      const search = batch
+        .map((id) => `id=${encodeURIComponent(id)}`)
+        .join("&");
+      void fetch(
+        `/api/partner/properties/${propertyId}/media/preview-urls?${search}`,
+        { cache: "no-store" },
+      )
+        .then(async (response) => {
+          const json = await response.json();
+          if (!response.ok)
+            throw new Error(json.error ?? "Unable to load previews.");
+          if (cancelled) return;
+          batch.forEach((id) => fetchedPreviewIds.current.add(id));
+          const previews = Array.isArray(json.previews)
+            ? (json.previews as { id: string; url: string }[])
+            : [];
+          setPreviewUrls((current) => ({
+            ...current,
+            ...Object.fromEntries(previews.map((item) => [item.id, item.url])),
+          }));
+        })
+        .catch(() => {
+          if (!cancelled)
+            setMessage(
+              (current) =>
+                current ?? {
+                  ok: false,
+                  text: "Your photos are saved, but their previews could not be loaded yet.",
+                },
+            );
+        });
+    }, 400);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [propertyId, media]);
   const setNotice = (ok: boolean, text: string) => setMessage({ ok, text });
-  const saveRoom = async (body: Record<string, unknown>, success: string) => {
+  const uploadRoomPhotos = async (files: FileList | null) => {
+    if (!files?.length || !activeUploadCategory) return;
+    const items = Array.from(files);
+    if (savedRoomPhotos.current.ids.length + items.length > 50) {
+      setPhotoUpload({ name: "", progress: 0, error: "A room can have up to 50 photos. Select fewer photos and try again." });
+      return;
+    }
+    setSaving(true);
+    setMessage(null);
+    let uploaded = 0;
+    const errors: string[] = [];
+    try {
+      for (const file of items) {
+        if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size === 0 || file.size > 12 * 1024 * 1024) {
+          errors.push(`${file.name}: Choose a JPG, PNG, or WebP image up to 12 MB.`);
+          continue;
+        }
+        setPhotoUpload({ name: file.name, progress: 0 });
+        try {
+          const result = await uploadPropertyPhoto(propertyId, file, activeUploadCategory, progress => setPhotoUpload({ name: file.name, progress }), room.id);
+          if (!result.media || !result.mediaId) throw new Error("The photo was saved but could not be displayed. Refresh the page to see it.");
+          onPhotoAdded(result.media as ListingMedia, result.coverMediaId);
+          const saved = savedRoomPhotos.current;
+          saved.ids = [...new Set([...saved.ids, result.mediaId])];
+          if (!saved.cover && activeUploadCategory === "room") saved.cover = result.mediaId;
+          onRoomUpdated({ ...room, mediaIds: [...saved.ids], coverMediaId: saved.cover });
+          setMediaIds(current => [...new Set([...current, result.mediaId])]);
+          if (!coverMediaId && activeUploadCategory === "room") setCoverMediaId(current => current ?? result.mediaId);
+          uploaded++;
+        } catch (error) {
+          errors.push(`${file.name}: ${uploadErrorMessage(error)}`);
+        }
+      }
+      setPhotoUpload(errors.length ? { name: "", progress: 0, error: `${errors.join(" ")} Select failed photos again to retry.` } : null);
+      if (uploaded) setNotice(true, `${uploaded} ${uploaded === 1 ? "photo uploaded" : "photos uploaded"} and assigned to ${room.name}. Photos will appear to guests after approval.`);
+    } finally {
+      setSaving(false);
+    }
+  };
+  const saveRoom = async (
+    body: Record<string, unknown>,
+    success: string,
+    nextTab?: EditorTab,
+  ) => {
     setSaving(true);
     setMessage(null);
     try {
@@ -223,9 +370,15 @@ function RoomEditor({
       if (!response.roomType)
         throw new Error("The room update was not returned.");
       if (body.amenityIds !== undefined) setAmenities(normalizeRoomAmenities(response.roomType.amenityIds, amenityOptions));
+      if (body.customAmenities !== undefined) setCustomAmenities(response.roomType.customAmenities ?? []);
+      if (body.mediaIds !== undefined) savedRoomPhotos.current = { ids: [...response.roomType.mediaIds], cover: response.roomType.coverMediaId };
       onRoomUpdated(response.roomType);
       markSaved();
       setNotice(true, success);
+      if (nextTab) {
+        setTab(nextTab);
+        scrollEditorToTop();
+      }
     } catch (cause) {
       setNotice(
         false,
@@ -251,7 +404,7 @@ function RoomEditor({
     });
 
   const selectedRate =
-    rates.find((rate) => rate.id === selectedRateId && eligiblePricing(rate)) ??
+    rates.find((rate) => rate.id === selectedRateId) ??
     null;
   const editorTabs: { id: EditorTab; label: string; icon: React.ReactNode }[] =
     [
@@ -283,41 +436,54 @@ function RoomEditor({
     ];
 
   return (
-    <div onChangeCapture={() => { if (tab !== "amenities") markDirty(); }} className="space-y-4">
+    <div ref={editorRef} onChangeCapture={(event) => { if (tab !== "amenities" && !(event.target instanceof HTMLElement && event.target.hasAttribute("data-upload-control"))) markDirty(); }} className="space-y-4">
       {/* Segmented Tab Navigation */}
-      <div aria-label="Room settings" className="sticky -top-5 z-10 grid grid-cols-5 gap-1 border-b border-slate-100 bg-white pb-3 pt-1">
-        {editorTabs.map((item) => {
-          const isActive = tab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                if (saving || (rateDirty && !window.confirm("Discard unsaved changes to this price option?"))) return;
-                setRateDirty(false);
-                setTab(item.id);
-                setMessage(null);
-              }}
-              aria-pressed={isActive}
-              aria-label={item.label}
-              className={`inline-flex min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl py-2.5 px-1 text-[10px] sm:flex-row sm:text-xs font-semibold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c] ${
-                isActive
-                  ? "bg-[#edf3f8] text-[#092442]"
-                  : "text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              {item.icon}
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
+      <div
+        aria-label="Room settings"
+        className="sticky -top-5 z-10 border-b border-slate-200/80 bg-white/95 pb-3 pt-1 backdrop-blur-xs"
+      >
+        <div className="grid grid-cols-5 gap-1 rounded-xl border border-slate-200/80 bg-slate-100/75 p-1">
+          {editorTabs.map((item) => {
+            const isActive = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  if (
+                    saving ||
+                    (rateDirty &&
+                      !window.confirm(
+                        "Discard unsaved changes to this price option?",
+                      ))
+                  )
+                    return;
+                  setRateDirty(false);
+                  setTab(item.id);
+                  setMessage(null);
+                }}
+                aria-pressed={isActive}
+                aria-label={item.label}
+                className={`inline-flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg py-2 px-1 text-[11px] sm:flex-row sm:gap-1.5 sm:text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c] ${
+                  isActive
+                    ? "bg-[#061224] text-white shadow-xs"
+                    : "text-slate-600 hover:bg-white/70 hover:text-[#061224]"
+                }`}
+              >
+                {item.icon}
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <fieldset disabled={saving} className="min-w-0 space-y-4 pt-1">
         {tab === "details" && (
           <div className="space-y-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700">
+            {/* Identity & Guest Description */}
+            <section className="rounded-2xl border border-slate-200/90 bg-white p-4 space-y-3.5 shadow-2xs">
+              <label className="block text-xs font-semibold text-slate-600">
                 Room name
                 <input
                   value={name}
@@ -325,13 +491,11 @@ function RoomEditor({
                   minLength={2}
                   aria-label="Room name"
                   placeholder="e.g. Deluxe Room"
-                  className="mt-1.5 w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-xs sm:text-sm font-semibold outline-none transition-colors focus:border-[#c89b3c]"
+                  className="mt-1.5 block h-10 w-full rounded-xl border border-slate-200/90 bg-white px-3.5 text-sm font-semibold text-[#061224] placeholder:font-normal placeholder:text-slate-400 outline-none transition-all focus:border-[#c89b3c] focus:ring-2 focus:ring-[#c89b3c]/15"
                 />
               </label>
-            </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700">
+              <label className="block text-xs font-semibold text-slate-600">
                 Guest description
                 <textarea
                   value={description}
@@ -340,15 +504,15 @@ function RoomEditor({
                   rows={3}
                   aria-label="Guest description"
                   placeholder="Describe comfort, views, and room experience..."
-                  className="mt-1.5 w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-xs sm:text-sm font-medium outline-none transition-colors focus:border-[#c89b3c]"
+                  className="mt-1.5 block w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-[13px] sm:text-sm font-medium leading-relaxed text-[#061224] placeholder:font-normal placeholder:text-slate-400 outline-none transition-all focus:border-[#c89b3c] focus:ring-2 focus:ring-[#c89b3c]/15"
                 />
               </label>
-            </div>
+            </section>
 
             {/* Occupancy Grid */}
-            <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5 space-y-2.5">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                Max Guest Occupancy
+            <section className="rounded-2xl border border-slate-200/90 bg-white p-4 space-y-3 shadow-2xs">
+              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-[0.06em] block">
+                Max guest occupancy
               </span>
               <div className="grid grid-cols-3 gap-2.5">
                 <NumberField
@@ -370,15 +534,15 @@ function RoomEditor({
                   min={0}
                 />
               </div>
-            </div>
+            </section>
 
             {/* Bed Configurations */}
-            <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5 space-y-2.5">
+            <section className="rounded-2xl border border-slate-200/90 bg-white p-4 space-y-3 shadow-2xs">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-[0.06em] block">
                   Bed configurations
                 </span>
-                <span className="text-[11px] font-medium text-slate-500">
+                <span className="rounded-full border border-slate-200/80 bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-slate-600">
                   {beds.length} {beds.length === 1 ? "type" : "types"}
                 </span>
               </div>
@@ -386,13 +550,13 @@ function RoomEditor({
                 {beds.map((bed, i) => (
                   <div
                     key={i}
-                    className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5 shadow-2xs"
+                    className="flex items-end gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5"
                   >
-                    <label className="flex-1 min-w-0 text-[10px] font-semibold text-slate-400">
+                    <label className="flex-1 min-w-0 text-xs font-semibold text-slate-600">
                       Bed type
                       <select
                         aria-label={`Bed type ${i + 1}`}
-                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#061224] outline-none focus:border-[#c89b3c]"
+                        className="mt-1.5 block h-9 w-full rounded-lg border border-slate-200/90 bg-white px-2.5 text-xs sm:text-[13px] font-semibold text-[#061224] outline-none transition-all focus:border-[#c89b3c] focus:ring-2 focus:ring-[#c89b3c]/15 cursor-pointer"
                         value={bed.bedType}
                         onChange={(e) =>
                           setBeds(
@@ -432,18 +596,22 @@ function RoomEditor({
                                 )
                             : []),
                         ].map((t) => (
-                          <option key={t}>{t}</option>
+                          <option key={t} value={t}>
+                            {t === "sofa_bed"
+                              ? "Sofa bed"
+                              : t.charAt(0).toUpperCase() + t.slice(1)}
+                          </option>
                         ))}
                       </select>
                     </label>
-                    <label className="w-20 text-[10px] font-semibold text-slate-400">
+                    <label className="w-20 text-xs font-semibold text-slate-600">
                       Count
                       <input
                         aria-label={`Bed count ${i + 1}`}
                         type="number"
                         min={1}
                         max={20}
-                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-center text-[#061224] outline-none focus:border-[#c89b3c]"
+                        className="mt-1.5 block h-9 w-full rounded-lg border border-slate-200/90 bg-white px-2.5 text-xs sm:text-[13px] font-bold text-center tabular-nums text-[#061224] outline-none transition-all focus:border-[#c89b3c] focus:ring-2 focus:ring-[#c89b3c]/15"
                         value={bed.count}
                         onChange={(e) =>
                           setBeds(
@@ -463,7 +631,7 @@ function RoomEditor({
                         setBeds(beds.filter((_, j) => j !== i));
                         markDirty();
                       }}
-                      className="self-end mb-1 p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-30 transition-colors"
+                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-transparent text-slate-400 hover:border-rose-200 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-30 transition-colors cursor-pointer disabled:cursor-not-allowed"
                       title="Remove bed type"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -479,35 +647,38 @@ function RoomEditor({
                   setBeds([...beds, { bedType: "single", count: 1 }]);
                   markDirty();
                 }}
-                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 py-2 text-xs font-semibold text-slate-600 hover:border-[#c89b3c] hover:text-[#061224] transition-colors"
+                className="w-full inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-slate-50/40 text-xs font-semibold text-slate-700 hover:border-[#c89b3c] hover:bg-amber-50/30 hover:text-[#061224] transition-colors cursor-pointer"
               >
-                <Plus className="h-3.5 w-3.5" /> Add bed type
+                <Plus className="h-3.5 w-3.5 text-[#c89b3c]" /> Add bed type
               </button>
-            </div>
+            </section>
 
             {/* Room size & Bathroom */}
-            <div className="grid grid-cols-2 gap-2.5">
-              <NumberField
-                label="Room size (sq ft)"
-                value={size}
-                setValue={setSize}
-                min={1}
-                optional
-              />
-              <label className="block text-xs font-bold text-slate-700">
-                Bathroom
-                <select
-                  value={bathroom}
-                  onChange={(event) =>
-                    setBathroom(event.target.value as "private" | "shared")
-                  }
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm font-semibold outline-none focus:border-[#c89b3c]"
-                >
-                  <option value="private">Private</option>
-                  <option value="shared">Shared</option>
-                </select>
-              </label>
-            </div>
+            <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+              <div className="grid grid-cols-2 gap-3">
+                <NumberField
+                  label="Room size (sq ft)"
+                  value={size}
+                  setValue={setSize}
+                  min={1}
+                  optional
+                  placeholder="e.g. 240"
+                />
+                <label className="block min-w-0 text-xs font-semibold text-slate-600">
+                  <span className="block mb-1.5">Bathroom</span>
+                  <select
+                    value={bathroom}
+                    onChange={(event) =>
+                      setBathroom(event.target.value as "private" | "shared")
+                    }
+                    className="block h-10 w-full rounded-xl border border-slate-200/90 bg-white px-3 text-xs sm:text-sm font-semibold text-[#061224] outline-none transition-all focus:border-[#c89b3c] focus:ring-2 focus:ring-[#c89b3c]/15 cursor-pointer"
+                  >
+                    <option value="private">Private</option>
+                    <option value="shared">Shared</option>
+                  </select>
+                </label>
+              </div>
+            </section>
 
             <button
               type="button"
@@ -526,6 +697,7 @@ function RoomEditor({
                       bathroomType: bathroom,
                     },
                     "Room details saved.",
+                    "amenities",
                   );
                 } catch (error) {
                   setNotice(
@@ -536,7 +708,7 @@ function RoomEditor({
                   );
                 }
               }}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#061224] px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs hover:bg-[#0c1f3b] transition-all disabled:opacity-50"
+              className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#061224] px-4 text-xs sm:text-sm font-bold text-white shadow-xs hover:bg-[#0c1f3b] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c] transition-all disabled:opacity-50 cursor-pointer"
             >
               {saving ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -550,15 +722,16 @@ function RoomEditor({
 
         {tab === "amenities" && (
           <div className="space-y-4">
-            <RoomAmenitiesEditor room={room} rooms={rooms} options={amenityOptions} value={amenities}
-              onChange={(next) => { setAmenities(next); markDirty(); setMessage(null); }} />
+            <RoomAmenitiesEditor room={room} rooms={rooms} options={amenityOptions} value={amenities} customValue={customAmenities}
+              onChange={(next) => { setAmenities(next); markDirty(); setMessage(null); }} onCustomChange={(next) => { setCustomAmenities(next); markDirty(); setMessage(null); }} />
             <button
               type="button"
               disabled={saving}
               onClick={() =>
                 void saveRoom(
-                  { amenityIds: amenities },
+                  { amenityIds: amenities, customAmenities },
                   "Room amenities saved.",
+                  "photos",
                 )
               }
               className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#061224] px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs hover:bg-[#0c1f3b] transition-all disabled:opacity-50"
@@ -575,28 +748,53 @@ function RoomEditor({
 
         {tab === "photos" && (
           <div className="space-y-4">
+            <section className="rounded-2xl border border-slate-200 bg-slate-50 p-4" aria-labelledby="upload-room-photos-heading">
+              <h3 id="upload-room-photos-heading" className="text-sm font-bold text-[#061224]">Upload photos for {room.name}</h3>
+              <p className="mt-1 text-xs leading-relaxed text-slate-600">Add bedroom and bathroom photos to this room. Photos are saved immediately and reviewed before guests can see them.</p>
+              {remainingPhotoTypes.length > 0 ? <>
+                <label className="mt-3 block text-xs font-semibold text-slate-700">Photo type
+                  <select data-upload-control value={activeUploadCategory} onChange={event => setUploadCategory(event.target.value as "room" | "bathroom")} className="mt-1.5 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm">
+                    {remainingPhotoTypes.includes("room") && <option value="room">Bedroom / room</option>}{remainingPhotoTypes.includes("bathroom") && <option value="bathroom">Bathroom</option>}
+                  </select>
+                </label>
+                <label className="mt-3 inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#092442] bg-white px-4 text-sm font-bold text-[#092442] hover:bg-slate-100 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#c89b3c]">
+                  <Camera className="h-4 w-4" aria-hidden="true" /> Choose photos
+                  <input data-upload-control type="file" accept="image/jpeg,image/png,image/webp" multiple className="sr-only" aria-label="Choose room photos" onChange={event => { const files = event.currentTarget.files; void uploadRoomPhotos(files); event.currentTarget.value = ""; }} />
+                </label>
+                <p className="mt-2 text-xs text-slate-500">JPG, PNG or WebP · up to 12 MB per photo</p>
+              </> : <p className="mt-3 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">Bedroom and bathroom photos have been uploaded. You can manage more photos from Property Listing.</p>}
+              {photoUpload && (photoUpload.error ? <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{photoUpload.error}</p> : <p role="status" className="mt-3 text-xs font-semibold text-slate-700">Uploading {photoUpload.name} · {photoUpload.progress}%</p>)}
+            </section>
             <p className="text-xs text-slate-500 font-medium">
-              Assign property photos to this room. The selected cover appears on
-              the guest-facing room card.
+              Photos are grouped by their saved type. Select photos for this room and choose its cover; selecting a photo does not change its type. Save your selection below.
             </p>
             {availablePhotos.length ? (
-              <div className="grid grid-cols-3 gap-2.5">
-                {availablePhotos.map((photo) => {
+              <div className="space-y-5">
+                {photoGroups.map(group => <section key={group.category} aria-label={group.label} className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-[#061224]">{group.label}</h3>
+                    <span className="text-xs font-medium text-slate-500">{group.photos.length} {group.photos.length === 1 ? "photo" : "photos"}</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                {group.photos.map((photo) => {
                   const isAssigned = mediaIds.includes(photo.id);
                   const isCover = coverMediaId === photo.id;
+                  const photoUrl = photo.imageUrl || previewUrls[photo.id];
+                  const photoRoom = photo.roomTypeId ? rooms.find(item => item.id === photo.roomTypeId) : null;
                   return (
-                    <label
+                    <div
                       key={photo.id}
-                      className={`group relative cursor-pointer overflow-hidden rounded-xl border-2 transition-all ${
+                      className={`group relative overflow-hidden rounded-xl border-2 transition-all ${
                         isAssigned
                           ? "border-[#c89b3c] shadow-xs"
-                          : "border-slate-200 opacity-60 hover:opacity-100"
+                          : "border-slate-200"
                       }`}
                     >
-                      {photo.imageUrl ? (
+                      <label className="relative block cursor-pointer">
+                      {photoUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
-                          src={photo.imageUrl}
+                          src={photoUrl}
                           alt={photo.altText || "Room photo"}
                           className="h-24 w-full object-cover transition-transform group-hover:scale-105"
                         />
@@ -607,10 +805,16 @@ function RoomEditor({
                       )}
                       <input
                         type="checkbox"
+                        aria-label={`Select ${group.label} photo ${photo.fileName || photo.id} for ${room.name}`}
                         checked={isAssigned}
                         onChange={() => toggleMedia(photo.id)}
                         className="absolute left-1.5 top-1.5 h-4 w-4 rounded border-slate-300 text-[#061224] focus:ring-[#c89b3c]"
                       />
+                      </label>
+                      <div className="space-y-1 bg-white px-2 py-2 text-[11px] leading-4 text-slate-600">
+                        <p className="font-semibold text-slate-700">{photo.moderationStatus === "approved" ? "Approved" : photo.moderationStatus === "rejected" ? "Rejected" : "Pending review"}</p>
+                        <p>{photoRoom ? `Photo type assigned to ${photoRoom.name}` : photo.roomTypeId ? "Photo type assigned to another room" : group.category === "room" || group.category === "bathroom" ? "Not assigned to a room type" : "Property photo"}</p>
+                      </div>
                       {isAssigned && (
                         <button
                           type="button"
@@ -619,7 +823,7 @@ function RoomEditor({
                             setCoverMediaId(photo.id);
                             markDirty();
                           }}
-                          className={`absolute bottom-1.5 right-1.5 rounded-md px-1.5 py-0.5 text-[9px] font-bold shadow-xs transition-all ${
+                          className={`absolute right-1.5 top-16 rounded-md px-1.5 py-1 text-[10px] font-bold shadow-xs transition-all ${
                             isCover
                               ? "bg-[#061224] text-white"
                               : "bg-white/95 text-slate-700 hover:bg-white"
@@ -628,21 +832,22 @@ function RoomEditor({
                           {isCover ? "★ Cover" : "Set cover"}
                         </button>
                       )}
-                    </label>
+                    </div>
                   );
                 })}
+                  </div>
+                </section>)}
               </div>
             ) : (
               <p className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 text-xs font-semibold text-amber-700">
-                Upload property photos in the Listing page first, then assign
-                them here.
+                No photos yet. Upload room photos above, or add property photos from the Listing page.
               </p>
             )}
             <button
               type="button"
               disabled={saving}
               onClick={() =>
-                void saveRoom({ mediaIds, coverMediaId }, "Room photos saved.")
+                void saveRoom({ mediaIds, coverMediaId }, "Room photos saved.", "inventory")
               }
               className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#061224] px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs hover:bg-[#0c1f3b] transition-all disabled:opacity-50"
             >
@@ -664,22 +869,31 @@ function RoomEditor({
               timezone={timezone}
             />
 
-            <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5 space-y-3">
-              <label className="flex items-center justify-between gap-3 cursor-pointer select-none">
-                <div>
-                  <span className="text-xs font-bold text-[#061224] block">
-                    Hourly Stays
-                  </span>
-                  <span className="text-[11px] text-slate-500 font-medium">
-                    Enable daytime hourly bookings for this room
-                  </span>
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-4 space-y-3.5 shadow-2xs">
+              <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/60 px-3.5 py-2.5 cursor-pointer select-none">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50/80 border border-amber-200/60 text-[#c89b3c]">
+                    <Clock3 className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold text-[#061224] block leading-tight">
+                      Hourly Stays
+                    </span>
+                    <span className="text-[11px] text-slate-500 font-medium block mt-0.5">
+                      Enable daytime hourly bookings for this room
+                    </span>
+                  </div>
                 </div>
-                <input
-                  type="checkbox"
-                  checked={hourlyEnabled}
-                  onChange={(e) => setHourlyEnabled(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-[#061224] focus:ring-[#c89b3c]"
-                />
+                <span className="relative inline-flex shrink-0 items-center">
+                  <input
+                    type="checkbox"
+                    checked={hourlyEnabled}
+                    onChange={(e) => setHourlyEnabled(e.target.checked)}
+                    className="peer sr-only"
+                  />
+                  <span className="h-5 w-9 rounded-full bg-slate-200 transition-colors peer-checked:bg-[#061224] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#c89b3c]" />
+                  <span className="pointer-events-none absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow-xs transition-transform peer-checked:translate-x-4" />
+                </span>
               </label>
               <NumberField
                 label="Cleaning buffer (minutes, in 15-minute steps)"
@@ -699,34 +913,42 @@ function RoomEditor({
                       cleaningBufferMinutes: Number(cleaning),
                     },
                     "Booking settings saved.",
+                    "rates",
                   )
                 }
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#061224] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#0c1f3b] transition-all disabled:opacity-50"
+                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#061224] px-4 text-xs font-bold text-white shadow-xs hover:bg-[#0c1f3b] active:scale-[0.99] transition-all disabled:opacity-50 cursor-pointer"
               >
+                {saving ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Check className="h-3.5 w-3.5 text-[#c89b3c]" />
+                )}
                 Save booking settings
               </button>
             </div>
 
-            <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5 space-y-3">
-              <NumberField
-                label="Rooms available to sell"
-                value={inventory}
-                setValue={setInventory}
-                min={1}
-              />
-              <label className="block text-xs font-bold text-slate-700">
-                Selling status
-                <select
-                  value={status}
-                  onChange={(event) =>
-                    setStatus(event.target.value as "active" | "paused")
-                  }
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm font-semibold outline-none focus:border-[#c89b3c]"
-                >
-                  <option value="active">Active and sellable</option>
-                  <option value="paused">Paused / closed to sale</option>
-                </select>
-              </label>
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-4 space-y-3.5 shadow-2xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <NumberField
+                  label="Rooms available to sell"
+                  value={inventory}
+                  setValue={setInventory}
+                  min={1}
+                />
+                <label className="block min-w-0 text-[10px] sm:text-xs font-semibold text-slate-500">
+                  <span className="block mb-1">Selling status</span>
+                  <select
+                    value={status}
+                    onChange={(event) =>
+                      setStatus(event.target.value as "active" | "paused")
+                    }
+                    className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs sm:text-sm font-bold text-[#061224] outline-none transition-colors focus:border-[#c89b3c]"
+                  >
+                    <option value="active">Active and sellable</option>
+                    <option value="paused">Paused / closed to sale</option>
+                  </select>
+                </label>
+              </div>
               <button
                 type="button"
                 disabled={saving}
@@ -742,6 +964,7 @@ function RoomEditor({
                         status,
                       },
                       "Inventory saved.",
+                      "rates",
                     );
                   } catch (error) {
                     setNotice(
@@ -752,7 +975,7 @@ function RoomEditor({
                     );
                   }
                 }}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#061224] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#0c1f3b] transition-all disabled:opacity-50"
+                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#061224] px-4 text-xs font-bold text-white shadow-xs hover:bg-[#0c1f3b] active:scale-[0.99] transition-all disabled:opacity-50 cursor-pointer"
               >
                 Save availability
               </button>
@@ -761,8 +984,11 @@ function RoomEditor({
         )}
         {tab === "rates" && (
           <PriceOptionEditor
-            key={selectedRate?.id ?? "new"}
+            key={selectedRateId}
             propertyId={propertyId}
+            selection={selectedRateId}
+            hourlyEnabled={propertyHourlyEnabled && (room.bookingModes?.includes("hourly") ?? false)}
+            onPricingReload={onPricingReload}
             roomTypeId={room.id}
             policies={policies}
             rates={rates}
@@ -801,23 +1027,26 @@ function NumberField({
   setValue,
   min,
   optional = false,
+  placeholder,
 }: {
   label: string;
   value: string;
   setValue: (value: string) => void;
   min: number;
   optional?: boolean;
+  placeholder?: string;
 }) {
   return (
-    <label className="block min-w-0 text-[10px] sm:text-xs font-semibold text-slate-500">
-      <span className="block mb-1">{label}</span>
+    <label className="block min-w-0 text-xs font-semibold text-slate-600">
+      <span className="block mb-1.5">{label}</span>
       <input
         type="number"
         value={value}
         min={min}
         required={!optional}
+        placeholder={placeholder}
         onChange={(event) => setValue(event.target.value)}
-        className="block w-full min-w-0 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs sm:text-sm font-bold text-[#061224] outline-none transition-colors focus:border-[#c89b3c]"
+        className="block h-10 w-full min-w-0 rounded-xl border border-slate-200/90 bg-white px-3 text-xs sm:text-sm font-bold tabular-nums text-[#061224] placeholder:font-normal placeholder:text-slate-400 outline-none transition-all focus:border-[#c89b3c] focus:ring-2 focus:ring-[#c89b3c]/15"
       />
     </label>
   );
@@ -999,14 +1228,74 @@ export function PartnerRoomsRatesView({
   // The platform is INR-only; narrow the string to the currency literal.
   const currency = listing.currency as CurrencyCode;
 
+  const [cardPreviewUrls, setCardPreviewUrls] = useState<Record<string, string>>(
+    {},
+  );
+  const fetchedCardPreviewIds = useRef(new Set<string>());
+
+  useEffect(() => {
+    if (!data) return;
+    const roomCandidateIds = new Set<string>();
+    for (const room of data.roomTypes) {
+      if (room.coverMediaId) roomCandidateIds.add(room.coverMediaId);
+      else if (room.mediaIds[0]) roomCandidateIds.add(room.mediaIds[0]);
+      else {
+        const roomAsset = data.media.find(
+          (asset) =>
+            asset.kind === "property_image" && asset.roomTypeId === room.id,
+        );
+        if (roomAsset) roomCandidateIds.add(roomAsset.id);
+      }
+    }
+    const missing = data.media
+      .filter(
+        (asset) =>
+          asset.kind === "property_image" &&
+          roomCandidateIds.has(asset.id) &&
+          !asset.imageUrl &&
+          !fetchedCardPreviewIds.current.has(asset.id),
+      )
+      .map((asset) => asset.id);
+    if (!missing.length) return;
+
+    let cancelled = false;
+    const batch = missing.slice(0, 20);
+    const query = batch.map((id) => `id=${encodeURIComponent(id)}`).join("&");
+    void fetch(
+      `/api/partner/properties/${propertyId}/media/preview-urls?${query}`,
+      { cache: "no-store" },
+    )
+      .then(async (response) => {
+        const json = await response.json();
+        if (!response.ok) return;
+        if (cancelled) return;
+        batch.forEach((id) => fetchedCardPreviewIds.current.add(id));
+        const previews = Array.isArray(json.previews)
+          ? (json.previews as { id: string; url: string }[])
+          : [];
+        if (!previews.length) return;
+        setCardPreviewUrls((current) => ({
+          ...current,
+          ...Object.fromEntries(
+            previews.map((item) => [item.id, item.url]),
+          ),
+        }));
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [data, propertyId]);
+
   const rows = useMemo<RoomRow[]>(() => {
     if (!data) return [];
     return data.roomTypes.map((room) => ({
       room,
       rate: cheapestRate(data.ratePlans, room.id),
-      image: roomImage(room, data.media),
+      image: roomImage(room, data.media, cardPreviewUrls),
     }));
-  }, [data]);
+  }, [data, cardPreviewUrls]);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editorTab, setEditorTab] = useState<EditorTab>(() =>
@@ -1399,12 +1688,13 @@ export function PartnerRoomsRatesView({
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="@container">
+            <div className="grid grid-cols-1 gap-5 @[640px]:grid-cols-2 @[1060px]:grid-cols-3">
             {filteredRows.map(({ room, rate, image }) => {
-              const selectedAmenities = roomAmenitySelections(
-                room.amenityIds,
-                amenityOptions,
-              );
+              const selectedAmenities = [
+                ...roomAmenitySelections(room.amenityIds, amenityOptions),
+                ...(room.customAmenities ?? []).map(label => ({ id: `custom:${label}`, label })),
+              ];
               const photoCount = room.mediaIds?.length || (image ? 1 : 0);
               const bedDesc = room.bedConfigurations?.length
                 ? `${room.bedConfigurations[0].count} ${room.bedConfigurations[0].bedType}`
@@ -1619,17 +1909,17 @@ export function PartnerRoomsRatesView({
                     </div>
 
                     {/* Card Footer Actions */}
-                    <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
+                    <div className="pt-3 border-t border-slate-100 flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           openEditor(room.id, "details");
                         }}
-                        className="inline-flex h-9 flex-1 min-w-[96px] items-center justify-center gap-1.5 rounded-xl bg-[#061224] px-3 text-xs font-semibold text-white shadow-2xs hover:bg-[#0c1f3b] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c] transition-all cursor-pointer whitespace-nowrap"
+                        className="inline-flex h-9 flex-1 min-w-0 items-center justify-center gap-1.5 rounded-xl bg-[#061224] px-2.5 text-[11px] sm:text-xs font-semibold text-white shadow-2xs hover:bg-[#0c1f3b] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c] transition-all cursor-pointer whitespace-nowrap"
                       >
-                        <Edit3 className="h-3.5 w-3.5" />
-                        Edit room
+                        <Edit3 className="h-3.5 w-3.5 shrink-0" />
+                        <span>Edit room</span>
                       </button>
                       <button
                         type="button"
@@ -1637,7 +1927,7 @@ export function PartnerRoomsRatesView({
                           e.stopPropagation();
                           openEditor(room.id, "inventory");
                         }}
-                        className="inline-flex h-9 flex-1 min-w-[90px] items-center justify-center rounded-xl border border-slate-200/90 bg-white px-3 text-xs font-semibold text-[#061224] shadow-2xs hover:bg-slate-50 hover:border-slate-300 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c] transition-all cursor-pointer whitespace-nowrap"
+                        className="inline-flex h-9 flex-1 min-w-0 items-center justify-center rounded-xl border border-slate-200/90 bg-white px-2.5 text-[11px] sm:text-xs font-semibold text-[#061224] shadow-2xs hover:bg-slate-50 hover:border-slate-300 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c] transition-all cursor-pointer whitespace-nowrap"
                       >
                         Availability
                       </button>
@@ -1647,7 +1937,7 @@ export function PartnerRoomsRatesView({
                           e.stopPropagation();
                           openEditor(room.id, "rates");
                         }}
-                        className="inline-flex h-9 flex-1 min-w-[104px] items-center justify-center rounded-xl border border-slate-200/90 bg-white px-3 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 hover:border-slate-300 hover:text-[#061224] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c] transition-all cursor-pointer whitespace-nowrap"
+                        className="inline-flex h-9 flex-1 min-w-0 items-center justify-center rounded-xl border border-slate-200/90 bg-white px-2.5 text-[11px] sm:text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 hover:border-slate-300 hover:text-[#061224] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c] transition-all cursor-pointer whitespace-nowrap"
                       >
                         Manage prices
                       </button>
@@ -1673,6 +1963,7 @@ export function PartnerRoomsRatesView({
                 </article>
               );
             })}
+            </div>
           </div>
         )}
       </div>
@@ -1689,6 +1980,8 @@ export function PartnerRoomsRatesView({
             key={`${selected.room.id}-${editorTab}`}
             propertyId={propertyId}
             timezone={property?.timezone ?? "Asia/Kolkata"}
+            propertyHourlyEnabled={property?.bookingModes?.includes("hourly") ?? false}
+            onPricingReload={listing.reload}
             room={selected.room}
             initialTab={editorTab}
             media={data?.media ?? []}
@@ -1701,6 +1994,7 @@ export function PartnerRoomsRatesView({
             onBusy={setEditorBusy}
             onDirty={setEditorDirty}
             onRoomUpdated={(room) => listing.updateRoomType(room.id, room)}
+            onPhotoAdded={listing.addMedia}
             onRateAdded={listing.addRatePlan}
             onRateUpdated={(rate) => listing.updateRatePlan(rate.id, rate)}
           />

@@ -51,7 +51,6 @@ const rawPATCH = async function PATCH(
         const selected = input.roomTypeId !== undefined ? input.roomTypeId : media.get("roomTypeId");
         if (!isRoomPhoto(category) && input.roomTypeId) throw new Error("Only bedroom and bathroom photos can be assigned to a room type.");
         const roomTypeId = isRoomPhoto(category) ? selected : null;
-        if (isRoomPhoto(category) && !roomTypeId) throw new Error("Choose the room type for this photo.");
         if (roomTypeId && !rooms.docs.some(room => room.id === roomTypeId && room.get("status") !== "archived")) throw new Error("ROOM_TYPE_NOT_FOUND");
         Object.assign(update, { category, roomTypeId: roomTypeId ?? null });
         for (const room of rooms.docs) {

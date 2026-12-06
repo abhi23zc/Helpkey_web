@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildRoomAmenityOptions, normalizeRoomAmenities, roomAmenitySelections, validateRoomAmenities,
+  buildRoomAmenityOptions, normalizeRoomAmenities, roomAmenitySelections, validateRoomAmenities, validateCustomRoomAmenities,
 } from "@/lib/partner/room-amenities";
 import { accommodationAmenityCodes, resolveAmenityCodes } from "@/lib/customer/amenities";
 
@@ -11,6 +11,13 @@ const options = buildRoomAmenityOptions([
 ]);
 
 describe("room amenity identities and compatibility", () => {
+  it("validates custom names and prevents duplicates without adding search codes", () => {
+    expect(validateCustomRoomAmenities(["  Window   seat  "], ["catalog-wifi"], options)).toEqual(["Window seat"]);
+    expect(() => validateCustomRoomAmenities(["Window seat", "window seat"], [], options)).toThrow(/already/);
+    expect(() => validateCustomRoomAmenities(["Wi-Fi"], [], options)).toThrow(/already/);
+    expect(() => validateCustomRoomAmenities([" "], [], options)).toThrow(/2 and 80/);
+    expect(() => validateCustomRoomAmenities(["Window seat"], Array(50).fill("tv"), options)).toThrow(/50/);
+  });
   it("merges catalog IDs, aliases and labels, preferring a catalog ID", () => {
     expect(normalizeRoomAmenities(["Wi-Fi", "wifi", "catalog-wifi", "duplicate-wifi", "Wireless internet", "AC", "Air conditioning"], options))
       .toEqual(["catalog-wifi", "air_conditioning"]);

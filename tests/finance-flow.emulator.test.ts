@@ -187,7 +187,7 @@ describe.skipIf(!local)(
         bookingMode: "overnight",
         pricingModel: "nightly",
         basePricePaise: 200000,
-        taxBasisPoints: 500,
+        gstPriceTreatment: "extra",
         customerFeePaise: 0,
         paymentMode: mode,
         depositBasisPoints: 2500,
@@ -199,6 +199,22 @@ describe.skipIf(!local)(
         .set({
           revision: 1,
           settings: {
+            hotelGstEnabled: true,
+            taxTemplate: {
+              version: "flow-room-gst",
+              approvalReference: "Test fixture approval",
+              effectiveFrom: "2020-01-01T00:00:00.000Z",
+              effectiveUntil: null,
+              registrationTreatment: "registered",
+              supplyDetails: "Room GST for integration test",
+              amendmentDateBasis: "original_supply",
+              categories: [{
+                id: "rooms", kind: "room", stayModes: ["overnight"], pricingBasis: "unit",
+                bandPriceBasis: "configured_price",
+                bands: [{ fromPaise: 0, toPaiseExclusive: null, basisPoints: 500,
+                  components: [{ name: "CGST", basisPoints: 250 }, { name: "SGST", basisPoints: 250 }] }],
+              }],
+            },
             marketplaceCommission: true,
             directCommission: false,
             walkInCommission: false,

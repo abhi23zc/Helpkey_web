@@ -31,7 +31,7 @@ const tabFromHash = (hash: string): TabId | null => tabs.find(tab => tab.id === 
 
 const lifecycleCopy: Record<string, { title: string; text: string; confirm: string; variant: ButtonVariant }> = {
   pause: { title: "Pause this listing?", text: "Guests won’t be able to book it until you resume it.", confirm: "Pause listing", variant: "gold" },
-  resume: { title: "Resume this listing?", text: "Guests will be able to book it again.", confirm: "Resume listing", variant: "secondary" },
+  resume: { title: "Resume this listing?", text: "Bookings resume only if setup is complete and the owner has activated them.", confirm: "Resume listing", variant: "secondary" },
   archive: { title: "Archive this listing?", text: "Guests won’t be able to book it. You can restore it later.", confirm: "Archive listing", variant: "danger" },
   restore: { title: "Restore this listing?", text: "It returns to the state its review status allows.", confirm: "Restore listing", variant: "secondary" },
 };
@@ -39,6 +39,7 @@ const lifecycleCopy: Record<string, { title: string; text: string; confirm: stri
 function statusSummary(property: AdminRecord) {
   switch (property.approvalStatus) {
     case "approved":
+      if (property.status === "active" && property.isBookable !== true) return { heading: "Approved", text: "Booking setup or owner activation is still required." };
       if (property.status === "active") return { heading: "Live", text: "Guests can find and book this listing." };
       if (property.status === "paused") return { heading: "Paused", text: "Guests can’t book this listing right now." };
       if (property.status === "archived") return { heading: "Archived", text: "This listing is hidden from booking." };
@@ -95,6 +96,7 @@ export function AdminPropertyReviewPage({ propertyId }: { propertyId: string }) 
   const [active, setActive] = useState<TabId>("overview");
   const [decision, setDecision] = useState<"request_changes" | "reject" | null>(null);
   const [lifecycle, setLifecycle] = useState<string | null>(null);
+  const [pauseReason, setPauseReason] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
@@ -250,10 +252,10 @@ export function AdminPropertyReviewPage({ propertyId }: { propertyId: string }) 
           <aside aria-label="Listing decision" className="border-t border-line pt-5 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
             {isPending && (
               <div className="space-y-2">
-                <Button variant="success" className="w-full" disabled={busy || !data.approvalReadiness.ready} aria-describedby="approve-help" onClick={() => void mutate("/review", { decision: "approve" }, { success: "Listing approved and live." })}>
-                  <Check size={14} aria-hidden />Approve and list
+                <Button variant="success" className="w-full" disabled={busy || !data.approvalReadiness.ready} aria-describedby="approve-help" onClick={() => void mutate("/review", { decision: "approve" }, { success: "Listing approved. The owner can activate bookings after completing setup." })}>
+                  <Check size={14} aria-hidden />Approve listing
                 </Button>
-                <p id="approve-help" className="text-xs text-muted">{data.approvalReadiness.ready ? "Makes the listing bookable by guests." : "Unlocks once every requirement is met."}</p>
+                <p id="approve-help" className="text-xs text-muted">{data.approvalReadiness.ready ? "The owner must complete booking setup and activate bookings." : "Unlocks once every requirement is met."}</p>
                 <Button variant="gold" className="w-full" disabled={busy} onClick={() => { setLifecycle(null); setDecision("request_changes"); }}>Request changes</Button>
                 <p className="text-xs text-muted">Send the partner back to fix specific issues.</p>
                 <div className="!mt-5 rounded-xl border border-danger/20 bg-danger-bg/40 p-3">
@@ -269,15 +271,16 @@ export function AdminPropertyReviewPage({ propertyId }: { propertyId: string }) 
                 <p className="text-xs font-semibold text-muted">Listing status</p>
                 <div className="mt-2 flex flex-col gap-2">
                   {actions.map(action => (
-                    <Button key={action} variant={action === "archive" ? "danger" : "secondary"} disabled={busy} onClick={() => { setDecision(null); setLifecycle(action); }}>{label(action)} listing</Button>
+                    <Button key={action} variant={action === "archive" ? "danger" : "secondary"} disabled={busy} onClick={() => { setDecision(null); setPauseReason(""); setLifecycle(action); }}>{label(action)} listing</Button>
                   ))}
                 </div>
                 {lifecycle && lifecycleCopy[lifecycle] && (
                   <div role="group" aria-label={lifecycleCopy[lifecycle].title} className="mt-3 rounded-xl border border-line bg-ivory-50 p-3">
                     <p className="text-sm font-semibold text-ink">{lifecycleCopy[lifecycle].title}</p>
                     <p className="mt-1 text-xs text-muted">{lifecycleCopy[lifecycle].text} This action is logged.</p>
+                    {lifecycle === "pause" && <label className="mt-3 block text-sm font-medium text-ink">Reason for the owner (optional)<textarea value={pauseReason} onChange={event => setPauseReason(event.target.value)} maxLength={1000} rows={3} placeholder="Explain why the listing is paused" className="mt-1 block w-full rounded-lg border border-line bg-white p-2 text-sm" /></label>}
                     <div className="mt-3 flex gap-2">
-                      <Button variant={lifecycleCopy[lifecycle].variant} disabled={busy} onClick={() => void mutate("/lifecycle", { action: lifecycle }, { success: `Listing ${lifecycle === "pause" ? "paused" : lifecycle === "resume" ? "resumed" : lifecycle === "archive" ? "archived" : "restored"}.` })}>{busy ? "Saving…" : lifecycleCopy[lifecycle].confirm}</Button>
+                      <Button variant={lifecycleCopy[lifecycle].variant} disabled={busy} onClick={() => void mutate("/lifecycle", { action: lifecycle, ...(lifecycle === "pause" && pauseReason.trim() ? { reason: pauseReason.trim() } : {}) }, { success: `Listing ${lifecycle === "pause" ? "paused" : lifecycle === "resume" ? "resumed" : lifecycle === "archive" ? "archived" : "restored"}.` })}>{busy ? "Saving…" : lifecycleCopy[lifecycle].confirm}</Button>
                       <Button disabled={busy} onClick={() => setLifecycle(null)}>Cancel</Button>
                     </div>
                   </div>

@@ -16,7 +16,22 @@ export class ApiException extends Error {
 export function toApiException(error: unknown): ApiException {
   if (error instanceof ApiException) return error;
   if (error instanceof ZodError) {
-    return new ApiException("VALIDATION_ERROR", 422, "The request is invalid.", error.flatten().fieldErrors as Record<string, string[]>);
+    const flat = error.flatten();
+    const fieldErrors = Object.fromEntries(
+      Object.entries(flat.fieldErrors).filter(
+        ([, messages]) => Array.isArray(messages) && messages.length > 0,
+      ),
+    ) as Record<string, string[]>;
+    const messages = [...new Set([
+      ...flat.formErrors,
+      ...Object.values(fieldErrors).flat(),
+    ].filter((message) => message.length > 0))];
+    return new ApiException(
+      "VALIDATION_ERROR",
+      422,
+      messages.length ? messages.join(" ") : "The request is invalid.",
+      fieldErrors,
+    );
   }
   if (error instanceof SyntaxError) return new ApiException("INVALID_JSON", 400, "The request body is not valid JSON.");
   return new ApiException("INTERNAL_ERROR", 500, "The service could not complete the request.");

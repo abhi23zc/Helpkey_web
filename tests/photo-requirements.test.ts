@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { photoRequirements, type PhotoRequirementAsset } from "@/lib/partner/photo-requirements";
+import { listingPhotoRequirements, photoRequirements, type PhotoRequirementAsset } from "@/lib/partner/photo-requirements";
 const rooms = [{ id: "double", name: "Double", status: "active" }];
 const photo = (id: string, category = "additional", roomTypeId?: string): PhotoRequirementAsset => ({ id, category, roomTypeId, kind: "property_image", moderationStatus: "pending" });
 const complete = [photo("outside", "exterior"), photo("bed", "room", "double"), photo("bath", "bathroom", "double"), photo("1"), photo("2"), photo("3")];
@@ -30,5 +30,15 @@ describe("property photo requirements", () => {
     const linkedRooms = [{ ...rooms[0], mediaIds: ["bed", "bath"] }];
     expect(photoRequirements(legacy, linkedRooms, "outside").complete).toBe(true);
     expect(photoRequirements(legacy.map(p => p.id === "bed" ? { ...p, roomTypeId: "other" } : p), linkedRooms, "outside").complete).toBe(false);
+  });
+});
+
+describe("listing photo requirements", () => {
+  it("accepts three pending or approved general photos with a cover among them", () => {
+    const general = [photo("one"), { ...photo("two"), moderationStatus: "approved" }, photo("three")];
+    expect(listingPhotoRequirements(general, "two").complete).toBe(true);
+    expect(listingPhotoRequirements(general, null).missing).toContain("Choose a main photo");
+    expect(listingPhotoRequirements(general.slice(0, 2), "one").missing).toContain("At least 3 photos uploaded");
+    expect(listingPhotoRequirements(general.map(p => p.id === "two" ? { ...p, moderationStatus: "rejected" } : p), "two").missing).toEqual(["At least 3 photos uploaded", "Choose a main photo"]);
   });
 });

@@ -45,6 +45,30 @@ describe("hotel documents", () => {
       settingsSchema.safeParse({ ...seller, creditSeries: "INV" }).success,
     ).toBe(false);
   });
+  it("reports a GSTIN and state-code mismatch on both fields", () => {
+    const mismatch = settingsSchema.safeParse({
+      ...seller,
+      registration: "registered",
+      state: "Uttar Pradesh",
+      stateCode: "20",
+      gstin: "24AAAGM0289C1ZP",
+    });
+    expect(mismatch.success).toBe(false);
+    if (!mismatch.success) {
+      const fieldErrors = mismatch.error.flatten().fieldErrors;
+      expect(fieldErrors.gstin?.[0]).toContain("state code");
+      expect(fieldErrors.stateCode?.[0]).toContain("state code");
+    }
+    expect(
+      settingsSchema.safeParse({
+        ...seller,
+        registration: "registered",
+        state: "Gujarat",
+        stateCode: "24",
+        gstin: "24AAAGM0289C1ZP",
+      }).success,
+    ).toBe(true);
+  });
   it("blocks unsupported requirements and refuses inferred or inconsistent tax", () => {
     expect(
       settingsBlockers({ ...seller, registration: "composition" }),

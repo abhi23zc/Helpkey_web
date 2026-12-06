@@ -151,9 +151,9 @@ export function captureAgreement(
   globalRevision: number,
   hotelRevision: number,
   now = new Date().toISOString(),
+  terms = resolvePolicy(global, overrides),
 ): Agreement {
-  const terms = resolvePolicy(global, overrides),
-    p = terms.effective,
+  const p = terms.effective,
     source = financeSource(b);
   const reasons: string[] = [],
     excluded: string[] = [];

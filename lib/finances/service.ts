@@ -8,7 +8,7 @@ import { adminDb as db } from "../firebase/admin";
 import { ApiException } from "../api/errors";
 import { hash } from "../accounting/domain";
 import { decodeCursor } from "../api/pagination";
-import { policySchema, resolvePolicy } from "../finance-settings/domain";
+import { resolveStoredFinance } from "../finance-settings/property-policy";
 import { readinessStatus } from "../payout-readiness/domain";
 import { readinessInTransaction } from "../payout-readiness/service";
 import { dueGuidance } from "../payouts/domain";
@@ -352,10 +352,7 @@ export async function readOwnerFinancesOverview(
     db.collection(enforcementCollection).doc(propertyId).get(),
   ]);
 
-  const policy = resolvePolicy(
-    policySchema.parse(globalSnap.get("settings") ?? {}),
-    policySchema.parse(localSnap.get("settings") ?? {}),
-  ).effective;
+  const policy = (await resolveStoredFinance(db, propertyId, access.property, globalSnap, localSnap)).effective;
   const timezone =
     (access.property.timezone as string | undefined) || "Asia/Kolkata";
   const hotelName = String(access.property.name ?? propertyId);

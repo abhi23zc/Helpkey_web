@@ -49,7 +49,7 @@ export async function listingDetail(propertyId: string) {
   const property = await adminDb.collection("properties").doc(propertyId).get();
   if (!property.exists) throw new Error("PROPERTY_NOT_FOUND");
   const ownerId = property.data()?.partnerId ?? property.data()?.ownerId;
-  const [rooms, rates, policies, media, documents, partner, owner, amenities] = await Promise.all([
+  const [rooms, rates, policies, media, documents, partner, owner, amenities, verificationContact] = await Promise.all([
     adminDb.collection("roomTypes").where("propertyId", "==", propertyId).get(),
     adminDb.collection("ratePlans").where("propertyId", "==", propertyId).get(),
     adminDb.collection("cancellationPolicies").where("propertyId", "==", propertyId).get(),
@@ -58,9 +58,11 @@ export async function listingDetail(propertyId: string) {
     ownerId ? adminDb.collection("partnerProfiles").doc(ownerId).get() : Promise.resolve(null),
     ownerId ? adminDb.collection("users").doc(ownerId).get() : Promise.resolve(null),
     adminDb.collection("amenities").limit(500).get(),
+    adminDb.collection("propertyVerificationContacts").doc(propertyId).get(),
   ]);
   return {
     property: clean({ id: property.id, ...property.data(), geoPoint: undefined, latitude: property.get("geoPoint")?.latitude ?? property.get("latitude") ?? null, longitude: property.get("geoPoint")?.longitude ?? property.get("longitude") ?? null }),
+    verificationContact: verificationContact.exists ? clean(verificationContact.data()) : null,
     owner: owner?.exists ? serializeUser(owner.id, owner.data() ?? {}) : null,
     approvalReadiness: approvalReadiness(property.data()!, media.docs.map(d => ({ id: d.id, ...d.data() })), rooms.docs.map(d => ({ ...d.data(), id: d.id, name: d.get("name") ?? "Room" })), documents.docs.map(d => d.data()), rates.docs.map(d => d.data())),
     partner: partner?.exists ? clean({ id: partner.id, ...partner.data() }) : null,

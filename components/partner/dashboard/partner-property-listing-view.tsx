@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock3,
   Eye,
   FileText,
   Image as ImageIcon,
@@ -66,7 +67,7 @@ const SECTIONS: SectionConfig[] = [
     key: "photos",
     title: "Photos",
     shortTitle: "Photos",
-    description: "Upload an exterior photo plus bedroom and bathroom photos for every room type.",
+    description: "Add bedroom and bathroom photos for every room type before your hotel can accept bookings.",
     checklistId: "photos",
     icon: ImageIcon,
   },
@@ -75,7 +76,7 @@ const SECTIONS: SectionConfig[] = [
     title: "Rooms & Rates",
     shortTitle: "Rooms",
     description: "Review room types, inventory, and rates configured in your Rooms workspace.",
-    checklistId: "policies",
+    checklistId: "rooms",
     icon: BedDouble,
   },
   {
@@ -155,7 +156,12 @@ export function PartnerPropertyListingView({
   const { property, photos, checklist, roomsWithPricing, startingPricePaise } = listing;
 
   const searchParams = useSearchParams();
-  const [activeSection, setActiveSection] = useState<SectionKey>(searchParams.get("section") === "policies" ? "policies" : "basicInfo");
+  const requestedSection = searchParams.get("section") as SectionKey | null;
+  const initialSection: SectionKey =
+    requestedSection && SECTIONS.some((s) => s.key === requestedSection)
+      ? requestedSection
+      : "basicInfo";
+  const [activeSection, setActiveSection] = useState<SectionKey>(initialSection);
   const [submitting, setSubmitting] = useState(false);
   const [submitMessage, setSubmitMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [guestPreviewOpen, setGuestPreviewOpen] = useState(false);
@@ -188,6 +194,11 @@ export function PartnerPropertyListingView({
   const selectSection = (key: SectionKey) => {
     setEditorBusy(false);
     setActiveSection(key);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("section", key);
+      window.history.replaceState(null, "", url);
+    }
   };
 
   useEffect(() => {
@@ -251,7 +262,7 @@ export function PartnerPropertyListingView({
     if (next) selectSection(next.key);
   };
 
-  const hasForm = ["basic", "location", "amenities", "policies"].includes(activeSection);
+  const hasForm = ["basicInfo", "location", "amenities", "policies"].includes(activeSection);
 
   const handleNextClick = () => {
     if (hasForm) {
@@ -326,19 +337,22 @@ export function PartnerPropertyListingView({
             <Eye className="h-4 w-4 text-slate-500" />
             Preview Guest View
           </button>
-          <button
-            type="button"
-            onClick={handleSubmitForReview}
-            disabled={submitting || !propertyId || !readyToSubmit || !canResubmit}
-            className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#06142B] px-5 text-sm font-bold text-white shadow-[0_12px_28px_rgba(6,20,43,0.16)] transition-colors hover:bg-[#0A1F3C] disabled:cursor-not-allowed disabled:bg-slate-400 disabled:shadow-none"
-          >
-            {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-            {property?.approvalStatus === "pending"
-              ? "Awaiting Review"
-              : isResubmission
-                ? "Resubmit for Review"
-                : "Submit for Review"}
-          </button>
+          {property?.approvalStatus === "pending" ? (
+            <span className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 text-sm font-bold text-amber-800">
+              <Clock3 className="h-4 w-4 text-amber-600" />
+              Under review
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={handleSubmitForReview}
+              disabled={submitting || !propertyId || !readyToSubmit || !canResubmit}
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#06142B] px-5 text-sm font-bold text-white shadow-[0_12px_28px_rgba(6,20,43,0.16)] transition-colors hover:bg-[#0A1F3C] disabled:cursor-not-allowed disabled:bg-slate-400 disabled:shadow-none"
+            >
+              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+              {isResubmission ? "Resubmit for Review" : "Submit for Review"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -377,7 +391,7 @@ export function PartnerPropertyListingView({
             <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-100">
               <div>
                 <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Listing Progress</h2>
-                <p className="mt-1 text-xs sm:text-sm font-semibold text-[#06142B]">{completeCount} of {checklist.length || 6} checks complete</p>
+                <p className="mt-1 text-xs sm:text-sm font-semibold text-[#06142B]">{completeCount} of {checklist.length || 7} checks complete</p>
               </div>
               <ReadinessRing pct={readinessPct} />
             </div>
@@ -484,9 +498,10 @@ export function PartnerPropertyListingView({
                   type="button"
                   onClick={handleNextClick}
                   disabled={busy}
-                  className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#06142B] px-5 text-xs sm:text-sm font-bold text-white shadow-xs transition hover:bg-[#0c1f3b] disabled:cursor-not-allowed disabled:bg-slate-400"
+                  aria-busy={busy}
+                  className="inline-flex h-10 min-w-[144px] items-center justify-center gap-2 rounded-xl bg-[#06142B] px-5 text-xs sm:text-sm font-bold text-white shadow-xs transition hover:bg-[#0c1f3b] disabled:cursor-wait disabled:bg-[#06142B]/85"
                 >
-                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                  {busy ? <Loader2 className="h-4 w-4 animate-spin text-[#FED88B]" /> : null}
                   <span>{busy ? "Saving…" : hasForm ? "Save & Next" : "Next section"}</span>
                   {!busy && <ChevronRight className="h-4 w-4" />}
                 </button>
@@ -520,9 +535,9 @@ export function PartnerPropertyListingView({
         badge={<span className="rounded-full bg-[#fbf5e8] px-2.5 py-0.5 text-xs font-bold text-[#9a6b18]">{propertyTypeLabel}</span>}
         spacious
         footer={
-          propertyId ? (
+          property?.status === "active" && property?.approvalStatus === "approved" && property?.slug ? (
             <a
-              href={`/hotels/${propertyId}`}
+              href={`/hotels/${property.slug}`}
               target="_blank"
               rel="noreferrer"
               className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#06142B] px-4 py-3 text-xs font-bold text-white shadow-sm hover:bg-[#0c1f3b] transition"
@@ -670,9 +685,9 @@ function ReadinessRing({ pct, small = false }: { pct: number; small?: boolean })
         <path className="text-slate-100" strokeWidth="3.5" stroke="currentColor" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
         <path className="text-[#C6973E]" strokeDasharray={`${pct}, 100`} strokeWidth="3.5" strokeLinecap="round" stroke="currentColor" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
       </svg>
-      <div className="absolute text-center leading-none">
-        <span className={`font-bold text-[#06142B] ${small ? "text-xs" : "text-base"}`}>{pct}</span>
-        <span className="block text-[8px] font-semibold text-slate-400 mt-0.5">%</span>
+      <div className="absolute flex items-baseline justify-center whitespace-nowrap leading-none">
+        <span className={`font-bold text-[#06142B] ${small ? "text-xs" : "text-sm"}`}>{pct}</span>
+        <span className={`font-semibold text-slate-400 ${small ? "text-[9px]" : "text-[10px]"}`}>%</span>
       </div>
     </div>
   );

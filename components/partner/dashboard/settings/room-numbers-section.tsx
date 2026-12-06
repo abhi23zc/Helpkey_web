@@ -38,10 +38,12 @@ export function RoomNumbersSection({
   propertyId,
   propertyName,
   data,
+  embedded = false,
 }: {
   propertyId: string;
   propertyName?: string;
-  data: PmsStatus;
+  data?: PmsStatus;
+  embedded?: boolean;
 }) {
   const client = useQueryClient();
   const query = useQuery({
@@ -63,11 +65,14 @@ export function RoomNumbersSection({
 
   const [room, setRoom] = useState("");
   const [label, setLabel] = useState("");
+  const [editingUnit, setEditingUnit] = useState<PhysicalUnit | null>(null);
+  const [editLabel, setEditLabel] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">(
     "all",
   );
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkVisited, setBulkVisited] = useState(false);
   const [deactivateTarget, setDeactivateTarget] = useState<PhysicalUnit | null>(
     null,
   );
@@ -115,7 +120,13 @@ export function RoomNumbersSection({
     return { groups, orphaned };
   }, [allRooms, allUnits, filteredUnits]);
 
-  async function save(fields: object) {
+  async function save(fields: { id?: string; roomTypeId: string; label: string; status: string }) {
+    const cleanLabel = fields.label.trim();
+    if (!cleanLabel) { setError("Enter a room number."); return; }
+    if (allUnits.some(unit => unit.id !== fields.id && unit.label.trim().toLocaleLowerCase() === cleanLabel.toLocaleLowerCase())) { setError("This room number is already registered. Use a different number."); return; }
+    const selectedRoom = allRooms.find(item => item.id === fields.roomTypeId);
+    const old = allUnits.find(unit => unit.id === fields.id);
+    if (fields.status === "active" && old?.status !== "active" && selectedRoom && allUnits.filter(unit => unit.roomTypeId === fields.roomTypeId && unit.status === "active").length >= selectedRoom.inventory) { setError("This room type has no remaining capacity. Increase its capacity before adding another room number."); return; }
     setBusy(true);
     setError("");
     setNotice("");
@@ -123,9 +134,10 @@ export function RoomNumbersSection({
       await apiFetch("/api/partner/physical-units", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ propertyId, ...fields }),
+        body: JSON.stringify({ propertyId, ...fields, label: cleanLabel }),
       });
       setLabel("");
+      setEditingUnit(null);
       setNotice("Room register saved. Sellable capacity is unchanged.");
       await client.invalidateQueries({ queryKey: ["partner", propertyId] });
     } catch (cause) {
@@ -138,7 +150,7 @@ export function RoomNumbersSection({
 
   return (
     <div className="space-y-6 pb-10 text-[#061224]">
-      <SettingsSubpageHeader
+      {!embedded && data && <SettingsSubpageHeader
         propertyId={propertyId}
         propertyName={propertyName}
         section="rooms"
@@ -157,7 +169,8 @@ export function RoomNumbersSection({
             Add multiple room numbers
           </button>
         }
-      />
+      />}
+      {embedded && <p className="text-sm leading-relaxed text-slate-600">Add room numbers within each room type’s capacity. This does not change the number of rooms available for sale.</p>}
 
       <SettingsNoticeBanner
         notice={notice}
@@ -263,9 +276,10 @@ export function RoomNumbersSection({
               </div>
             </div>
 
+            {embedded && <div className="mt-5 border-t border-slate-100 pt-5"><h3 className="text-sm font-bold text-[#061224]">Add room numbers</h3><div role="group" aria-label="How to add room numbers" className="mt-3 inline-flex rounded-xl bg-slate-100 p-1"><button type="button" aria-pressed={!bulkOpen} onClick={() => setBulkOpen(false)} className={`rounded-lg px-3 py-2 text-xs font-semibold ${!bulkOpen ? "bg-white text-[#061224] shadow-sm" : "text-slate-600"}`}>Add one</button><button type="button" aria-pressed={bulkOpen} onClick={() => { setBulkVisited(true); setBulkOpen(true); }} className={`rounded-lg px-3 py-2 text-xs font-semibold ${bulkOpen ? "bg-white text-[#061224] shadow-sm" : "text-slate-600"}`}>Add multiple room numbers</button></div></div>}
             {/* Single room quick-add form */}
-            <form
-              className="mt-5 grid gap-3 border-t border-slate-100 pt-5 sm:grid-cols-[1fr_1fr_auto]"
+            {(!embedded || !bulkOpen) && <form
+              className={`grid gap-3 sm:grid-cols-[1fr_1fr_auto] ${embedded ? "mt-4" : "mt-5 border-t border-slate-100 pt-5"}`}
               onSubmit={(e) => {
                 e.preventDefault();
                 void save({ roomTypeId: room, label, status: "active" });
@@ -306,7 +320,8 @@ export function RoomNumbersSection({
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 Add room number
               </button>
-            </form>
+            </form>}
+            {embedded && bulkVisited && <div className="mt-4" hidden={!bulkOpen}><BulkRoomNumbers propertyId={propertyId} rooms={activeRooms} open onOpenChange={setBulkOpen} hideTrigger inline initialRoomTypeId={room} /></div>}
           </section>
 
           {/* Grouped Room-Type Cards */}
@@ -342,12 +357,14 @@ export function RoomNumbersSection({
                       </div>
                     </div>
 
-                    {units.length === 0 && remaining === 0 ? (
+                    {editingUnit?.roomTypeId === roomType.id && <form className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3" onSubmit={e => { e.preventDefault(); void save({ id: editingUnit.id, roomTypeId: editingUnit.roomTypeId, label: editLabel, status: editingUnit.status }); }}><label className="block text-sm font-semibold">Edit room {editingUnit.label}<input required maxLength={40} className={pmsInput} value={editLabel} onChange={e => setEditLabel(e.target.value)} /></label><div className="flex gap-2"><button type="submit" disabled={busy} className={pmsPrimaryButton}>{busy ? "Saving…" : "Save room number"}</button><button type="button" disabled={busy} className={pmsButton} onClick={() => setEditingUnit(null)}>Cancel</button></div></form>}
+
+                    {embedded && units.length === 0 ? <p className="mt-4 text-xs text-slate-500">{search || statusFilter !== "all" ? "No room numbers match the current filter." : "No room numbers added yet."}</p> : units.length === 0 && remaining === 0 ? (
                       <p className="mt-4 text-xs text-slate-500">
                         No room numbers match the current filter.
                       </p>
                     ) : (
-                      <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                      <div className={`mt-4 grid grid-cols-1 gap-2.5 ${embedded ? "" : "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"}`}>
                         {units.map((u) => {
                           const isActive = u.status === "active";
                           return (
@@ -373,6 +390,7 @@ export function RoomNumbersSection({
                                   {u.status}
                                 </span>
                               </div>
+                              <div className="flex items-center gap-2"><button type="button" disabled={busy || roomType.status === "paused"} className={`${pmsButton} !min-h-8 !px-2.5 !py-1 !text-xs`} onClick={() => { setEditingUnit(u); setEditLabel(u.label); }}>Edit<span className="sr-only"> room {u.label}</span></button>
                               <button
                                 type="button"
                                 disabled={busy}
@@ -395,12 +413,12 @@ export function RoomNumbersSection({
                                 }
                               >
                                 {isActive ? "Deactivate" : "Activate"}
-                              </button>
+                              </button></div>
                             </div>
                           );
                         })}
 
-                        {!search &&
+                        {!embedded && !search &&
                           statusFilter !== "inactive" &&
                           remaining > 0 &&
                           Array.from({ length: Math.min(remaining, 4) }).map(
@@ -440,7 +458,7 @@ export function RoomNumbersSection({
               </section>
             )}
 
-            {allUnits.length === 0 && (
+            {allUnits.length === 0 && !embedded && (
               <div className={`${pmsCard} text-center`}>
                 <BedDouble
                   className="mx-auto h-8 w-8 text-slate-300"
@@ -458,15 +476,17 @@ export function RoomNumbersSection({
         </>
       )}
 
+
+
       {/* Slide-over Bulk Room Numbers Drawer */}
-      <BulkRoomNumbers
+      {!embedded && <BulkRoomNumbers
         key={propertyId}
         propertyId={propertyId}
         rooms={activeRooms}
         open={bulkOpen}
         onOpenChange={setBulkOpen}
         hideTrigger
-      />
+      />}
 
       <ConfirmActionDialog
         open={deactivateTarget !== null}

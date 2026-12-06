@@ -1,3 +1,4 @@
+import { bookingReadiness } from "@/lib/partner/booking-readiness";
 import { todayTransaction } from "@/lib/partner/today/cache";
 import { operationalPolicies } from "@/lib/partner/reservations/operational-policies";
 import "server-only";
@@ -66,6 +67,7 @@ export async function setupStatusForAccess(
     ),
   );
   const p = access.property;
+  const booking = await bookingReadiness(propertyId, p, tx);
   const active = rooms.filter((r) => r.status === "active");
   let timezone = false;
   try {
@@ -223,6 +225,13 @@ export async function setupStatusForAccess(
     },
     marketplace: {
       bookable: publicBookable(p),
+      firstActivationPending: p.marketplaceFirstActivationPending === true,
+      approvalStatus: p.approvalStatus || "not_submitted",
+      rejectionReason: p.rejectionReason || null,
+      canActivate: p.status === "active" && p.approvalStatus === "approved" && booking.ready && !access.block,
+      activationBlock: access.block || null,
+      activationRequired: p.marketplaceActivationRequired === true,
+      checks: booking.checks,
       ownerPaused: p.marketplaceOwnerPaused === true,
       reason: publicBookable(p)
         ? "Guests can book publicly."
@@ -293,9 +302,17 @@ export async function updatePms(uid: string, propertyId: string, raw: unknown) {
       tx.update(ref, { "pms.operationalPolicies": { ...input.policies, revision: revision + 1, updatedBy: uid, updatedAt: now } });
       audit(tx, propertyId, uid, "pms_operational_policies", propertyId, { ...before, revision }, { ...input.policies, revision: revision + 1 });
     } else if (input.action === "marketplace") {
+      if (access.role !== "owner") throw new ApiException("FORBIDDEN", 403, "Only the owner can change public booking availability.");
       if (!input.paused && access.block)
         throw new ApiException("PMS_RESTRICTED", 403, access.block);
+      if (!input.paused) {
+        if (p.status !== "active" || p.approvalStatus !== "approved") throw new ApiException("LISTING_NOT_APPROVED", 422, "The listing must be approved before bookings can be activated.");
+        const readiness = await bookingReadiness(propertyId, p, tx);
+        if (!readiness.ready) throw new ApiException("BOOKING_SETUP_INCOMPLETE", 422, `Complete booking setup: ${readiness.checks.filter(check => !check.complete).map(check => check.label).join(", ")}.`);
+      }
       tx.update(ref, {
+        marketplaceActivationRequired: input.paused ? p.marketplaceActivationRequired === true : false,
+        ...(!input.paused && p.marketplaceFirstActivationPending === true ? { marketplaceFirstActivationPending: false, marketplaceFirstActivatedAt: now } : {}),
         marketplaceOwnerPaused: input.paused,
         isBookable:
           !input.paused &&

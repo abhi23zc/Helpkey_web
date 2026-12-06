@@ -87,6 +87,7 @@ export function priceBookingExtras(requests: StayRequest[], offerings: Offering[
     const classification = offering?.gstClassification;
     if (request.settlement !== "included" || request.totalPaise === 0)
       return classification ? { ...request, gstClassification: classification } : request;
+    if (!classification && (rule.unclassifiedAddOnsUntaxed || !rule.categories.some((category) => category.kind === "add_on"))) return request;
     const snapshot = priceAddOnTax(request, rule, stay.bookingMode, request.inputs?.serviceAt ?? stay.startAt, classification);
     const taxSnapshot = taxCalculationFacts(snapshot);
     return { ...request, gstClassification: taxClassification(classification), taxSnapshot, preTaxPaise: snapshot.preTaxPaise, totalPaise: snapshot.totalPaise };
@@ -105,7 +106,8 @@ export function validateCatalogTax(rule: TaxRule, classification: unknown, kind:
 export function validateOfferingTax(rule: TaxRule, offering: Offering | Omit<Offering, "id" | "propertyId" | "version">) {
   if (offering.status !== "active") return;
   const prices = [offering.unitPricePaise, ...offering.variants.map(v => v.unitPricePaise ?? 0)].filter(n => n > 0);
-  if (prices.length) validateCatalogTax(rule, offering.gstClassification, "add_on", offering.pricingUnit === "package" ? ["package"] : offering.bookingModes, prices);
+  if (prices.length && (offering.gstClassification || (!rule.unclassifiedAddOnsUntaxed && rule.categories.some((category) => category.kind === "add_on"))))
+    validateCatalogTax(rule, offering.gstClassification, "add_on", offering.pricingUnit === "package" ? ["package"] : offering.bookingModes, prices);
 }
 
 export function validateRateTax(rule: TaxRule, rate: CatalogPrice & { durationPrices?: { pricePaise: number }[] }) {

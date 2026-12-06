@@ -116,4 +116,59 @@ describe.skipIf(!safe)("finance settings isolated Firestore transactions", () =>
       expect((await ref.collection("requests").doc(`${admin}_${request.requestId}`).get()).exists).toBe(false);
     } finally { await blockedAudit.delete(); }
   });
+  it("publishes GST for eligible sellers while missing identity holds only that hotel's GST", async () => {
+    const properties = db.collection("properties");
+    await Promise.all([hotel, other].map(id => properties.doc(id).update({ status: "active", approvalStatus: "approved" })));
+    const rule: NonNullable<Policy["taxTemplate"]> = {
+      version: crypto.randomUUID(), approvalReference: "Approved test rule", registrationTreatment: "unregistered",
+      effectiveFrom: "2040-01-01T00:00:00.000Z", effectiveUntil: null,
+      supplyDetails: "Rooms", amendmentDateBasis: "original_supply",
+      categories: [{ id: "room", kind: "room", stayModes: ["overnight", "hourly"], pricingBasis: "unit", bandPriceBasis: "configured_price",
+        bands: [{ fromPaise: 0, toPaiseExclusive: null, basisPoints: 0, components: [{ name: "GST", basisPoints: 0 }] }] }],
+    };
+    try {
+      await service.saveFinance(admin, null, await input(null, {
+        globalGstEnabled: true, globalGstRules: { unregistered: rule }, commissionEnabled: true,
+        commissionBasisPoints: 1000, marketplaceCommission: true,
+        settlementChargesEnabled: true,
+        settlementCharges: Object.fromEntries(["commissionTax", "gatewayFees", "other"].map(key => [key, {
+          version: "test-settlement", sources: ["marketplace"], calculation: { type: "not_applicable" }, refundTreatment: "retain",
+        }])) as Policy["settlementCharges"],
+        statutoryRules: { approvalReference: "Test approval", sources: {
+          marketplace: { tcs: "manual_review", tds: "manual_review" },
+          direct: { tcs: "manual_review", tds: "manual_review" },
+          walk_in: { tcs: "manual_review", tds: "manual_review" },
+        } },
+      }));
+      const needsReview = await service.readFinance(admin, hotel);
+      expect(needsReview.gstReview).toContain("seller registration");
+      expect(needsReview.followingGst).toBe(false);
+      expect(needsReview.effective.hotelGstEnabled).toBeUndefined();
+      const preview = await service.previewFinance(admin, hotel, { section: "taxes", settings: needsReview.stored });
+      expect(preview.hotels[0]).toMatchObject({
+        blocker: null,
+        gstImpact: { source: "current", review: needsReview.gstReview },
+      });
+      expect(needsReview.effective.marketplaceCommission).toBe(true);
+      expect(needsReview.effective.settlementChargesEnabled).toBe(true);
+      expect(needsReview.effective.statutoryRules?.sources.marketplace.tds).toBe("manual_review");
+      await service.saveFinance(admin, hotel, await input(hotel, {
+        sellerTaxIdentity: { legalName: "Test Hotel", registration: "unregistered", gstin: "" },
+      }));
+      const partner = await service.readFinance(owner, hotel, true);
+      expect(partner.gstReview).toBeNull();
+      expect(partner.effective.taxTemplate?.version).toBe(rule.version);
+      expect(Date.parse(partner.effective.taxTemplate!.effectiveFrom)).toBeLessThan(Date.parse(rule.effectiveFrom));
+      expect(partner.stored.sellerTaxIdentity).toBeUndefined();
+      await service.saveFinance(admin, hotel, await input(hotel, { hotelGstEnabled: false }));
+      expect((await service.readFinance(admin, hotel)).effective.hotelGstEnabled).toBe(false);
+      await service.saveFinance(admin, hotel, await input(hotel, {}, ["hotelGstEnabled"]));
+      expect((await service.readFinance(admin, hotel)).effective.hotelGstEnabled).toBe(true);
+      expect((await service.readFinance(admin, other)).gstReview).toContain("seller registration");
+    } finally {
+      await service.saveFinance(admin, null, await input(null, {}, ["globalGstEnabled", "globalGstRules", "commissionEnabled", "commissionBasisPoints", "marketplaceCommission", "settlementChargesEnabled", "settlementCharges", "statutoryRules"]));
+      await service.saveFinance(admin, hotel, await input(hotel, {}, ["sellerTaxIdentity", "hotelGstEnabled"]));
+      await Promise.all([hotel, other].map(id => properties.doc(id).set({ name: id, ownerId: id === hotel ? owner : stranger })));
+    }
+  });
 });

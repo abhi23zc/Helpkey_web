@@ -6,6 +6,26 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { withoutStayOffer } from "@/lib/customer/stay-search";
+import { useQuery } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api/client";
+import { hasSubmittedOnboarding, onboardingDestination, type OnboardingAccessProperty } from "@/lib/partner/onboarding-access";
+
+function usePartnerEntry(uid: string | undefined, isPartner: boolean) {
+  const query = useQuery({
+    queryKey: ["partner", "onboarding-entry", uid],
+    enabled: Boolean(uid && isPartner),
+    queryFn: ({ signal }) => apiFetch<{ properties: OnboardingAccessProperty[] }>("/api/partner/onboarding", { signal, cache: "no-store" }),
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+  const properties = query.data?.properties;
+  const hasSubmitted = properties?.some(hasSubmittedOnboarding) ?? false;
+  return {
+    href: hasSubmitted ? "/partner/dashboard" : onboardingDestination(properties?.[0]),
+    label: hasSubmitted ? "Partner dashboard" : "Continue onboarding",
+    description: hasSubmitted ? "Manage your property listings" : "Complete your property setup",
+  };
+}
 
 type IconProps = {
   className?: string;
@@ -143,6 +163,7 @@ function TravelerHeader({
     router.push(`${pathname}?${currentParams.toString()}`);
   };
   const { appUser, loading, logout } = useAuth();
+  const partnerEntry = usePartnerEntry(appUser?.uid, Boolean(appUser?.roles.includes("partner")));
   const [mounted, setMounted] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
@@ -298,10 +319,10 @@ function TravelerHeader({
                     />
                     {appUser?.roles.includes("partner") && (
                       <ProfileMenuLink
-                        href="/partner/dashboard"
+                        href={partnerEntry.href}
                         onSelect={() => setIsProfileMenuOpen(false)}
-                        label="Partner dashboard"
-                        description="Manage your property listings"
+                        label={partnerEntry.label}
+                        description={partnerEntry.description}
                       />
                     )}
                     {appUser?.roles.includes("admin") && (
@@ -346,19 +367,67 @@ function TravelerHeader({
 }
 
 function PartnerHeader() {
+  const { appUser, logout } = useAuth();
+  const partnerEntry = usePartnerEntry(appUser?.uid, Boolean(appUser?.roles.includes("partner")));
+  const [mounted, setMounted] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const closeOnOutsideClick = (event: MouseEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mousedown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [menuOpen]);
+
+  const showUser = mounted && Boolean(appUser);
+  const userLabel =
+    appUser?.fullName?.split(" ")[0] || appUser?.fullName || "Partner";
+
   return (
     <header className="bg-[var(--hk-navy-strong)] text-white shadow-[0_4px_20px_rgba(7,22,51,0.18)]">
-      <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between gap-5 px-4 sm:px-6 lg:px-10">
-        <Link href="/" className="text-white">
+      <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between gap-3 px-3 sm:px-6 lg:px-10">
+        <Link href="/" className="min-w-0 text-white">
           <BrandMark tagline="Hotels for a better tomorrow" />
         </Link>
 
-        <Link
-          href="/help"
-          className="text-sm font-semibold text-white underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white lg:hidden"
-        >
-          Help
-        </Link>
+        <div className="flex items-center gap-2 lg:hidden">
+          <Link
+            href="/help"
+            className="inline-flex min-h-11 items-center rounded-lg px-2.5 text-sm font-semibold text-white/90 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          >
+            Help
+          </Link>
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen((open) => !open)}
+            aria-expanded={mobileNavOpen}
+            aria-label={mobileNavOpen ? "Close partner menu" : "Open partner menu"}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 text-xs font-semibold text-white transition hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          >
+            <span>{showUser ? userLabel : "Menu"}</span>
+            <ChevronDownIcon
+              className={`h-4 w-4 transition-transform ${mobileNavOpen ? "rotate-180" : ""}`}
+            />
+          </button>
+        </div>
 
         <nav
           aria-label="Partner navigation"
@@ -374,15 +443,152 @@ function PartnerHeader() {
             </Link>
           ))}
           <span className="h-5 w-px bg-white/25" />
-          <span className="text-white/75">Already a partner?</span>
-          <Link
-            href="/partner/dashboard"
-            className="inline-flex items-center gap-2 font-bold text-[var(--hk-gold-light)] transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--hk-gold-light)]"
-          >
-            Sign in <ArrowRightIcon className="h-3.5 w-3.5" />
-          </Link>
+          {showUser ? (
+            <div className="flex items-center gap-4">
+              <Link
+                href={partnerEntry.href}
+                className="inline-flex items-center gap-1.5 font-semibold text-[var(--hk-gold-light)] transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--hk-gold-light)]"
+              >
+                {partnerEntry.label} <ArrowRightIcon className="h-3.5 w-3.5" />
+              </Link>
+              <div ref={menuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen((current) => !current)}
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                  className="inline-flex min-h-10 items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3.5 py-1.5 text-sm font-semibold text-white transition hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                >
+                  <UserCircleIcon className="h-4 w-4" />
+                  <span className="max-w-28 truncate">{userLabel}</span>
+                  <ChevronDownIcon
+                    className={`h-4 w-4 transition-transform ${menuOpen ? "rotate-180" : ""}`}
+                  />
+                </button>
+                {menuOpen ? (
+                  <div
+                    role="menu"
+                    aria-label="Partner account menu"
+                    className="absolute right-0 top-[calc(100%+10px)] z-[60] w-64 overflow-hidden rounded-2xl border border-[var(--hk-border)] bg-white p-2 text-[var(--hk-ink)] shadow-[0_18px_45px_rgba(15,31,56,0.18)]"
+                  >
+                    <div className="border-b border-[var(--hk-border)] px-3 py-2.5">
+                      <p className="truncate text-sm font-bold text-[var(--hk-navy-strong)]">
+                        {appUser?.fullName || "Partner account"}
+                      </p>
+                      <p className="mt-0.5 truncate text-xs text-[var(--hk-muted)]">
+                        {appUser?.email || appUser?.phoneNumber || "Signed in"}
+                      </p>
+                    </div>
+                    <div className="py-1.5">
+                      <ProfileMenuLink
+                        href="/partner/onboarding"
+                        onSelect={() => setMenuOpen(false)}
+                        label="Your listings"
+                        description="Resume drafts or add a property"
+                      />
+                      <ProfileMenuLink
+                        href={partnerEntry.href}
+                        onSelect={() => setMenuOpen(false)}
+                        label={partnerEntry.label}
+                        description={partnerEntry.description}
+                      />
+                      <ProfileMenuLink
+                        href="/help"
+                        onSelect={() => setMenuOpen(false)}
+                        label="Partner help"
+                        description="Guides and support"
+                      />
+                    </div>
+                    <div className="border-t border-[var(--hk-border)] pt-1.5">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          void logout();
+                        }}
+                        className="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-red-700 hover:bg-red-50"
+                      >
+                        Log out
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          ) : (
+            <>
+              <span className="text-white/75">Already a partner?</span>
+              <Link
+                href="/partner/dashboard"
+                className="inline-flex items-center gap-2 font-bold text-[var(--hk-gold-light)] transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--hk-gold-light)]"
+              >
+                Sign in <ArrowRightIcon className="h-3.5 w-3.5" />
+              </Link>
+            </>
+          )}
         </nav>
       </div>
+
+      {mobileNavOpen ? (
+        <nav
+          aria-label="Mobile partner navigation"
+          className="border-t border-white/15 bg-[var(--hk-primary)] px-3 py-3 lg:hidden"
+        >
+          <div className="flex flex-col gap-1">
+            {showUser ? (
+              <>
+                <Link
+                  href={partnerEntry.href}
+                  onClick={() => setMobileNavOpen(false)}
+                  className="flex min-h-11 items-center justify-between rounded-lg px-3 text-sm font-bold text-[var(--hk-gold-light)] hover:bg-white/10"
+                >
+                  <span>{partnerEntry.label}</span>
+                  <ArrowRightIcon className="h-4 w-4" />
+                </Link>
+                <Link
+                  href="/partner/onboarding"
+                  onClick={() => setMobileNavOpen(false)}
+                  className="flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-white/90 hover:bg-white/10"
+                >
+                  Your listings
+                </Link>
+              </>
+            ) : (
+              <Link
+                href="/partner/dashboard"
+                onClick={() => setMobileNavOpen(false)}
+                className="flex min-h-11 items-center justify-between rounded-lg px-3 text-sm font-bold text-[var(--hk-gold-light)] hover:bg-white/10"
+              >
+                <span>Already a partner? Sign in</span>
+                <ArrowRightIcon className="h-4 w-4" />
+              </Link>
+            )}
+            {PARTNER_NAV_ITEMS.map((item) => (
+              <Link
+                key={item.label}
+                href={item.href}
+                onClick={() => setMobileNavOpen(false)}
+                className="flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-white/90 hover:bg-white/10"
+              >
+                {item.label}
+              </Link>
+            ))}
+            {showUser ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  void logout();
+                }}
+                className="mt-1 flex min-h-11 w-full items-center rounded-lg border-t border-white/15 px-3 pt-2 text-left text-sm font-semibold text-rose-300 hover:bg-white/10"
+              >
+                Log out
+              </button>
+            ) : null}
+          </div>
+        </nav>
+      ) : null}
     </header>
   );
 }

@@ -175,14 +175,6 @@ export function readiness(
       href: "/partner/rooms",
     })),
     ...photos.checks.map((c) => ({ ...c, href: "/partner/listing" })),
-    ...["pan", "government_id_front", "government_id_back"].map((kind) => ({
-      key: kind,
-      label: `Approved ${kind.replaceAll("_", " ")}`,
-      complete: documents.some(
-        (d) => d.documentType === kind && d.status === "approved",
-      ),
-      href: "/partner/onboarding",
-    })),
   ];
   return {
     checks,

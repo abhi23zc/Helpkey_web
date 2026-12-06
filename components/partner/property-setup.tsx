@@ -10,11 +10,13 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowRight,
+  ArrowUpDown,
   BadgeCheck,
   BedDouble,
   Building,
   Building2,
   CalendarClock,
+  Car,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -22,6 +24,8 @@ import {
   CircleCheck,
   CircleHelp,
   Clock,
+  ConciergeBell,
+  Droplets,
   Home,
   Hotel,
   ImageIcon,
@@ -33,13 +37,17 @@ import {
   Plus,
   Search,
   ShieldCheck,
+  Snowflake,
   Tag,
   Trash2,
   Trees,
   Upload,
   Users,
+  Utensils,
   Warehouse,
+  Wifi,
   X,
+  Zap,
 } from "lucide-react";
 import { formatPaise } from "@/lib/currency";
 import { loadGoogleMaps, placesLibrary } from "@/lib/google/maps-loader";
@@ -49,22 +57,23 @@ import {
   uploadPropertyPhoto,
   validateKycDocument,
   type KycDocumentType,
-  type PropertyPhotoCategory,
 } from "@/lib/partner/upload-client";
 
-import { propertyPhotoCategories, photoRequirements, isRoomPhoto } from "@/lib/partner/photo-requirements";
-import { PhotoChecklist, PhotoDetailsEditor } from "@/components/partner/photo-requirements";
+import { listingPhotoRequirements } from "@/lib/partner/photo-requirements";
+import { PhotoChecklist } from "@/components/partner/photo-requirements";
 
 const steps = [
   "Property type",
   "Location",
   "Property details",
-  "Rooms & rates",
   "Facilities",
   "Photos",
   "Verification",
   "Review",
 ];
+const stepIds = [1, 2, 3, 5, 6, 7, 8];
+const nextSetupStep = (step: number) => step === 3 ? 5 : Math.min(step + 1, 8);
+const displayStep = (step: number) => stepIds.indexOf(step === 4 ? 5 : step) + 1;
 const input =
   "mt-2.5 w-full rounded-2xl border border-slate-200/90 bg-white px-4.5 py-3.5 text-base sm:text-sm font-medium text-slate-900 shadow-[0_2px_4px_rgba(7,22,51,0.02)] outline-none transition-all placeholder:text-slate-400 focus:border-[#092442] focus:ring-4 focus:ring-[#092442]/10";
 const button =
@@ -79,19 +88,19 @@ const kycDocumentTypes = [
   {
     value: "pan",
     label: "PAN card",
-    required: true,
+    required: false,
     accept: ".jpg,.jpeg,.png,.pdf",
   },
   {
     value: "government_id_front",
     label: "Government ID front",
-    required: true,
+    required: false,
     accept: ".jpg,.jpeg,.png,.pdf",
   },
   {
     value: "government_id_back",
     label: "Government ID back",
-    required: true,
+    required: false,
     accept: ".jpg,.jpeg,.png,.pdf",
   },
   {
@@ -159,11 +168,12 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
       Number.isInteger(requested) && requested >= 1 && requested <= current
         ? requested
         : current;
-    setStep(target);
+    setStep(target === 4 ? 5 : target);
   };
 
   const goToStep = (nextStep: number) => {
-    const currentStep = listing?.property.onboarding?.currentStep ?? 1;
+    const storedStep = listing?.property.onboarding?.currentStep ?? 1;
+    const currentStep = storedStep === 4 ? 5 : storedStep;
     if (nextStep < 1 || nextStep > currentStep || saving) return;
     setStep(nextStep);
     router.replace(
@@ -194,7 +204,7 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
                 ...patch,
                 onboarding: {
                   ...(current.property.onboarding ?? {}),
-                  currentStep: Math.min(step + 1, 8),
+                  currentStep: nextSetupStep(step),
                   completedSteps: [
                     ...new Set([
                       ...(current.property.onboarding?.completedSteps ?? []),
@@ -206,7 +216,7 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
             }
           : current,
       );
-      const nextStep = Math.min(step + 1, 8);
+      const nextStep = nextSetupStep(step);
       setStep(nextStep);
       router.replace(
         `/partner/onboarding?propertyId=${propertyId}&step=${nextStep}`,
@@ -239,7 +249,7 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
                 ...current.property,
                 onboarding: {
                   ...(current.property.onboarding ?? {}),
-                  currentStep: Math.min(step + 1, 8),
+                  currentStep: nextSetupStep(step),
                   completedSteps: [
                     ...new Set([
                       ...(current.property.onboarding?.completedSteps ?? []),
@@ -251,7 +261,7 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
             }
           : current,
       );
-      const nextStep = Math.min(step + 1, 8);
+      const nextStep = nextSetupStep(step);
       setStep(nextStep);
       router.replace(
         `/partner/onboarding?propertyId=${propertyId}&step=${nextStep}`,
@@ -351,8 +361,8 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
   }
 
   const completedStepsCount =
-    listing.property.onboarding?.completedSteps?.length ??
-    Math.max(0, step - 1);
+    listing.property.onboarding?.completedSteps ? new Set<number>(listing.property.onboarding.completedSteps.filter((id: number) => stepIds.includes(id))).size :
+    Math.max(0, displayStep(step) - 1);
   const progressPercent = Math.round(
     (completedStepsCount / steps.length) * 100,
   );
@@ -365,7 +375,7 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
           <div className="flex items-center gap-3 sm:gap-4">
             <Link
               href="/partner/onboarding"
-              className="group flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-2 text-xs sm:text-sm font-bold text-[#092442] shadow-xs transition hover:border-[#092442] hover:bg-[#092442] hover:text-white"
+              className="group flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3 text-xs sm:px-3.5 sm:text-sm font-bold text-[#092442] shadow-xs transition hover:border-[#092442] hover:bg-[#092442] hover:text-white"
             >
               <ChevronLeft className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" />
               <span>Exit setup</span>
@@ -418,7 +428,7 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
             {/* Step Count Badge */}
             <div className="flex items-center gap-1.5 rounded-xl border border-amber-200/70 bg-amber-50/70 px-3 py-1.5 text-xs font-extrabold text-[#092442]">
               <span className="text-[#bb8525]">
-                Step {step} of {steps.length}
+                Step {displayStep(step)} of {steps.length}
               </span>
             </div>
 
@@ -432,7 +442,7 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
             {/* Help Link */}
             <Link
               href="/help"
-              className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs sm:text-sm font-semibold text-slate-700 shadow-xs transition hover:border-[#092442] hover:text-[#092442]"
+              className="flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs sm:text-sm font-semibold text-slate-700 shadow-xs transition hover:border-[#092442] hover:text-[#092442]"
             >
               <CircleHelp className="h-4 w-4 text-slate-500" />
               <span className="hidden sm:inline">Help</span>
@@ -445,14 +455,14 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
         aria-label="Listing setup steps"
         className="border-b border-[#ded8cf] bg-white"
       >
-        <ol className="mx-auto hidden max-w-[1240px] grid-cols-8 gap-1 px-4 py-4 sm:px-6 lg:grid lg:px-8">
+        <ol className="mx-auto hidden max-w-[1240px] grid-cols-7 gap-1 px-4 py-4 sm:px-6 lg:grid lg:px-8">
           {steps.map((label, index) => {
-            const number = index + 1;
+            const number = stepIds[index];
             const complete = Boolean(
               listing.property.onboarding?.completedSteps?.includes(number),
             );
             const available =
-              number <= (listing.property.onboarding?.currentStep ?? 1);
+              number <= ((listing.property.onboarding?.currentStep ?? 1) === 4 ? 5 : (listing.property.onboarding?.currentStep ?? 1));
             const active = number === step;
             return (
               <li key={label} className="relative min-w-0">
@@ -474,7 +484,7 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
                     {complete && !active ? (
                       <Check className="h-4 w-4" />
                     ) : (
-                      number
+                      index + 1
                     )}
                   </span>
                   <span
@@ -490,7 +500,7 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
         <div className="mx-auto flex max-w-[1240px] items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:hidden">
           <div>
             <p className="text-sm font-extrabold text-[#092442]">
-              Step {step} of {steps.length} · {steps[step - 1]}
+              Step {displayStep(step)} of {steps.length} · {steps[displayStep(step) - 1]}
             </p>
             <p className="mt-0.5 text-xs text-slate-500">
               {completedStepsCount} steps complete
@@ -506,32 +516,34 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
       </nav>
 
       {/* Main Content & Sidebar Grid */}
-      <div className="mx-auto grid w-full max-w-[1240px] flex-1 gap-8 px-4 py-6 sm:px-6 sm:py-8 lg:grid-cols-[minmax(0,1fr)_300px] lg:px-8">
-        <div>
-          <div className="mb-4 flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-[#bb8525]" />
-            <p className="text-[11px] font-extrabold uppercase tracking-[.22em] text-[#bb8525]">
-              Step {step} — {steps[step - 1]}
-            </p>
-          </div>
-          <section
-            aria-busy={saving}
-            className="rounded-3xl border border-[#ded8cf] bg-white p-7 shadow-[0_8px_30px_rgba(7,22,51,0.04)] sm:p-10 lg:p-12"
-          >
-            {body}
-          </section>
-          {note && (
-            <p
-              role="alert"
-              className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm leading-relaxed font-medium text-rose-900 shadow-xs"
-            >
-              {note}
-            </p>
-          )}
+      <div className="mx-auto w-full max-w-[1240px] flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+        <div className="mb-4 flex items-center gap-2">
+          <span className="h-2 w-2 rounded-full bg-[#bb8525]" />
+          <p className="text-[11px] font-extrabold uppercase tracking-[.22em] text-[#bb8525]">
+            Step {displayStep(step)} — {steps[displayStep(step) - 1]}
+          </p>
         </div>
 
-        {/* Sidebar Summary Card */}
-        <aside className="hidden h-fit rounded-2xl border border-[#ded8cf] bg-white p-6 shadow-[0_8px_30px_rgba(7,22,51,0.04)] lg:block">
+        <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
+          <div className="min-w-0">
+            <section
+              aria-busy={saving}
+              className="rounded-2xl border border-[#ded8cf] bg-white p-5 shadow-[0_8px_30px_rgba(7,22,51,0.04)] sm:rounded-3xl sm:p-8 lg:p-12"
+            >
+              {body}
+            </section>
+            {note && (
+              <p
+                role="alert"
+                className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm leading-relaxed font-medium text-rose-900 shadow-xs"
+              >
+                {note}
+              </p>
+            )}
+          </div>
+
+          {/* Sidebar Summary Card */}
+          <aside className="hidden h-fit rounded-2xl border border-[#ded8cf] bg-white p-6 shadow-[0_8px_30px_rgba(7,22,51,0.04)] lg:block">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <p className="text-[11px] font-extrabold uppercase tracking-[.18em] text-[#bb8525]">
               Your listing
@@ -582,6 +594,7 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
             </Link>
           </div>
         </aside>
+        </div>
       </div>
 
       {/* Bottom Navigation */}
@@ -592,7 +605,7 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
         <div className="mx-auto flex max-w-[1240px] items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
           <button
             type="button"
-            onClick={() => goToStep(Math.max(1, step - 1))}
+            onClick={() => goToStep(step === 5 ? 3 : Math.max(1, step - 1))}
             disabled={step === 1 || saving}
             className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-300/80 bg-white px-4 sm:px-5 text-sm font-extrabold text-[#092442] shadow-xs transition hover:border-[#092442] hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -1471,8 +1484,8 @@ function DetailsStep({
     const name = formValue(formData, "name");
     const description = formValue(formData, "description");
     const phoneDigits = formValue(formData, "phone").replace(/\D/g, "");
-    const publicPhone = phoneDigits ? `+91${phoneDigits}` : "";
-    const publicEmail = formValue(formData, "email");
+    const verificationPhone = phoneDigits ? `+91${phoneDigits}` : "";
+    const verificationEmail = formValue(formData, "email");
     const checkInTime = formValue(formData, "checkin");
     const checkOutTime = formValue(formData, "checkout");
     const floors = Number(formData.get("floors") ?? 0);
@@ -1489,11 +1502,11 @@ function DetailsStep({
       return;
     }
     if (!/^\d{10}$/.test(phoneDigits)) {
-      setMessage("Enter a valid 10-digit phone number.");
+      setMessage("Enter a 10-digit phone number for verification.");
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(publicEmail)) {
-      setMessage("Enter a valid public email address.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(verificationEmail)) {
+      setMessage("Enter a valid email address for verification.");
       return;
     }
     if (!checkInTime || !checkOutTime) {
@@ -1517,8 +1530,8 @@ function DetailsStep({
     await onSave({
       name,
       description,
-      publicPhone,
-      publicEmail: publicEmail.toLowerCase(),
+      verificationPhone,
+      verificationEmail: verificationEmail.toLowerCase(),
       checkInTime,
       checkOutTime,
       floors,
@@ -1567,16 +1580,22 @@ function DetailsStep({
           </p>
         </div>
 
-        <div className="grid gap-5 sm:grid-cols-2">
-          <PhoneField value={property.publicPhone} />
-          <Field
-            name="email"
-            label="Public email"
-            value={property.publicEmail}
-            type="email"
-            placeholder="reservations@example.com"
-          />
-        </div>
+        <section aria-labelledby="property-contact-heading" className="space-y-4">
+          <div>
+            <h2 id="property-contact-heading" className="text-base font-bold text-[#071633]">Verification contact details</h2>
+            <p className="mt-1 text-sm text-slate-600">Used only by Helpkey to verify your property—not shown to guests.</p>
+          </div>
+          <div className="grid gap-5 sm:grid-cols-2">
+            <PhoneField value={property.verificationPhone} />
+            <Field
+              name="email"
+              label="Email address"
+              value={property.verificationEmail}
+              type="email"
+              placeholder="reservations@example.com"
+            />
+          </div>
+        </section>
 
         <div className="grid gap-6 sm:grid-cols-2">
           <TimePickerField
@@ -1689,13 +1708,13 @@ function Heading({ title, text }: { title: string; text: string }) {
 }
 
 function PhoneField({ value }: { value?: any }) {
-  const digits = String(value ?? "")
-    .replace(/\D/g, "")
-    .replace(/^91/, "")
-    .slice(0, 10);
+  const rawDigits = String(value ?? "").replace(/\D/g, "");
+  const digits = (rawDigits.length === 12 && rawDigits.startsWith("91")
+    ? rawDigits.slice(2)
+    : rawDigits).slice(0, 10);
   return (
     <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 sm:text-xs">
-      Public phone
+      Phone number
       <div className="relative mt-2.5">
         <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4.5 text-base sm:text-sm font-medium normal-case tracking-normal text-slate-500">
           +91
@@ -3306,6 +3325,27 @@ function internalRateCode(rateName: string) {
   return code.length >= 2 ? `${code}_HK` : "STANDARD_HK";
 }
 
+const facilityIcons: Record<
+  string,
+  React.ComponentType<{ className?: string }>
+> = {
+  "Wi-Fi": Wifi,
+  "Air conditioning": Snowflake,
+  "Power backup": Zap,
+  "Hot water": Droplets,
+  Restaurant: Utensils,
+  "Room service": ConciergeBell,
+  Parking: Car,
+  Lift: ArrowUpDown,
+};
+
+const essentialFacilities = [
+  "Wi-Fi",
+  "Air conditioning",
+  "Power backup",
+  "Hot water",
+];
+
 const facilityGroups = [
   {
     title: "Essentials",
@@ -3346,91 +3386,174 @@ function Facilities({
   saving: boolean;
 }) {
   const [items, setItems] = useState(selected);
-  const [guestPolicies, setGuestPolicies] = useState(() => publicGuestPolicies({ childrenPolicy, petPolicy, smokingPolicy, identityRequirements, minimumCheckInAge, additionalHouseRules }));
+  const [guestPolicies, setGuestPolicies] = useState(() =>
+    publicGuestPolicies({
+      childrenPolicy,
+      petPolicy,
+      smokingPolicy,
+      identityRequirements,
+      minimumCheckInAge,
+      additionalHouseRules,
+    }),
+  );
+
+  const allEssentialsSelected = essentialFacilities.every((item) =>
+    items.includes(item),
+  );
+
+  const toggleAllEssentials = () => {
+    setItems((current) =>
+      allEssentialsSelected
+        ? current.filter((item) => !essentialFacilities.includes(item))
+        : [...new Set([...current, ...essentialFacilities])],
+    );
+  };
 
   return (
     <>
       <Heading
         title="Facilities and guest policies"
-        text="Choose what guests can expect, then set the key policies they need to know before booking."
+        text="Select the amenities your property offers, then set the house policies guests see before booking."
       />
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_280px]">
-        <div className="space-y-4">
-          {facilityGroups.map((group) => (
-            <fieldset
-              key={group.title}
-              className="rounded-xl border border-slate-200 bg-slate-50/60 p-4"
-            >
-              <legend className="px-1 text-sm font-extrabold text-[#071633]">
-                {group.title}
-              </legend>
-              <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                {group.description}
-              </p>
-              <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                {group.items.map((option) => {
-                  const checked = items.includes(option);
-                  return (
-                    <button
-                      type="button"
-                      key={option}
-                      role="checkbox"
-                      aria-checked={checked}
-                      disabled={saving}
-                      onClick={() =>
-                        setItems((current) =>
-                          checked
-                            ? current.filter((item) => item !== option)
-                            : [...current, option],
-                        )
-                      }
-                      className={`flex min-h-11 items-center gap-2 rounded-lg border px-3 text-left text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#092442] disabled:cursor-not-allowed disabled:opacity-60 ${checked ? "border-[#092442] bg-[#092442] text-white" : "border-slate-200 bg-white text-slate-700 hover:border-[#092442]"}`}
-                    >
-                      <span
-                        className={`grid h-5 w-5 place-items-center rounded border ${checked ? "border-white bg-white text-[#092442]" : "border-slate-300 bg-white"}`}
-                      >
-                        {checked ? (
-                          <Check className="h-3.5 w-3.5 stroke-[3]" />
-                        ) : null}
-                      </span>
-                      {option}
-                    </button>
-                  );
-                })}
-              </div>
-            </fieldset>
-          ))}
-        </div>
 
+      <div className="space-y-8">
+        {/* Section 1: Facilities */}
+        <section aria-labelledby="facilities-section-title" className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-extrabold uppercase tracking-[.18em] text-[#bb8525]">
+                Amenities
+              </p>
+              <h2
+                id="facilities-section-title"
+                className="mt-0.5 text-base font-extrabold text-[#071633]"
+              >
+                Property facilities
+              </h2>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span
+                aria-live="polite"
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-bold text-slate-700"
+              >
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                {items.length} selected
+              </span>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={toggleAllEssentials}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[#092442]/20 bg-white px-3 text-xs font-bold text-[#092442] transition hover:border-[#092442] hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {allEssentialsSelected
+                  ? "Clear essentials"
+                  : "Select all essentials"}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            {facilityGroups.map((group) => (
+              <fieldset
+                key={group.title}
+                className="rounded-2xl border border-slate-200/90 bg-slate-50/50 p-4 sm:p-5"
+              >
+                <div className="mb-3">
+                  <legend className="text-sm font-extrabold text-[#071633]">
+                    {group.title}
+                  </legend>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    {group.description}
+                  </p>
+                </div>
+
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {group.items.map((option) => {
+                    const checked = items.includes(option);
+                    const Icon = facilityIcons[option] ?? Check;
+                    return (
+                      <button
+                        type="button"
+                        key={option}
+                        role="checkbox"
+                        aria-checked={checked}
+                        disabled={saving}
+                        onClick={() =>
+                          setItems((current) =>
+                            checked
+                              ? current.filter((item) => item !== option)
+                              : [...current, option],
+                          )
+                        }
+                        className={`flex min-h-12 items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#092442] disabled:cursor-not-allowed disabled:opacity-60 ${
+                          checked
+                            ? "border-[#092442] bg-[#092442] text-white shadow-xs"
+                            : "border-slate-200 bg-white text-slate-700 hover:border-[#092442]/60 hover:bg-slate-50/70"
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <Icon
+                            className={`h-4 w-4 shrink-0 ${
+                              checked ? "text-amber-300" : "text-slate-500"
+                            }`}
+                          />
+                          <span className="truncate">{option}</span>
+                        </span>
+                        <span
+                          className={`grid h-5 w-5 shrink-0 place-items-center rounded border ${
+                            checked
+                              ? "border-white bg-white text-[#092442]"
+                              : "border-slate-300 bg-white"
+                          }`}
+                        >
+                          {checked ? (
+                            <Check className="h-3.5 w-3.5 stroke-[3]" />
+                          ) : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            ))}
+          </div>
+        </section>
+
+        {/* Section 2: Guest Policies (Full Width) */}
         <section
           aria-labelledby="guest-policies-title"
-          className="h-fit rounded-xl border border-[#ded8cf] bg-white p-4 shadow-[0_4px_16px_rgba(7,22,51,0.04)]"
+          className="space-y-4 border-t border-slate-200/80 pt-7"
         >
-          <p className="text-[11px] font-extrabold uppercase tracking-[.18em] text-[#bb8525]">
-            Guest policies
-          </p>
-          <h2
-            id="guest-policies-title"
-            className="mt-1 text-base font-extrabold text-[#071633]"
-          >
-            Set expectations clearly
-          </h2>
-          <p className="mt-1 text-xs leading-relaxed text-slate-500">
-            Guests see these requirements before their stay.
-          </p>
-          <GuestPolicyFields value={guestPolicies} onChange={setGuestPolicies} disabled={saving} />
+          <div>
+            <p className="text-[11px] font-extrabold uppercase tracking-[.18em] text-[#bb8525]">
+              Guest policies
+            </p>
+            <h2
+              id="guest-policies-title"
+              className="mt-0.5 text-base font-extrabold text-[#071633]"
+            >
+              Set expectations clearly
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-slate-500 sm:text-sm">
+              Guests see these requirements before they book.
+            </p>
+          </div>
+
+          <GuestPolicyFields
+            value={guestPolicies}
+            onChange={setGuestPolicies}
+            disabled={saving}
+          />
         </section>
       </div>
-      <div
-        className="mt-5 flex items-center gap-2 text-xs font-semibold text-slate-600"
-        aria-live="polite"
-      >
-        <span className="grid h-5 w-5 place-items-center rounded-full bg-emerald-100 text-emerald-700">
-          <Check className="h-3.5 w-3.5" />
-        </span>
-        {items.length}{" "}
-        {items.length === 1 ? "facility selected" : "facilities selected"}
-      </div>
+
+      {!items.length ? (
+        <p className="mt-6 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs font-semibold text-amber-900">
+          Select at least 1 facility above to continue to photos.
+        </p>
+      ) : null}
+
       <button
         type="button"
         data-step-primary
@@ -3441,24 +3564,27 @@ function Facilities({
             ...guestPolicies,
           })
         }
-        className="mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-slate-900 p-3 font-semibold text-white transition hover:bg-[#061633] disabled:cursor-not-allowed disabled:opacity-60"
+        className="mt-6 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#092442] px-5 py-3 text-sm font-extrabold text-white shadow-md transition hover:bg-[#061633] disabled:cursor-not-allowed disabled:opacity-50"
       >
         {saving ? (
           <>
-            <Loader2 className="h-4 w-4 animate-spin text-amber-300" /> Saving
-            facilities and policies...
+            <Loader2 className="h-4 w-4 animate-spin text-amber-300" />
+            <span>Saving facilities and policies...</span>
           </>
         ) : items.length ? (
-          "Save and continue to photos"
+          <>
+            <span>Save and continue to photos</span>
+            <ArrowRight className="h-4 w-4" />
+          </>
         ) : (
-          "Choose a facility to continue"
+          <span>Select at least 1 facility to continue</span>
         )}
       </button>
     </>
   );
 }
 
-type QueuedPhoto = { id: string; file: File; category: PropertyPhotoCategory; roomTypeId: string | null; previewUrl: string; status: "queued" | "hashing" | "uploading" | "finalizing" | "failed"; progress: number; error?: string };
+type QueuedPhoto = { id: string; file: File; previewUrl: string; status: "queued" | "hashing" | "uploading" | "finalizing" | "failed"; progress: number; error?: string };
 
 function PhotoStep({
   propertyId,
@@ -3471,25 +3597,20 @@ function PhotoStep({
   onChanged: () => Promise<void>;
   onContinue: () => Promise<void>;
 }) {
-  const [category, setCategory] = useState<PropertyPhotoCategory>("exterior");
-  const [roomTypeId, setRoomTypeId] = useState("");
   const [queue, setQueue] = useState<QueuedPhoto[]>([]);
   const [status, setStatus] = useState("");
   const [previewUrls, setPreviewUrls] = useState<Record<string, string>>({});
   const [dragging, setDragging] = useState(false);
   const [continuing, setContinuing] = useState(false);
   const [coverPendingId, setCoverPendingId] = useState<string | null>(null);
+  const [coverError, setCoverError] = useState("");
   const [removingId, setRemovingId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  // IDs uploaded during this session already showed a local thumbnail while in
-  // the queue; they don't need a signed R2 preview afterwards. Combined with a
-  // per-id fetched set, this avoids re-signing on every listing.media change.
-  const sessionUploadedIds = useRef<Set<string>>(new Set());
   const fetchedPreviewIds = useRef<Set<string>>(new Set());
   const photos = listing.media.filter(
     (asset) => asset.kind === "property_image",
   );
-  const photoCheck = photoRequirements(listing.media, listing.roomTypes, listing.property.coverMediaId);
+  const photoCheck = listingPhotoRequirements(listing.media, listing.property.coverMediaId);
   const photoCount = photoCheck.photos.length;
   const activeUploads = queue.filter(
     (item) => !["failed"].includes(item.status),
@@ -3501,14 +3622,11 @@ function PhotoStep({
     );
 
   useEffect(() => {
-    // Only sign previews for pre-existing photos that still lack a published
-    // imageUrl, were not uploaded in this session, and haven't been fetched
-    // already. Debounced so a burst of finalizes triggers a single request.
+    // Sign private previews in batches after uploads or when resuming a draft.
     const missing = photos
       .filter(
         (asset) =>
           !asset.imageUrl &&
-          !sessionUploadedIds.current.has(asset.id) &&
           !fetchedPreviewIds.current.has(asset.id),
       )
       .map((asset) => asset.id);
@@ -3562,15 +3680,13 @@ function PhotoStep({
     });
     try {
       updateQueueItem(item.id, { status: "uploading", progress: 1 });
-      const finalized = await uploadPropertyPhoto(
+      await uploadPropertyPhoto(
         propertyId,
         item.file,
-        item.category,
+        "additional",
         (progress) => updateQueueItem(item.id, { progress }),
-        item.roomTypeId,
+        null,
       );
-      // Remember this id so the preview effect never re-signs it after finalize.
-      if (finalized?.mediaId) sessionUploadedIds.current.add(finalized.mediaId);
       updateQueueItem(item.id, { status: "finalizing", progress: 100 });
       await onChanged();
       URL.revokeObjectURL(item.previewUrl);
@@ -3597,13 +3713,10 @@ function PhotoStep({
 
   const addFiles = (files: File[]) => {
     if (!files.length) return;
-    if (isRoomPhoto(category) && !roomTypeId) { setStatus("Choose a room type before uploading bedroom or bathroom photos."); return; }
     const next = files.map(
       (file, index): QueuedPhoto => ({
         id: `${Date.now()}-${index}-${file.name}`,
         file,
-        category,
-        roomTypeId: isRoomPhoto(category) ? roomTypeId : null,
         previewUrl: URL.createObjectURL(file),
         status:
           allowedPropertyPhotoTypes.has(file.type) &&
@@ -3644,13 +3757,20 @@ function PhotoStep({
   };
   const setCover = async (mediaId: string) => {
     setCoverPendingId(mediaId);
+    setCoverError("");
     try {
-      await postJson(`/api/partner/properties/${propertyId}/media/${mediaId}`, {
-        makeCover: true,
+      const response = await fetch(`/api/partner/properties/${propertyId}/media/${mediaId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ makeCover: true }),
       });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(customerMessage(body?.error, "Could not update your main photo. Please try again."));
+      }
       await onChanged();
     } catch (error) {
-      setStatus(uploadErrorMessage(error));
+      setCoverError(error instanceof TypeError ? "Could not connect. Check your connection and try again." : error instanceof Error && !(error instanceof SyntaxError) ? error.message : "Could not update your main photo. Please try again.");
     } finally {
       setCoverPendingId(null);
     }
@@ -3681,51 +3801,12 @@ function PhotoStep({
     <>
       <Heading
         title="Add property photos"
-        text={`Add an exterior photo and bedroom and bathroom photos for each room type. You need at least ${photoCheck.minimum} photos in total (more rooms need more photos). Choose your cover separately. Photos stay private until approved.`}
+        text="Add at least three photos of your hotel, then choose a main photo. This is the first photo guests will see. Photos stay private until approved."
       />
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Left Column: Upload Box & Actions */}
         <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-xs font-semibold text-slate-700">
-                Photo category
-                <select
-                  value={category}
-                  disabled={activeUploads > 0}
-                  onChange={(event) =>
-                    setCategory(event.target.value as PropertyPhotoCategory)
-                  }
-                  className={`mt-1.5 ${input}`}
-                >
-                  {propertyPhotoCategories.map((item) => (
-                    <option key={item.value} value={item.value}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {isRoomPhoto(category) && (
-                <label className="block text-xs font-semibold text-slate-700">
-                  Room type
-                  <select
-                    aria-label="Photo room type"
-                    value={roomTypeId}
-                    disabled={activeUploads > 0}
-                    onChange={(event) => setRoomTypeId(event.target.value)}
-                    className={`mt-1.5 ${input}`}
-                  >
-                    <option value="">Choose room type</option>
-                    {listing.roomTypes.map((room) => (
-                      <option key={room.id} value={room.id}>
-                        {room.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-            </div>
-
             <div
               aria-label="Photo upload drop zone"
               onDragOver={(event) => {
@@ -3845,6 +3926,7 @@ function PhotoStep({
                     <button
                       type="button"
                       onClick={() => removeQueued(item)}
+                      disabled={item.status !== "failed"}
                       className="p-1 text-slate-400 hover:text-rose-600"
                       aria-label={`Remove ${item.file.name}`}
                     >
@@ -3904,10 +3986,11 @@ function PhotoStep({
           </div>
           <p className="mt-1.5 text-xs text-slate-600">
             {photoCheck.complete
-              ? "All required photos and cover photo are ready."
-              : "Complete the checklist below. You can assign category/room after uploading."}
+              ? "All required photos and your main photo are ready."
+              : "Complete the checklist below to continue."}
           </p>
           <PhotoChecklist
+            listingOnly
             photos={listing.media}
             rooms={listing.roomTypes}
             coverMediaId={listing.property.coverMediaId}
@@ -3923,7 +4006,7 @@ function PhotoStep({
               Uploaded photos ({photos.length})
             </h3>
             <p className="text-xs text-slate-500">
-              Manage category, room type assignments, and select your primary cover photo.
+              Choose a main photo to show guests first. You can change it anytime.
             </p>
           </div>
           {photoCheck.complete && (
@@ -3933,12 +4016,17 @@ function PhotoStep({
           )}
         </div>
 
+        {coverError && (
+          <p role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+            {coverError}
+          </p>
+        )}
         <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
           {photos.length ? (
             photos.map((asset) => (
               <article
                 key={asset.id}
-                className="group flex flex-col justify-between overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-xs transition hover:shadow-md hover:border-slate-300"
+                className={`group flex flex-col justify-between overflow-hidden rounded-xl border bg-white shadow-xs transition hover:shadow-md ${listing.property.coverMediaId === asset.id ? "border-emerald-600 ring-2 ring-emerald-100" : "border-slate-200/90 hover:border-slate-300"}`}
               >
                 <div>
                   <div className="relative aspect-[4/3] bg-slate-100 overflow-hidden">
@@ -3959,9 +4047,9 @@ function PhotoStep({
                       </div>
                     )}
                     <div className="absolute left-2 top-2 flex flex-wrap items-center gap-1.5">
-                      {asset.isCover && (
+                      {listing.property.coverMediaId === asset.id && (
                         <span className="rounded-md bg-[#c89b3c] px-2 py-0.5 text-[10px] font-bold text-[#071633] shadow-sm">
-                          Cover
+                          Main photo
                         </span>
                       )}
                       <span
@@ -3983,26 +4071,26 @@ function PhotoStep({
                   </div>
 
                   {/* Actions Bar right underneath the image without covering it */}
-                  <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-2.5 py-1.5">
-                    {asset.isCover ? (
-                      <span className="text-[11px] font-semibold text-[#092442]">
-                        Primary cover
+                  <div className="flex items-center gap-2 border-b border-slate-100 bg-slate-50/70 p-2">
+                    {listing.property.coverMediaId === asset.id ? (
+                      <span className="flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-50 px-2 text-xs font-bold text-emerald-800">
+                        <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Main photo selected
                       </span>
                     ) : (
                       <button
                         type="button"
                         disabled={coverPendingId !== null}
                         onClick={() => void setCover(asset.id)}
-                        className="text-[11px] font-semibold text-slate-700 hover:text-[#092442] hover:underline disabled:opacity-50"
+                        className="min-h-10 flex-1 rounded-lg border border-slate-300 bg-white px-2 text-xs font-bold text-[#092442] transition hover:border-[#092442] hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#092442] disabled:opacity-50"
                       >
-                        {coverPendingId === asset.id ? "Setting…" : "Make cover"}
+                        {coverPendingId === asset.id ? "Saving…" : "Choose as main photo"}
                       </button>
                     )}
                     <button
                       type="button"
                       disabled={removingId !== null}
                       onClick={() => void removeSaved(asset.id)}
-                      className="p-1 text-slate-400 transition hover:text-rose-600 disabled:opacity-50"
+                      className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#092442] disabled:opacity-50"
                       aria-label="Remove photo"
                       title="Delete photo"
                     >
@@ -4015,22 +4103,13 @@ function PhotoStep({
                   </div>
                 </div>
 
-                <div className="p-2.5">
-                  <PhotoDetailsEditor
-                    key={`${asset.id}_${asset.category}_${asset.roomTypeId}`}
-                    propertyId={propertyId}
-                    photo={asset}
-                    rooms={listing.roomTypes}
-                    onSaved={onChanged}
-                  />
-                </div>
               </article>
             ))
           ) : (
             <div className="col-span-full rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-8 text-center">
               <Upload className="mx-auto h-8 w-8 text-slate-300" />
               <p className="mt-2 text-sm font-semibold text-slate-700">No photos uploaded yet</p>
-              <p className="text-xs text-slate-500">Upload your exterior and room photos to see them here.</p>
+              <p className="text-xs text-slate-500">Upload hotel photos to see them here.</p>
             </div>
           )}
         </div>
@@ -4062,12 +4141,6 @@ function KycStep({
   const [dragging, setDragging] = useState<KycDocumentType | null>(null);
   const [continuing, setContinuing] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);
-  const documentSet = new Set(
-    listing.documents.map((item) => item.documentType),
-  );
-  const requiredMissing = kycDocumentTypes.filter(
-    (item) => item.required && !documentSet.has(item.value),
-  ).length;
 
   const handleFile = async (
     documentType: KycDocumentType,
@@ -4138,8 +4211,8 @@ function KycStep({
   return (
     <>
       <Heading
-        title="Verify your identity"
-        text="Upload PAN and government ID front and back before submission. JPG, PNG, or PDF · up to 10 MB · stored privately."
+        title="Verification documents (optional)"
+        text="You can upload these documents now or continue without them. JPG, PNG, or PDF · up to 10 MB each · stored privately."
       />
       <div className="space-y-3">
         {kycDocumentTypes.map((item) => {
@@ -4281,7 +4354,6 @@ function KycStep({
         data-step-primary
         disabled={
           Boolean(upload && upload.stage !== "failed") ||
-          requiredMissing > 0 ||
           continuing
         }
         onClick={async () => {
@@ -4298,8 +4370,6 @@ function KycStep({
           <>
             <Loader2 className="h-4 w-4 animate-spin" /> Saving verification…
           </>
-        ) : requiredMissing > 0 ? (
-          `Upload ${requiredMissing} required document${requiredMissing === 1 ? "" : "s"} to continue`
         ) : (
           "Continue to review"
         )}
@@ -4317,24 +4387,18 @@ function Review({
   onSubmit: () => Promise<void>;
   onFix: (step: number) => void;
 }) {
-  const docs = new Set(
-    listing.documents.map((document) => document.documentType),
-  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-  const roomIdsWithRates = new Set(
-    listing.ratePlans
-      .filter((rate) => rate.status === "active" && eligiblePricing(rate) && rate.cancellationPolicyId)
-      .map((rate) => rate.roomTypeId),
-  );
   const rows: Array<[string, boolean, number]> = [
     [
       "Property details",
       Boolean(
+        listing.property.name &&
         listing.property.description &&
         listing.property.checkInTime &&
         listing.property.checkOutTime &&
-        listing.property.publicPhone,
+        listing.property.verificationPhone &&
+        listing.property.verificationEmail,
       ),
       3,
     ],
@@ -4348,21 +4412,7 @@ function Review({
       Boolean(listing.property.amenityIds?.length),
       5,
     ],
-    [
-      "Rooms, prices and cancellation",
-      listing.roomTypes.length > 0 &&
-        listing.policies.length > 0 &&
-        listing.roomTypes.every((room) => roomIdsWithRates.has(room.id)),
-      4,
-    ],
-    ["Required photos and cover", photoRequirements(listing.media, listing.roomTypes, listing.property.coverMediaId).complete, 6],
-    [
-      "Identity documents",
-      ["pan", "government_id_front", "government_id_back"].every((item) =>
-        docs.has(item),
-      ),
-      7,
-    ],
+    ["Required photos and cover", listingPhotoRequirements(listing.media, listing.property.coverMediaId).complete, 6],
   ];
   const complete = rows.every(([, isComplete]) => isComplete);
 
@@ -4439,15 +4489,4 @@ function Review({
       </button>
     </>
   );
-}
-
-async function postJson(url: string, body: unknown) {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const json = await response.json();
-  if (!response.ok) throw new Error(json.error ?? "Request failed.");
-  return json;
 }

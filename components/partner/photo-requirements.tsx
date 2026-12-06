@@ -1,12 +1,12 @@
 "use client";
 import { useState } from "react";
-import { isRoomPhoto, photoRequirements, propertyPhotoCategories, type PhotoRequirementAsset, type PhotoRequirementRoom, type PropertyPhotoCategory } from "@/lib/partner/photo-requirements";
+import { isRoomPhoto, photoRequirements, listingPhotoRequirements, propertyPhotoCategories, type PhotoRequirementAsset, type PhotoRequirementRoom, type PropertyPhotoCategory } from "@/lib/partner/photo-requirements";
 import { requestJson } from "@/lib/partner/upload-client";
 
 import { CheckCircle2, Circle, Loader2 } from "lucide-react";
 
-export function PhotoChecklist({ photos, rooms, coverMediaId }: { photos: PhotoRequirementAsset[]; rooms: PhotoRequirementRoom[]; coverMediaId?: string | null }) {
-  const requirements = photoRequirements(photos, rooms, coverMediaId);
+export function PhotoChecklist({ photos, rooms, coverMediaId, listingOnly = false }: { photos: PhotoRequirementAsset[]; rooms: PhotoRequirementRoom[]; coverMediaId?: string | null; listingOnly?: boolean }) {
+  const requirements = listingOnly ? listingPhotoRequirements(photos, coverMediaId) : photoRequirements(photos, rooms, coverMediaId);
   return (
     <ul className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200/90 bg-white shadow-sm overflow-hidden text-xs" aria-label="Photo requirements">
       {requirements.checks.map((check) => (
@@ -65,7 +65,7 @@ export function PhotoDetailsEditor({ propertyId, photo, rooms, onSaved }: { prop
             disabled={saving}
             className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-normal text-slate-800 shadow-sm transition focus:border-[#092442] focus:outline-none focus:ring-1 focus:ring-[#092442]"
           >
-            <option value="">Choose room type</option>
+            <option value="">Assign later</option>
             {rooms.map((room) => (
               <option key={room.id} value={room.id}>
                 {room.name}
@@ -77,7 +77,7 @@ export function PhotoDetailsEditor({ propertyId, photo, rooms, onSaved }: { prop
       {dirty && (
         <button
           type="button"
-          disabled={saving || (roomPhoto && !roomTypeId)}
+          disabled={saving}
           className="mt-1.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#092442] px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#061633] disabled:cursor-not-allowed disabled:opacity-50"
           onClick={async () => {
             setSaving(true);
@@ -85,7 +85,7 @@ export function PhotoDetailsEditor({ propertyId, photo, rooms, onSaved }: { prop
             try {
               await requestJson(
                 `/api/partner/properties/${propertyId}/media/${photo.id}`,
-                { category: category as PropertyPhotoCategory, roomTypeId: roomPhoto ? roomTypeId : null },
+                { category: category as PropertyPhotoCategory, roomTypeId: roomPhoto ? roomTypeId || null : null },
                 "PATCH"
               );
               await onSaved();

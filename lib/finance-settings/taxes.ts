@@ -5,7 +5,7 @@ const money = z.number().int().min(0).max(1_000_000_000);
 const band = z.object({
   fromPaise: money, toPaiseExclusive: money.nullable(),
   basisPoints: z.number().int().min(0).max(10_000),
-  components: z.array(z.object({ name: z.string().trim().min(1).max(50), basisPoints: z.number().int().min(0).max(10_000) }).strict()).min(1).max(4),
+  components: z.array(z.object({ name: z.string().trim().min(1).max(50), basisPoints: z.number().int().min(0).max(10_000) }).strict()).min(1, "Choose the approved tax split.").max(4),
 }).strict().superRefine((v, ctx) => {
   if (v.toPaiseExclusive !== null && v.toPaiseExclusive <= v.fromPaise) ctx.addIssue({ code: "custom", message: "A band must end above its lower boundary." });
   if (v.components.reduce((n, c) => n + c.basisPoints, 0) !== v.basisPoints) ctx.addIssue({ code: "custom", message: "GST component rates must sum to the band rate." });
@@ -26,12 +26,13 @@ export const taxCategorySchema = z.object({
 });
 export const taxRuleSchema = z.object({
   version: z.string().trim().min(1).max(100),
-  approvalReference: z.string().trim().min(3).max(200),
+  approvalReference: z.string().trim().min(3, "Enter an accountant approval reference of at least 3 characters.").max(200),
   effectiveFrom: z.iso.datetime(), effectiveUntil: z.iso.datetime().nullable(),
   registrationTreatment: z.enum(["registered", "unregistered", "exempt"]),
   supplyDetails: z.string().trim().min(3).max(500),
   amendmentDateBasis: z.enum(["original_supply", "amended_supply"]),
   categories: z.array(taxCategorySchema).min(1).max(100),
+  unclassifiedAddOnsUntaxed: z.literal(true).optional(),
 }).strict().superRefine((v, ctx) => {
   if (v.effectiveUntil && Date.parse(v.effectiveUntil) <= Date.parse(v.effectiveFrom)) ctx.addIssue({ code: "custom", message: "The effective end must follow the start." });
   if (new Set(v.categories.map(c => c.id)).size !== v.categories.length) ctx.addIssue({ code: "custom", message: "Tax category identifiers must be unique." });

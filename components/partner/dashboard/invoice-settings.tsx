@@ -15,7 +15,7 @@ import {
   Lock,
   RotateCcw,
 } from "lucide-react";
-import { apiFetch } from "@/lib/api/client";
+import { ApiClientError, apiFetch } from "@/lib/api/client";
 import type { InvoiceSettings } from "@/lib/partner/invoices/domain";
 import type { readSettings } from "@/lib/partner/invoices/service";
 import {
@@ -152,6 +152,7 @@ function SettingsForm({
   const [revision, setRevision] = useState(restored?.revision ?? data.revision);
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -161,9 +162,14 @@ function SettingsForm({
   const invoicePreview = `${draft.invoiceSeries || "INV"}/${fyCode}/${draft.invoiceStart || 1}`;
   const creditPreview = `${draft.creditSeries || "CN"}/${fyCode}/${draft.creditStart || 1}`;
 
+  function fieldError(key: string) {
+    return fieldErrors[key]?.[0];
+  }
+
   function update(value: InvoiceSettings) {
     setDraft(value);
     setNotice("");
+    setFieldErrors({});
     try {
       sessionStorage.setItem(storage, JSON.stringify({ draft: value, revision }));
     } catch {
@@ -181,6 +187,7 @@ function SettingsForm({
     setRevision(data.revision);
     setHasDraftBanner(false);
     setError("");
+    setFieldErrors({});
     setNotice("Unsaved local draft discarded.");
   }
 
@@ -274,6 +281,7 @@ function SettingsForm({
               e.preventDefault();
               setBusy(true);
               setError("");
+              setFieldErrors({});
               setNotice("");
               try {
                 await apiFetch(base, {
@@ -292,6 +300,11 @@ function SettingsForm({
                 setConfirmed(false);
                 setNotice("Invoice settings saved.");
               } catch (cause) {
+                setFieldErrors(
+                  cause instanceof ApiClientError
+                    ? (cause.fieldErrors ?? {})
+                    : {},
+                );
                 setError(
                   cause instanceof Error ? cause.message : "Unable to save",
                 );
@@ -367,6 +380,11 @@ function SettingsForm({
                       })
                     }
                   />
+                  {fieldError("gstin") && (
+                    <span className="block text-xs font-medium text-rose-700">
+                      {fieldError("gstin")}
+                    </span>
+                  )}
                 </label>
 
                 <label className="space-y-1.5 text-sm font-medium text-[#061224] sm:col-span-2">
@@ -424,6 +442,11 @@ function SettingsForm({
                       update({ ...draft, stateCode: e.target.value })
                     }
                   />
+                  {fieldError("stateCode") && (
+                    <span className="block text-xs font-medium text-rose-700">
+                      {fieldError("stateCode")}
+                    </span>
+                  )}
                 </label>
 
                 <label className="space-y-1.5 text-sm font-medium text-[#061224] sm:col-span-2">
@@ -505,6 +528,11 @@ function SettingsForm({
                       update({ ...draft, invoiceSeries: e.target.value })
                     }
                   />
+                  {fieldError("invoiceSeries") && (
+                    <span className="block text-xs font-medium text-rose-700">
+                      {fieldError("invoiceSeries")}
+                    </span>
+                  )}
                 </label>
 
                 <label className="space-y-1.5 text-sm font-medium text-[#061224]">

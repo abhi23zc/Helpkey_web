@@ -16,10 +16,16 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api/client";
+import type { previewFinance } from "@/lib/finance-settings/service";
+import { calculateSettlementCharges, roundedRatio } from "@/lib/finance-settings/calculations";
+import { BookingGstEditor, BookingGstSummary, sellerLabels } from "./booking-gst";
+import { PricePreview } from "./tax-rule-editor";
 import {
+  applicabilityMode,
   canonical,
   fieldNames,
   fields,
+  isBooleanField,
   policyErrors,
   resolvePolicy,
   type Field,
@@ -33,6 +39,7 @@ import {
   initialValue,
   labels,
 } from "./fields";
+import { SummaryApplicability } from "./applicability";
 
 const button =
   "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600 disabled:cursor-not-allowed disabled:opacity-50";
@@ -46,6 +53,7 @@ const sections = [
     description: "What Helpkey earns and which bookings it applies to.",
     icon: Percent,
     fields: [
+      "commissionEnabled",
       "commissionBasisPoints",
       "commissionBasis",
       "eligibleExtraCategories",
@@ -78,8 +86,8 @@ const sections = [
       "duesEnforcementEnabled",
     ],
   },
-  { id: "taxes", title: "Taxes", description: "Set up guest GST, then review settlement taxes separately.", icon: ShieldCheck, fields: ["taxTemplate", "hotelGstEnabled", "statutoryRules"] },
-  { id: "settlement", title: "Settlement charges", description: "Hotel settlement deductions, separate from guest-facing fees.", icon: Percent, fields: ["settlementCharges", "settlementChargesEnabled"] },
+  { id: "taxes", title: "Taxes", description: "Set up GST for rooms and paid add-ons.", icon: ShieldCheck, fields: ["globalGstEnabled", "globalGstRules", "taxTemplate", "hotelGstEnabled", "sellerTaxIdentity"] },
+  { id: "settlement", title: "Settlement charges", description: "Set up deductions from hotel settlements, including TCS and TDS.", icon: Percent, fields: ["settlementCharges", "settlementChargesEnabled", "statutoryRules"] },
 ] satisfies {
   id: string;
   title: string;
@@ -87,6 +95,11 @@ const sections = [
   icon: typeof Wallet;
   fields: Field[];
 }[];
+function fieldInScope(key: Field, propertyId: string | null, owner: boolean) {
+  if (key === "globalGstRules" || key === "globalGstEnabled") return !propertyId;
+  if (key === "sellerTaxIdentity") return Boolean(propertyId) && !owner;
+  return Boolean(propertyId) || !["hotelGstEnabled", "duesEnforcementEnabled", "paymentPolicyEnabled"].includes(key);
+}
 const hints: Partial<Record<Field, string>> = {
   settlementChargesEnabled: "Applies the saved charge rules to new bookings for this hotel.",
   commissionBasisPoints:
@@ -113,7 +126,7 @@ const hints: Partial<Record<Field, string>> = {
   duesGraceDays:
     "Whole days allowed by the dues policy. No automatic collection is triggered.",
 };
-const fieldExamples: Record<Field, string> = {
+const fieldExamples: Partial<Record<Field, string>> = {
   commissionBasisPoints:
     "Example: At 10%, a ₹2,000 eligible room charge gives Helpkey ₹200 commission.",
   commissionBasis:
@@ -125,13 +138,13 @@ const fieldExamples: Record<Field, string> = {
   directCommission:
     "Example: Applies only if the hotel manually enters a reservation in the Helpkey console.",
   walkInCommission:
-    "Example: Set to 'Does not apply' if guests who walk into reception without booking online owe 0% commission.",
+    "Example: Turn off if guests who walk into reception without booking online owe 0% commission.",
   guestPaymentOptions:
     "Example: Select 'Full online payment' and 'Partial advance' to stop offering pay-at-hotel on Helpkey.",
   advance:
     "Example: Set 25% so a ₹4,000 booking collects ₹1,000 online at booking and ₹3,000 at check-in.",
   paymentPolicyEnabled:
-    "Example: Set to 'Applies' to enforce this hotel's allowed payment options on new Helpkey bookings.",
+    "Example: Turn on to enforce this hotel's allowed payment options on new Helpkey bookings.",
   payoutDelayDays:
     "Example: Set to 2 days so a guest checking out on 10 Nov becomes eligible for payout on 12 Nov.",
   payoutCycle:
@@ -147,9 +160,9 @@ const fieldExamples: Record<Field, string> = {
   duesGraceDays:
     "Example: Set 7 days so the hotel gets 7 days after crossing the dues limit before restrictions take effect.",
   duesEnforcementEnabled:
-    "Example: Set to 'Applies' to actively pause pay-at-hotel bookings when this hotel exceeds its dues limit.",
+    "Example: Turn on to actively pause pay-at-hotel bookings when this hotel exceeds its dues limit.",
   statutoryRules:
-    "Example: Stores your accountant's sign-off reference (e.g. 'ACC-2026-04') for TCS/TDS deductions.",
+    "Choose which TCS and TDS deductions need manual review. Unconfigured treatments go to manual review.",
   taxTemplate:
     "Enter your accountant-approved room and add-on tax rates. Check an example before saving. Version history is automatic.",
   hotelGstEnabled:
@@ -157,7 +170,7 @@ const fieldExamples: Record<Field, string> = {
   settlementCharges:
     "Example: Configure gateway fee (e.g. 2% of online collections) or commission GST deducted during settlement.",
   settlementChargesEnabled:
-    "Example: Set to 'Applies' so settlement charge deductions are calculated on new bookings for this hotel.",
+    "Example: Turn on so settlement charge deductions are calculated on new bookings for this hotel.",
 };
 
 function FieldHeadingWithInfo({
@@ -253,12 +266,27 @@ function FinanceWorkspaceContent({
   const [data, setData] = useState<Workspace>();
   const [draft, setDraft] = useState<Record<string, unknown>>({});
   const [reason, setReason] = useState("");
+  const [reasonError, setReasonError] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [history, setHistory] = useState<History>();
   const [editing, setEditing] = useState<string | null>(null);
+  const [sellerTreatment, setSellerTreatment] = useState<keyof NonNullable<Policy["globalGstRules"]> | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+  const [checkingExample, setCheckingExample] = useState(false);
+  const [exampleAmount, setExampleAmount] = useState("2000");
+  const [preview, setPreview] = useState<Awaited<ReturnType<typeof previewFinance>>>();
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState("");
+  const modalBody = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (editing !== "taxes" || !modalBody.current) return;
+    modalBody.current.scrollTo({ top: 0, behavior: "instant" });
+    if (reviewing || checkingExample)
+      modalBody.current.querySelector<HTMLElement>("[data-gst-step]")?.focus({ preventScroll: true });
+  }, [editing, reviewing, checkingExample]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const historyLock = useRef(false);
@@ -266,11 +294,14 @@ function FinanceWorkspaceContent({
     Partial<Record<Field, string>>
   >({});
   const errorRef = useRef<HTMLDivElement>(null);
+  const reasonRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (error) errorRef.current?.focus();
   }, [error]);
   const pending = useRef<{ body: string; id: string } | null>(null);
   const saveLock = useRef(false);
+  const quickLock = useRef(false);
+  const [quickSaving, setQuickSaving] = useState<Field | null>(null);
   const dirty = !owner && !!data && canonical(draft) !== canonical(data.stored);
   useEffect(() => { onDirtyChange?.(dirty); return () => onDirtyChange?.(false); }, [dirty, onDirtyChange]);
   const dirtyRef = useRef(false);
@@ -279,8 +310,8 @@ function FinanceWorkspaceContent({
     dirtyRef.current = dirty;
   }, [dirty]);
   const load = useCallback(
-    async (afterSave = false) => {
-      setLoading(true);
+    async (afterSave = false, silent = false) => {
+      if (!silent) setLoading(true);
       setError("");
       try {
         const result = await apiFetch<Workspace>(url, { cache: "no-store" });
@@ -298,7 +329,7 @@ function FinanceWorkspaceContent({
               : "Unable to load finance settings.",
         );
       } finally {
-        setLoading(false);
+        if (!silent) setLoading(false);
       }
     },
     [url],
@@ -401,6 +432,33 @@ function FinanceWorkspaceContent({
       setHistoryLoading(false);
     }
   }
+  function validateTaxDraft() {
+    const errors: Partial<Record<Field, string>> = {};
+    for (const key of ["globalGstRules", "taxTemplate", "sellerTaxIdentity"] as const) {
+      if (!(key in draft)) continue;
+      const parsed = fields[key].safeParse(draft[key]);
+      if (parsed.success) continue;
+      const issue = parsed.error.issues[0];
+      const categoryIndex = issue.path.indexOf("categories");
+      const rangeIndex = issue.path.indexOf("bands");
+      const category = issue.path[categoryIndex + 1];
+      const range = issue.path[rangeIndex + 1];
+      const location = [
+        categoryIndex >= 0 && typeof category === "number" ? `Tax category ${category + 1}` : null,
+        rangeIndex >= 0 && typeof range === "number" ? `price range ${range + 1}` : null,
+      ].filter(Boolean).join(", ");
+      errors[key] = location ? `${location} · ${issue.message}` : issue.message;
+    }
+    if (draft.globalGstEnabled === true && !Object.keys((draft as Policy).globalGstRules ?? {}).length)
+      errors.globalGstEnabled = "Add a seller rule before turning on global GST.";
+    if (draft.hotelGstEnabled === true && !draft.taxTemplate)
+      errors.hotelGstEnabled = "Add a room GST rate and its approval reference before using a hotel-specific rule.";
+    setFieldErrors(errors);
+    const first = Object.values(errors)[0];
+    if (first) setError(first);
+    return !first;
+  }
+
   async function save() {
     if (!data || saveLock.current) return;
     setError("");
@@ -415,6 +473,8 @@ function FinanceWorkspaceContent({
       }
     setFieldErrors(errors);
     if (Object.keys(errors).length) {
+      setReviewing(false);
+      setCheckingExample(false);
       setEditing(
         sections.find((section) => section.fields.some((key) => errors[key]))
           ?.id ?? null,
@@ -422,10 +482,12 @@ function FinanceWorkspaceContent({
       setError("Review the highlighted settings.");
       return;
     }
-    const combined = { ...(propertyId ? data.global : {}), ...draft } as Policy;
+    const combined = propertyId ? resolvePolicy(data.global, draft as Policy).effective : draft as Policy;
     const invalid = policyErrors(combined);
     if (invalid.length) {
       const dependent: Partial<Record<Field, string>> = {};
+      if (combined.hotelGstEnabled && !combined.taxTemplate) dependent.hotelGstEnabled = "Add and approve a room GST rate before using a hotel-specific rule.";
+      if (combined.globalGstEnabled && !Object.keys(combined.globalGstRules ?? {}).length) dependent.globalGstEnabled = "Add at least one seller rule before turning on global GST.";
       if (
         combined.guestPaymentOptions?.includes("partial_advance") &&
         !combined.advance
@@ -456,7 +518,11 @@ function FinanceWorkspaceContent({
       return;
     }
     if (reason.trim().length < 3 || reason.trim().length > 500) {
-      setError("Enter a reason between 3 and 500 characters.");
+      if (editing === "taxes") {
+        setReasonError(true);
+        reasonRef.current?.focus();
+      }
+      else setError("Enter a reason between 3 and 500 characters.");
       return;
     }
     const body = JSON.stringify({
@@ -464,6 +530,7 @@ function FinanceWorkspaceContent({
       remove: fieldNames.filter((k) => k in data.stored && !(k in draft)),
       expectedRevision: data.revision,
       expectedGlobalRevision: data.globalRevision,
+      publishImmediately: editing === "taxes",
       reason: reason.trim(),
     });
     if (pending.current?.body !== body)
@@ -475,6 +542,7 @@ function FinanceWorkspaceContent({
         url,
         {
           method: "PATCH",
+          timeoutMs: 20000,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ...JSON.parse(body),
@@ -516,12 +584,17 @@ function FinanceWorkspaceContent({
     }
   }
   const values = data
-    ? owner
+    ? owner || !dirty
       ? data.values
-      : resolvePolicy(propertyId ? data.global : {}, draft as Policy).values
+      : propertyId ? { ...data.values, ...draft } : draft
     : {};
   function update(key: Field, value: unknown) {
-    setDraft((previous) => ({ ...previous, [key]: value }));
+    setDraft((previous) => {
+      const next = { ...previous };
+      if (value === undefined) delete next[key];
+      else next[key] = value;
+      return next;
+    });
     setNotice("");
     setFieldErrors((previous) => {
       const next = { ...previous };
@@ -542,6 +615,88 @@ function FinanceWorkspaceContent({
       delete next[key];
       return next;
     });
+  }
+  async function quickToggle(key: Field, next: boolean | undefined) {
+    if (!data || owner || quickLock.current || saveLock.current) return;
+    if (dirty) {
+      setNotice("");
+      setError(
+        "Save or discard your current changes before using the quick switch.",
+      );
+      return;
+    }
+    const nextStored: Policy = { ...data.stored };
+    if (next === undefined) {
+      if (!(key in nextStored)) return;
+      delete nextStored[key];
+    } else {
+      if (nextStored[key] === next) return;
+      Object.assign(nextStored, { [key]: next });
+    }
+    const combined = propertyId
+      ? resolvePolicy(data.global, nextStored).effective
+      : nextStored;
+    const invalid = policyErrors(combined);
+    if (invalid.length) {
+      setNotice("");
+      setError(invalid.join(" "));
+      return;
+    }
+    const action =
+      next === undefined
+        ? "returned to the global default"
+        : next
+          ? "turned on"
+          : "turned off";
+    const body = {
+      changes: nextStored,
+      remove: fieldNames.filter((k) => k in data.stored && !(k in nextStored)),
+      expectedRevision: data.revision,
+      expectedGlobalRevision: data.globalRevision,
+      reason: `Finance overview quick update: ${labels[key]} ${action}.`,
+    };
+    quickLock.current = true;
+    setQuickSaving(key);
+    setError("");
+    setNotice("");
+    try {
+      const result = await apiFetch<{ revision: number; changed: boolean }>(
+        url,
+        {
+          method: "PATCH",
+          timeoutMs: 20000,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...body, requestId: crypto.randomUUID() }),
+        },
+      );
+      const stored = nextStored;
+      const global = propertyId ? data.global : stored;
+      setData({
+        ...data,
+        ...resolvePolicy(global, propertyId ? stored : {}),
+        stored,
+        global,
+        revision: result.revision,
+        globalRevision: propertyId ? data.globalRevision : result.revision,
+      });
+      setDraft(stored);
+      setNotice(
+        result.changed
+          ? `${labels[key]} updated.`
+          : "No changes were needed.",
+      );
+      await load(true, true);
+      if (history) await readHistory();
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : "The quick update failed. Refresh and try again.",
+      );
+    } finally {
+      quickLock.current = false;
+      setQuickSaving(null);
+    }
   }
   const changedFields = data
     ? fieldNames.filter(
@@ -565,6 +720,7 @@ function FinanceWorkspaceContent({
       setFieldErrors({});
       pending.current = null;
     }
+    setReasonError(false);
     setEditing(null);
   }, [data, saving]);
 
@@ -605,6 +761,63 @@ function FinanceWorkspaceContent({
 
   const editingSection =
     !owner && editing ? sections.find((s) => s.id === editing) ?? null : null;
+  const guided = editing === "commission" || editing === "taxes" || editing === "settlement";
+  const parsedExample = /^\d{1,7}(\.\d{1,2})?$/.test(exampleAmount) ? Math.round(Number(exampleAmount) * 100) : null;
+  const examplePolicy = values as Policy;
+  const taxExample = propertyId
+    ? draft.hotelGstEnabled === true ? (draft as Policy).taxTemplate : undefined
+    : sellerTreatment ? (draft as Policy).globalGstRules?.[sellerTreatment] : undefined;
+  const hasExample = editing !== "taxes" || Boolean(taxExample);
+  const exampleCommission = parsedExample === null || !Number.isInteger(examplePolicy.commissionBasisPoints)
+    ? null : examplePolicy.commissionEnabled === false || examplePolicy.marketplaceCommission === false
+      ? 0 : roundedRatio(parsedExample, examplePolicy.commissionBasisPoints!);
+  const exampleCharges = fields.settlementCharges.safeParse(examplePolicy.settlementCharges);
+  const chargeExample = editing === "settlement" && checkingExample && exampleCharges.success && parsedExample !== null
+    ? calculateSettlementCharges(exampleCharges.data, {
+        source: "marketplace", commission: exampleCommission, eligible_pre_tax: parsedExample,
+        online_collections: parsedExample, refundedOnlinePaise: 0,
+      }) : null;
+  async function checkPreview(afterHotelId?: string) {
+    if (!guided || previewLoading) return;
+    setPreviewLoading(true);
+    setPreviewError("");
+    try {
+      const result = await apiFetch<Awaited<ReturnType<typeof previewFinance>>>(url, {
+        method: "POST",
+        timeoutMs: 10000,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settings: draft, section: editing, afterHotelId }),
+      });
+      setPreview(previous => afterHotelId && previous
+        ? { ...result, hotels: [...previous.hotels, ...result.hotels] } : result);
+    } catch (error) {
+      setPreviewError(error instanceof Error ? error.message : "The hotel preview could not load.");
+    } finally {
+      setPreviewLoading(false);
+    }
+  }
+
+  const saveReasonField = dirty && (
+    <div className="rounded-xl border border-amber-200 bg-white p-4">
+      <label className="block text-sm font-semibold text-slate-900">
+        Reason for this save
+        <textarea
+          ref={reasonRef}
+          required
+          minLength={3}
+          className="mt-2 block min-h-20 w-full rounded-xl border border-slate-200 p-3 text-sm font-normal outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-100"
+          maxLength={500}
+          aria-invalid={reasonError || undefined}
+          aria-describedby={reasonError ? "gst-publish-reason-error" : undefined}
+          value={reason}
+          disabled={saving || loading}
+          onChange={(e) => { setReason(e.target.value); setReasonError(false); }}
+          placeholder="Briefly explain the agreement or change (3–500 characters)"
+        />
+      </label>
+      {reasonError && <p id="gst-publish-reason-error" role="alert" className="mt-2 text-sm text-rose-800">Enter a reason between 3 and 500 characters.</p>}
+    </div>
+  );
 
   const inactiveStored = data
     ? fieldNames.filter(
@@ -692,7 +905,7 @@ function FinanceWorkspaceContent({
             <p>
               {owner
                 ? "These terms describe your agreement. Payout availability is shown in Payouts."
-                : "Changes are saved only when you choose Save finance settings. Saving does not transfer money or automatically restrict bookings."}
+                : "Review and publish commercial changes when ready. Published terms apply to new bookings."}
             </p>
           </div>
         </>
@@ -733,6 +946,7 @@ function FinanceWorkspaceContent({
       )}
       {data && (
         <>
+          <div inert={Boolean(editingSection)} aria-hidden={editingSection ? true : undefined} className="space-y-4">
           {propertyId && (
             <p className="text-xs leading-5 text-slate-500">
               Inherited values follow future global updates. Hotel overrides
@@ -742,10 +956,22 @@ function FinanceWorkspaceContent({
           )}
           <div className="space-y-5">
             {sections.map((section) => {
+              if (section.id === "taxes") return <BookingGstSummary key={section.id} data={data} owner={owner} busy={saving || loading} onEdit={treatment => {
+                setError("");
+                setNotice("");
+                setReviewing(false);
+                setCheckingExample(false);
+                setPreview(undefined);
+                setPreviewError("");
+                setSellerTreatment(treatment);
+                setEditing("taxes");
+              }} />;
               const Icon = section.icon;
+              const terms = section.id === "commission" || section.id === "settlement"
+                ? data.commercialTerms?.[section.id] : undefined;
               const visible = section.fields.filter(
                 (key) =>
-                  (propertyId || !["hotelGstEnabled", "duesEnforcementEnabled", "paymentPolicyEnabled", "settlementChargesEnabled", "statutoryRules"].includes(key)) && (activeField(key, values as Policy) || !!fieldErrors[key]),
+                  fieldInScope(key, propertyId, owner) && (activeField(key, values as Policy) || !!fieldErrors[key]),
               );
               return (
                 <article
@@ -768,6 +994,10 @@ function FinanceWorkspaceContent({
                         <p className="mt-0.5 max-w-md text-xs leading-5 text-slate-500">
                           {section.description}
                         </p>
+                        {propertyId && terms && <p className="mt-1 text-xs text-slate-600">
+                          {terms.source === "hotel" ? "Set by Helpkey for this hotel" : "Set by Helpkey globally"}
+                          {terms.publishedAt ? ` · Published ${new Date(terms.publishedAt).toLocaleDateString("en-IN")}` : ""}
+                        </p>}
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
@@ -776,10 +1006,16 @@ function FinanceWorkspaceContent({
                           type="button"
                           className={`${button} !min-h-9 !px-3.5 !text-xs`}
                           aria-label={`Edit ${section.title.toLowerCase()}`}
+                          aria-expanded={editing === section.id}
+                          aria-controls={editing === section.id ? "finance-edit-modal" : undefined}
                           disabled={saving || loading}
                           onClick={() => {
                             setError("");
                             setNotice("");
+                            setReviewing(false);
+                            setCheckingExample(false);
+                            setPreview(undefined);
+                            setPreviewError("");
                             setEditing(section.id);
                           }}
                         >
@@ -789,12 +1025,6 @@ function FinanceWorkspaceContent({
                       )}
                     </div>
                   </div>
-                  {section.id === "taxes" && data.taxIdentity && (
-                    <div className="border-b border-slate-100 px-5 py-3 text-xs text-slate-600 sm:px-6">
-                      <p>Invoice business details: {data.taxIdentity.legalName ?? "Business name missing — complete Invoice settings"}</p>
-                      <p>Registration: {data.taxIdentity.registration ?? "Missing — complete Invoice settings"} · GSTIN: {data.taxIdentity.gstin ?? (data.taxIdentity.registration === "unregistered" ? "Does not apply" : "Missing — complete Invoice settings")}</p>
-                    </div>
-                  )}
                   <div
                     id={`finance-fields-${section.id}`}
                     className="grid min-w-0 gap-x-8 px-5 sm:grid-cols-2 sm:px-6"
@@ -832,13 +1062,42 @@ function FinanceWorkspaceContent({
                                 {source === "overridden"
                                   ? "Hotel override"
                                   : source === "inherited"
-                                    ? "Using global settings"
+                                  ? "Using global settings"
                                     : "Not configured"}
                               </p>
                             )}
-                            <p className="break-words text-sm font-medium text-slate-900">
-                              {displayValue(key, values[key])}
-                            </p>
+                            {isBooleanField(key) ? (
+                              <SummaryApplicability
+                                label={labels[key]}
+                                value={
+                                  owner
+                                    ? data.effective[key] ?? values[key]
+                                    : values[key]
+                                }
+                                editable={!owner}
+                                saving={quickSaving === key}
+                                busy={quickSaving !== null}
+                                overridden={
+                                  Boolean(propertyId) &&
+                                  source === "overridden" &&
+                                  applicabilityMode(key, propertyId) ===
+                                    "inherit"
+                                }
+                                onToggle={(next) => void quickToggle(key, next)}
+                                onUseGlobal={() =>
+                                  void quickToggle(key, undefined)
+                                }
+                              />
+                            ) : (
+                              <p className="break-words text-sm font-medium text-slate-900">
+                                {displayValue(
+                                  key,
+                                  owner
+                                    ? data.effective[key] ?? values[key]
+                                    : values[key],
+                                )}
+                              </p>
+                            )}
                             {!activeField(key, values as Policy) && (
                               <p className="text-xs text-amber-800">
                                 Inactive — complete or remove this draft setting
@@ -854,9 +1113,10 @@ function FinanceWorkspaceContent({
               );
             })}
           </div>
+          </div>
           {editingSection && (
             <div
-              className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
+              className={`fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[1px] sm:items-center sm:p-4 ${editingSection.id === "taxes" ? "lg:px-8 xl:px-12" : ""}`}
               onClick={(e) => {
                 if (e.target === e.currentTarget) closeModal();
               }}
@@ -867,7 +1127,7 @@ function FinanceWorkspaceContent({
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="finance-edit-modal-title"
-                className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl"
+                className={`flex max-h-[92vh] w-full min-w-0 flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl ${editingSection.id === "taxes" ? "" : "max-w-3xl"}`}
               >
                 <div className="flex items-start justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4 sm:px-6">
                   <div className="flex items-start gap-3">
@@ -879,10 +1139,12 @@ function FinanceWorkspaceContent({
                         id="finance-edit-modal-title"
                         className="text-base font-semibold text-slate-900 sm:text-lg"
                       >
-                        Edit {editingSection.title}
+                        {editing === "taxes" && !propertyId ? sellerTreatment ? sellerLabels[sellerTreatment] : "Global GST rollout" : `Edit ${editingSection.title}`}
                       </h2>
                       <p className="mt-0.5 text-xs text-slate-500">
-                        {editingSection.description}
+                        {editing === "taxes"
+                          ? propertyId ? "Choose which rule this hotel uses for new bookings." : sellerTreatment ? "Set the approved GST for this registration group." : "Choose whether approved hotels can use global GST rules."
+                          : editingSection.description}
                       </p>
                     </div>
                   </div>
@@ -897,7 +1159,14 @@ function FinanceWorkspaceContent({
                   </button>
                 </div>
 
-                <div className="flex-1 space-y-4 overflow-y-auto bg-slate-50/50 p-4 sm:p-6">
+                <div ref={modalBody}
+                  className={`min-h-0 flex-1 space-y-5 scroll-pb-6 overflow-y-auto bg-slate-50/70 p-4 sm:p-6 ${editing === "taxes" ? "lg:p-8" : ""}`}
+>
+                  {guided && <p data-gst-step tabIndex={editing === "taxes" ? -1 : undefined} className="text-xs font-semibold text-slate-600" aria-live="polite">
+                    {reviewing ? `${hasExample ? "3 of 3" : "2 of 2"} · Review and publish`
+                      : checkingExample ? "2 of 3 · Check an example"
+                        : `1 of ${hasExample ? 3 : 2} · ${editing === "taxes" ? "Edit settings" : "Set the rule"}`}
+                  </p>}
                   {error && (
                     <div
                       role="alert"
@@ -910,18 +1179,86 @@ function FinanceWorkspaceContent({
                     </div>
                   )}
 
+                  {editing === "taxes" && reviewing && saveReasonField}
+                  {reviewing && (
+                    <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+                      <h3 className="text-sm font-semibold text-slate-900">Review your changes</h3>
+                      <p className="text-xs text-slate-600">{propertyId ? "These settings apply to this hotel." : "Enabled finance rules apply to all approved partner hotels."}</p>
+                      {changedFields.filter((key) => (editingSection.fields as readonly Field[]).includes(key)).map((key) => (
+                        <div key={key} className="border-t border-slate-100 pt-3 text-sm">
+                          <p className="font-medium text-slate-900">{labels[key]}</p>
+                          <p className="mt-1 text-slate-500">Before: {displayValue(key, data.stored[key])}</p>
+                          <p className="mt-1 text-slate-700">After: {displayValue(key, draft[key])}</p>
+                        </div>
+                      ))}
+                      <div className="border-t border-slate-100 pt-3">
+                        <h4 className="text-sm font-medium">Check a hotel rate</h4>
+                        <p className="mb-2 text-xs text-slate-500">Compare one active room rate per hotel using the proposed settings.</p>
+                        {preview?.hotels.map(item => {
+                          const money = (amount: number | null) => amount === null ? "Needs review" : `₹${(amount / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+                          return <div key={item.hotelId} className="border-b border-slate-100 py-2 text-sm">
+                            <strong>{item.hotel}</strong>{item.rate ? ` · ${item.rate}` : ""}
+                            {item.gstImpact && <p className="mt-1 text-xs font-medium text-slate-600">
+                              {item.gstImpact.source === "global"
+                                ? item.gstImpact.changed ? "Global GST rule changes" : "Uses global GST rule"
+                                : item.gstImpact.source === "hotel" ? "Hotel override"
+                                  : item.gstImpact.changed ? "Returns to current booking taxes" : "Keeps current booking taxes"}
+                            </p>}
+                            {item.blocker ? <p className="text-amber-800">{item.blocker}</p>
+                              : item.before !== null || item.after !== null
+                                ? <p className="text-slate-600">{money(item.before)} → {money(item.after)}</p>
+                                : <p className="text-slate-500">No active room price to compare</p>}
+                            {item.gstImpact?.review && <p className="mt-1 text-amber-800">Needs review · {item.gstImpact.review}</p>}
+                          </div>;
+                        })}
+                        {preview && !preview.hotels.length && <p className="py-2 text-sm text-slate-600">No matching hotels on this page.</p>}
+                        {previewError && <p role="status" className="py-2 text-sm text-rose-700">{previewError}</p>}
+                        {(!preview || preview.next) && <button type="button" className={button} disabled={previewLoading || saving}
+                          onClick={() => void checkPreview(preview?.next ?? undefined)}>
+                          {previewLoading ? "Checking…" : preview ? "Check more hotels" : "Check hotel rates"}
+                        </button>}
+                      </div>
+                    </div>
+                  )}
+                  {guided && checkingExample && !reviewing && (
+                    <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
+                      {editing === "taxes" ? (
+                        taxExample && <PricePreview rule={taxExample} />
+                      ) : <>
+                        <label className="block text-sm font-medium">Example marketplace room price before tax (₹)
+                          <input className="mt-2 block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2"
+                            inputMode="decimal" value={exampleAmount} onChange={event => setExampleAmount(event.target.value)} />
+                        </label>
+                        {editing === "commission" && <p aria-live="polite" className="text-sm">
+                          {exampleCommission === null ? "Enter a room price and a commission percentage." : `Commission on this room is ₹${(exampleCommission / 100).toLocaleString("en-IN")}.`}
+                        </p>}
+                        {editing === "settlement" && <div className="space-y-2 text-sm" aria-live="polite">
+                          <p>Assumes the guest pays the full amount online.</p>
+                          {chargeExample ? Object.entries(chargeExample).map(([key, result]) => (
+                            <p key={key}>{key === "commissionTax" ? "Commission tax" : key === "gatewayFees" ? "Gateway fees" : "Other adjustments"} · {
+                              result.amountPaise === undefined ? result.status === "unknown" ? "Needs review" : "Does not apply"
+                                : `₹${(result.amountPaise / 100).toLocaleString("en-IN")}`
+                            }</p>
+                          )) : <p>Enter a room price and configure settlement charges to see the amounts.</p>}
+                        </div>}
+                      </>}
+                    </div>
+                  )}
                   <fieldset
+                    hidden={reviewing || checkingExample}
+                    style={reviewing || checkingExample ? { display: "none" } : undefined}
                     disabled={saving || loading}
                     className={`grid min-w-0 gap-4 ${editingSection.id === "taxes" ? "grid-cols-1" : "lg:grid-cols-2"}`}
                   >
-                    {editingSection.fields
+                    {editing === "taxes" ? <BookingGstEditor data={data} draft={draft as Policy} treatment={sellerTreatment} fieldErrors={fieldErrors} update={update} /> : editingSection.fields
                       .filter(
                         (key) =>
-                          (propertyId || !["hotelGstEnabled", "duesEnforcementEnabled", "paymentPolicyEnabled", "settlementChargesEnabled", "statutoryRules"].includes(key)) &&
+                          fieldInScope(key, propertyId, owner) &&
                           (activeField(key, values as Policy) || !!fieldErrors[key]),
                       )
                       .map((key) => {
-                        const independent = ["hotelGstEnabled", "taxTemplate", "statutoryRules", "duesEnforcementEnabled", "paymentPolicyEnabled", "settlementChargesEnabled"].includes(key);
+                        const independent = ["taxTemplate", "sellerTaxIdentity", "duesEnforcementEnabled", "paymentPolicyEnabled"].includes(key);
+                        const inheritMode = applicabilityMode(key, propertyId) === "inherit";
                         const configured = key in draft;
                         const source = propertyId
                           ? data.provenance[key]
@@ -986,14 +1323,11 @@ function FinanceWorkspaceContent({
                                   {hints[key]}
                                 </p>
                               )}
-                              {configured ? (
+                              {inheritMode || configured ? (
                                 <FieldEditor
-                                  taxTemplate={propertyId ? data.global.taxTemplate : undefined}
-                                  savedTaxVersion={data.stored.taxTemplate?.version}
-                                  taxIdentity={data.taxIdentity}
-                                  timezone={data.timezone}
                                   name={key}
                                   value={draft[key]}
+                                  propertyId={propertyId}
                                   onChange={(v) => update(key, v)}
                                 />
                               ) : (
@@ -1011,23 +1345,25 @@ function FinanceWorkspaceContent({
                                   {fieldErrors[key]}
                                 </p>
                               )}
-                              <button
-                                type="button"
-                                className={
-                                  configured
-                                    ? "min-h-9 text-xs font-medium text-slate-500 underline decoration-slate-300 underline-offset-4 hover:text-slate-900 disabled:opacity-50"
-                                    : `${button} !min-h-9 !px-3 !text-xs`
-                                }
-                                onClick={() => toggle(key)}
-                              >
-                                {configured
-                                  ? propertyId
-                                    ? independent ? "Remove hotel configuration" : "Return to global default"
-                                    : "Remove configuration"
-                                  : propertyId
-                                    ? independent ? "Configure this hotel" : "Override this setting"
-                                    : "Configure"}
-                              </button>
+                              {!inheritMode && (
+                                <button
+                                  type="button"
+                                  className={
+                                    configured
+                                      ? "min-h-9 text-xs font-medium text-slate-500 underline decoration-slate-300 underline-offset-4 hover:text-slate-900 disabled:opacity-50"
+                                      : `${button} !min-h-9 !px-3 !text-xs`
+                                  }
+                                  onClick={() => toggle(key)}
+                                >
+                                  {configured
+                                    ? propertyId
+                                      ? independent ? "Remove hotel configuration" : "Return to global default"
+                                      : "Remove configuration"
+                                    : propertyId
+                                      ? independent ? "Configure this hotel" : "Override this setting"
+                                      : "Configure"}
+                                </button>
+                              )}
                             </div>
                           </Fragment>
                         );
@@ -1040,28 +1376,15 @@ function FinanceWorkspaceContent({
                       : editingSection.id === "payments"
                         ? "When hotel enforcement is active, rate plans must use permitted hotel options and the configured hotel advance. Saved bookings retain their terms."
                         : editingSection.id === "taxes"
-                          ? "Save your setup first. Turn on hotel GST after checking the tax categories on active room rates and paid add-ons. Existing bookings keep their saved taxes."
+                            ? "Published GST rules apply to new bookings. Existing bookings keep their saved taxes."
                           : editingSection.id === "settlement"
                             ? "Review the calculation base, booking sources and refund treatment for every charge. Save the settings after reviewing the examples."
                             : "Payouts remain manually prepared and confirmed. Dues enforcement activates independently per hotel and excludes older bookings."}{" "}
                     Changes remain a draft until saved.
                   </p>
 
-                  {dirty && (
-                    <div className="rounded-xl border border-amber-200 bg-white p-4">
-                      <label className="block text-sm font-semibold text-slate-900">
-                        Reason for this save
-                        <textarea
-                          className="mt-2 block min-h-20 w-full rounded-xl border border-slate-200 p-3 text-sm font-normal outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-100"
-                          maxLength={500}
-                          value={reason}
-                          disabled={saving || loading}
-                          onChange={(e) => setReason(e.target.value)}
-                          placeholder="Briefly explain the agreement or change (3–500 characters)"
-                        />
-                      </label>
-                    </div>
-                  )}
+
+                  {editing !== "taxes" && (reviewing || !guided) && saveReasonField}
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-3.5 sm:px-6">
@@ -1077,24 +1400,41 @@ function FinanceWorkspaceContent({
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      className={button}
+                      className={`${button} ${editing === "taxes" && (checkingExample || reviewing) ? "max-sm:!hidden" : ""}`}
                       disabled={saving || loading}
                       onClick={closeModal}
                     >
                       {dirty ? "Discard & close" : "Cancel"}
                     </button>
+                    {(reviewing || checkingExample) && <button type="button" className={button} disabled={saving || previewLoading} onClick={() => {
+                      if (reviewing) setReviewing(false);
+                      else setCheckingExample(false);
+                    }}>Back</button>}
                     <button
                       type="button"
                       className={primary}
                       disabled={!dirty || saving || loading}
-                      onClick={() => void save()}
+                      onClick={() => {
+                        if (editing === "taxes" && !reviewing) {
+                          setError("");
+                          if (!validateTaxDraft()) return;
+                        }
+                        if (reviewing || !guided) void save();
+                        else if (hasExample && !checkingExample) setCheckingExample(true);
+                        else {
+                          setPreview(undefined);
+                          setPreviewError("");
+                          setReviewing(true);
+                          if (editing === "taxes") void checkPreview();
+                        }
+                      }}
                     >
                       {saving ? (
                         <Loader2 className="size-4 animate-spin" />
                       ) : (
                         <CheckCircle2 className="size-4" />
                       )}
-                      {saving ? "Saving…" : "Save finance settings"}
+                      {saving ? "Saving…" : reviewing ? "Publish changes" : guided && (checkingExample || !hasExample) ? "Review changes" : guided ? "Check an example" : "Save finance settings"}
                     </button>
                   </div>
                 </div>

@@ -65,7 +65,7 @@ export type PmsStatus = {
   policyRevision?: number;
   adminDisabled: boolean;
   inventoryVerification?: { passed: boolean; checkedAt: string | null };
-  marketplace: { bookable: boolean; ownerPaused: boolean; reason: string };
+  marketplace: { bookable: boolean; ownerPaused: boolean; reason: string; activationRequired?: boolean; firstActivationPending?: boolean; approvalStatus?: string; rejectionReason?: string | null; canActivate?: boolean; activationBlock?: string | null; checks?: { id: string; href: string; permission: string; label: string; complete: boolean; reviewStatus?: "approved" | "pending" | "missing" }[] };
 };
 
 export type TeamData = {

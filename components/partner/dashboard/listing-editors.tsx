@@ -7,7 +7,7 @@ import Link from "next/link";
 import { eligiblePricing } from "@/lib/booking/duration-pricing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
-import { AlertTriangle, ArrowRight, ArrowUpRight, BedDouble, CheckCircle2, ChevronDown, ChevronUp, Loader2, MapPin, Navigation, Plus, Search, Shield } from "lucide-react";
+import { AlertTriangle, ArrowRight, ArrowUpRight, BedDouble, Check, CheckCircle2, ChevronDown, ChevronUp, Clock, Loader2, MapPin, Navigation, Plus, Search, Shield } from "lucide-react";
 import { requestJson, uploadErrorMessage, uploadKycDocument } from "@/lib/partner/upload-client";
 import { mapsLibrary, markerLibrary, placesLibrary } from "@/lib/google/maps-loader";
 import type { ListingMutations, ListingProperty, ListingResponse } from "./use-property-listing";
@@ -55,7 +55,11 @@ function Field({
   return (
     <label className="block text-xs font-semibold text-slate-700">
       {label}
-      {!required && <span className="ml-1 text-slate-400">(optional)</span>}
+      {required ? (
+        <span className="ml-1 text-rose-600">*</span>
+      ) : (
+        <span className="ml-1 text-slate-400">(optional)</span>
+      )}
       <input
         name={name}
         type={type}
@@ -140,22 +144,207 @@ function useSave(options?: { onSettled?: () => void; onBusyChange?: (busy: boole
   return { saving, error, saved, run };
 }
 
+function formatTime12h(time24: string): string {
+  if (!time24) return "Select time";
+  const [hStr, mStr] = time24.split(":");
+  const h = Number(hStr);
+  if (Number.isNaN(h)) return time24;
+  const period = h >= 12 ? "PM" : "AM";
+  const h12 = h === 0 ? 12 : h > 12 ? h - 12 : h;
+  return `${h12}:${mStr ?? "00"} ${period}`;
+}
+
+const TIME_OPTIONS_30 = Array.from({ length: 48 }, (_, index) => {
+  const totalMinutes = index * 30;
+  const hh = String(Math.floor(totalMinutes / 60)).padStart(2, "0");
+  const mm = String(totalMinutes % 60).padStart(2, "0");
+  const value = `${hh}:${mm}`;
+  return { value, label: formatTime12h(value) };
+});
+
+function ListingTimePicker({
+  name,
+  label,
+  defaultValue,
+  presets,
+}: {
+  name: string;
+  label: string;
+  defaultValue?: string;
+  presets: string[];
+}) {
+  const [selectedTime, setSelectedTime] = useState(defaultValue || "");
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onPointerDown = (event: MouseEvent | TouchEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("touchstart", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("touchstart", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || !listRef.current) return;
+    const activeEl = listRef.current.querySelector<HTMLElement>("[data-selected='true']");
+    activeEl?.scrollIntoView({ block: "center" });
+  }, [open]);
+
+  return (
+    <div ref={containerRef} className="relative">
+      <span className="block text-xs font-semibold text-slate-700">
+        {label} <span className="text-rose-600">*</span>
+      </span>
+      <input type="hidden" name={name} value={selectedTime} />
+
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+        className={`mt-1 flex h-11 w-full items-center justify-between gap-2 rounded-xl border bg-white px-3.5 text-left text-sm font-medium transition-colors outline-none ${
+          open
+            ? "border-[#c89b3c] ring-1 ring-[#c89b3c]"
+            : "border-slate-200 hover:border-slate-300"
+        }`}
+      >
+        <span className="flex items-center gap-2.5">
+          <Clock className="h-4 w-4 text-slate-400" />
+          <span className={selectedTime ? "font-semibold text-[#061224]" : "text-slate-400"}>
+            {formatTime12h(selectedTime)}
+          </span>
+        </span>
+        <ChevronDown
+          className={`h-4 w-4 text-slate-400 transition-transform ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {presets.map((preset) => {
+          const active = selectedTime === preset;
+          return (
+            <button
+              key={preset}
+              type="button"
+              onClick={() => {
+                setSelectedTime(preset);
+                setOpen(false);
+              }}
+              className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                active
+                  ? "border-[#061224] bg-[#061224] text-white"
+                  : "border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 hover:bg-slate-100"
+              }`}
+            >
+              {formatTime12h(preset)}
+            </button>
+          );
+        })}
+      </div>
+
+      {open ? (
+        <div
+          ref={listRef}
+          role="listbox"
+          aria-label={label}
+          className="absolute left-0 right-0 top-[68px] z-30 max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-[0_14px_34px_rgba(6,20,43,0.14)]"
+        >
+          {TIME_OPTIONS_30.map((option) => {
+            const selected = option.value === selectedTime;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                data-selected={selected}
+                onClick={() => {
+                  setSelectedTime(option.value);
+                  setOpen(false);
+                }}
+                className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors ${
+                  selected
+                    ? "bg-[#FBF3DF] text-[#9a6b18]"
+                    : "text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                <span>{option.label}</span>
+                {selected ? <Check className="h-3.5 w-3.5 text-[#9a6b18]" /> : null}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /* ---------- Basic Details ---------- */
 
 export function BasicDetailsEditor({ propertyId, listing, onSaved, mutations, onBusyChange }: EditorProps) {
   const p = listing.property;
   const { error, run } = useSave({ onBusyChange });
+  const [validationError, setValidationError] = useState("");
 
-  const submit = (form: FormData) =>
-    run(async () => {
-      const fields = {
-        name: String(form.get("name") ?? ""),
-        description: String(form.get("description") ?? ""),
-        publicPhone: String(form.get("publicPhone") ?? ""),
-        publicEmail: String(form.get("publicEmail") ?? ""),
-        checkInTime: String(form.get("checkInTime") ?? ""),
-        checkOutTime: String(form.get("checkOutTime") ?? ""),
-      };
+  const rawDigits = String(p.publicPhone ?? "").replace(/\D/g, "");
+  const initialPhoneDigits = (
+    rawDigits.length === 12 && rawDigits.startsWith("91") ? rawDigits.slice(2) : rawDigits
+  ).slice(0, 10);
+
+  const submit = (form: FormData) => {
+    const name = String(form.get("name") ?? "").trim();
+    const description = String(form.get("description") ?? "").trim();
+    const phoneDigits = String(form.get("publicPhoneDigits") ?? "").replace(/\D/g, "");
+    const publicEmail = String(form.get("publicEmail") ?? "").trim().toLowerCase();
+    const checkInTime = String(form.get("checkInTime") ?? "").trim();
+    const checkOutTime = String(form.get("checkOutTime") ?? "").trim();
+
+    if (name.length < 2) {
+      setValidationError("Enter a hotel name of at least 2 characters.");
+      return;
+    }
+    if (description.length < 20) {
+      setValidationError("Enter a short description of at least 20 characters.");
+      return;
+    }
+    if (!/^\d{10}$/.test(phoneDigits)) {
+      setValidationError("Enter a valid 10-digit public phone number for guests.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(publicEmail)) {
+      setValidationError("Enter a valid public email address for guests.");
+      return;
+    }
+    if (!checkInTime || !checkOutTime) {
+      setValidationError("Select both check-in and check-out times.");
+      return;
+    }
+
+    setValidationError("");
+    const fields: Record<string, string> = {
+      name,
+      description,
+      publicPhone: `+91${phoneDigits}`,
+      publicEmail,
+      checkInTime,
+      checkOutTime,
+    };
+
+    return run(async () => {
       const res = await requestJson<{ property?: Partial<ListingProperty> }>(
         `/api/partner/properties/${propertyId}`,
         fields,
@@ -164,20 +353,64 @@ export function BasicDetailsEditor({ propertyId, listing, onSaved, mutations, on
       mutations.patchProperty({ ...fields, ...(res.property ?? {}) });
       onSaved();
     });
+  };
+
+  const displayError = validationError || error;
 
   return (
-    <form id="listing-editor-form" action={submit} className="space-y-4">
+    <form
+      id="listing-editor-form"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit(new FormData(event.currentTarget));
+      }}
+      className="space-y-4"
+    >
       <Field name="name" label="Hotel name" defaultValue={p.name} minLength={2} />
       <TextArea name="description" label="Short description" defaultValue={p.description} minLength={20} placeholder="Describe what makes your property special (min 20 characters)." />
-      <div className="grid grid-cols-2 gap-3">
-        <Field name="publicPhone" label="Public phone" defaultValue={p.publicPhone} placeholder="+91…" />
-        <Field name="publicEmail" label="Public email" type="email" defaultValue={p.publicEmail} />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <label className="block text-xs font-semibold text-slate-700">
+          Public phone <span className="text-rose-600">*</span>
+          <div className="relative mt-1">
+            <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-sm font-medium text-slate-500">
+              +91
+            </span>
+            <input
+              name="publicPhoneDigits"
+              type="tel"
+              inputMode="numeric"
+              required
+              maxLength={10}
+              defaultValue={initialPhoneDigits}
+              placeholder="98765 43210"
+              onInput={(event) => {
+                event.currentTarget.value = event.currentTarget.value.replace(/\D/g, "").slice(0, 10);
+              }}
+              className={`${inputClass.replace("mt-1 ", "")} pl-11`}
+            />
+          </div>
+          <span className="mt-1 block text-[11px] font-normal text-slate-500">
+            Shown to booked guests for arrival or property inquiries.
+          </span>
+        </label>
+        <Field name="publicEmail" label="Public email" type="email" defaultValue={p.publicEmail} placeholder="reservations@example.com" />
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <Field name="checkInTime" label="Check-in time" type="time" defaultValue={p.checkInTime} />
-        <Field name="checkOutTime" label="Check-out time" type="time" defaultValue={p.checkOutTime} />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <ListingTimePicker
+          name="checkInTime"
+          label="Check-in time"
+          defaultValue={p.checkInTime || "14:00"}
+          presets={["12:00", "13:00", "14:00", "15:00"]}
+        />
+        <ListingTimePicker
+          name="checkOutTime"
+          label="Check-out time"
+          defaultValue={p.checkOutTime || "11:00"}
+          presets={["10:00", "11:00", "12:00"]}
+        />
       </div>
-      {error && <p className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">{error}</p>}
+      {displayError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">{displayError}</p>}
     </form>
   );
 }
@@ -568,7 +801,14 @@ export function LocationEditor({ propertyId, listing, onSaved, mutations, onBusy
         </div>
       </div>
 
-      <form id="listing-editor-form" action={submit} className="space-y-4">
+      <form
+        id="listing-editor-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+        className="space-y-4"
+      >
         <div className="grid gap-3 md:grid-cols-2">
           <label className="block text-xs font-semibold text-slate-700 md:col-span-2">
             Address shown to guests
@@ -641,7 +881,13 @@ export function AmenitiesEditor({ propertyId, listing, onSaved, mutations, onBus
           );
         })}
       </div>
-      <form id="listing-editor-form" action={submit}>
+      <form
+        id="listing-editor-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
         {error && <p className="mt-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">{error}</p>}
       </form>
     </div>
@@ -717,7 +963,14 @@ export function PoliciesEditor({ propertyId, listing, onSaved, mutations, onBusy
 
   return (
     <div className="space-y-6">
-      <form id="listing-editor-form" action={saveGuestPolicies} className="space-y-4">
+      <form
+        id="listing-editor-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void saveGuestPolicies();
+        }}
+        className="space-y-4"
+      >
         <div>
           <h3 className="text-base sm:text-lg font-bold text-[#061224]">Guest & House Policies</h3>
         </div>
@@ -1106,9 +1359,9 @@ export { PhotosEditor } from "./photos-editor";
 /* ---------- Safety (KYC) ---------- */
 
 const KYC_DOCS = [
-  { value: "pan", label: "PAN card", required: true },
-  { value: "government_id_front", label: "Government ID front", required: true },
-  { value: "government_id_back", label: "Government ID back", required: true },
+  { value: "pan", label: "PAN card", required: false },
+  { value: "government_id_front", label: "Government ID front", required: false },
+  { value: "government_id_back", label: "Government ID back", required: false },
   { value: "gst", label: "GST document", required: false },
 ] as const;
 
@@ -1139,7 +1392,7 @@ export function SafetyEditor({ propertyId, listing, onSaved, mutations, onBusyCh
 
   return (
     <div className="space-y-3">
-      <p className="text-xs font-medium text-slate-500">PAN and government ID (front & back) are required before submission. Files stay private.</p>
+      <p className="text-xs font-medium text-slate-500">All verification documents are optional. Files stay private.</p>
       {KYC_DOCS.map((doc) => {
         const existing = listing.documents.find((d) => d.documentType === doc.value);
         const isBusy = uploading === doc.value;

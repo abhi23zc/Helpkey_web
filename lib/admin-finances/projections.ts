@@ -2,7 +2,7 @@ import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { ApiException } from "../api/errors";
 import { duesReportsCollection, type DuesReport } from "../dues/report-domain";
 import { hash } from "../accounting/domain";
-import { policySchema, resolvePolicy } from "../finance-settings/domain";
+import { resolveStoredFinance } from "../finance-settings/property-policy";
 import {
   buildSearchTokens,
   ensureFreshOwnerProjections,
@@ -301,9 +301,7 @@ async function rebuildAdminFinanceProjectionOnce(
     String(propertySnap.get("ownerId") || propertySnap.get("partnerId") || "") ||
     null;
 
-  const globalPolicy = policySchema.parse(globalPolicySnap.get("settings") ?? {});
-  const hotelPolicy = policySchema.parse(hotelPolicySnap.get("settings") ?? {});
-  const resolvedPolicy = resolvePolicy(globalPolicy, hotelPolicy).effective;
+  const { effective: resolvedPolicy } = await resolveStoredFinance(db, propertyId, propertySnap.data(), globalPolicySnap, hotelPolicySnap);
   const minimumPayoutPaise =
     typeof resolvedPolicy.minimumPayoutPaise === "number"
       ? resolvedPolicy.minimumPayoutPaise

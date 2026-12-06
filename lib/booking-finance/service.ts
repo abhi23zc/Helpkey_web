@@ -2,7 +2,7 @@ import "server-only";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
 import { authorizeFinanceAdmin } from "@/lib/finance-settings/service";
-import { policySchema } from "@/lib/finance-settings/domain";
+import { bookingFinancePolicy } from "@/lib/finance-settings/booking-policy";
 import { propertyAccess } from "@/lib/partner/pms/access";
 import { readBillingSources } from "@/lib/partner/billing/service";
 import { ApiException } from "@/lib/api/errors";
@@ -28,22 +28,29 @@ export async function prepareBookingAgreement(
   b: RecordData,
   property: RecordData,
   offerings: Offering[],
+  resolved?: Awaited<ReturnType<typeof bookingFinancePolicy>>,
 ) {
-  const [global, hotel] = await Promise.all([
-    tx.get(adminDb.collection("hotelFinanceSettingsV1").doc("global")),
-    tx.get(
-      adminDb.collection("hotelFinanceSettingsV1").doc(`hotel_${b.propertyId}`),
-    ),
-  ]);
+  const finance = resolved ?? await bookingFinancePolicy(b.propertyId, tx, property);
+  const values = { ...finance.values };
+  delete values.sellerTaxIdentity;
+  delete values.globalGstRules;
   const agreement = captureAgreement(
     bookingId,
     b,
     property.ownerId || property.partnerId || null,
     offerings,
-    policySchema.parse(global.get("settings") ?? {}),
-    policySchema.parse(hotel.get("settings") ?? {}),
-    global.get("revision") ?? 0,
-    hotel.get("revision") ?? 0,
+    finance.defaults,
+    finance.local,
+    finance.globalRevision,
+    finance.hotelRevision,
+    undefined,
+    {
+      values,
+      effective: finance.effective,
+      provenance: finance.provenance,
+      followingGst: finance.followingGst,
+      gstReview: finance.gstReview,
+    },
   );
   return () => tx.create(agreementRef(bookingId), agreement);
 }

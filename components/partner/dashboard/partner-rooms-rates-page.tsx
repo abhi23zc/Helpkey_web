@@ -1,4 +1,7 @@
 "use client";
+import { useEffect, useMemo, useState } from "react";
+import { Drawer } from "./drawer";
+import { RoomNumbersSection } from "./settings/room-numbers-section";
 import { PartnerDatePicker } from "./partner-date-picker";
 import { validDate } from "@/lib/booking/domain";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -20,6 +23,7 @@ function isRoomTab(v: string | null): v is RoomTab {
 function Workspace({ propertyId, date }: { propertyId: string; date: string }) {
   const router = useRouter(),
     params = useSearchParams();
+  const [registerOpen, setRegisterOpen] = useState(false);
   const rawTab = params.get("tab");
   const rawSection = params.get("section");
   const tab: RoomTab = isRoomTab(rawTab)
@@ -49,6 +53,22 @@ function Workspace({ propertyId, date }: { propertyId: string; date: string }) {
   };
   const listing = usePropertyListing(propertyId, "rooms"),
     query = useRoomsWorkspace(propertyId, start, end);
+  const activeUnitCount = useMemo(
+    () =>
+      (query.data?.units ?? []).filter(
+        (unit) => unit.status !== "archived" && unit.status !== "inactive",
+      ).length,
+    [query.data?.units],
+  );
+  const boardDisabled =
+    !query.isPending && !query.isError && activeUnitCount === 0;
+  useEffect(() => {
+    if (!boardDisabled || tab !== "board") return;
+    const q = new URLSearchParams(params.toString());
+    q.set("tab", "types");
+    q.set("section", "types");
+    router.replace(`/partner/rooms?${q}`, { scroll: false });
+  }, [boardDisabled, tab, params, router]);
   const setTab = (section: string) => {
     const q = new URLSearchParams(params.toString());
     q.set("tab", section);
@@ -73,6 +93,7 @@ function Workspace({ propertyId, date }: { propertyId: string; date: string }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
+          <button type="button" onClick={() => setRegisterOpen(true)} className="inline-flex h-10 items-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-[#061224] hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c]">Manage room numbers</button>
           {tab === "calendar" && (
             <div className="w-full sm:w-auto">
               <PartnerDatePicker
@@ -102,16 +123,25 @@ function Workspace({ propertyId, date }: { propertyId: string; date: string }) {
           ["housekeeping", "Housekeeping"],
         ].map(([id, label]) => {
           const isActive = tab === id;
+          const disabled = id === "board" && boardDisabled;
           return (
             <button
               key={id}
               type="button"
+              disabled={disabled}
+              title={
+                disabled
+                  ? "Register physical room numbers to unlock the Live Room Board."
+                  : undefined
+              }
               aria-current={isActive ? "page" : undefined}
               onClick={() => setTab(id)}
-              className={`inline-flex h-9 shrink-0 whitespace-nowrap items-center gap-2 rounded-lg px-3.5 text-[13px] font-semibold tracking-[-0.005em] transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c] ${
+              className={`inline-flex h-9 shrink-0 whitespace-nowrap items-center gap-2 rounded-lg px-3.5 text-[13px] font-semibold tracking-[-0.005em] transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c] disabled:cursor-not-allowed ${
                 isActive
                   ? "bg-[#061224] text-white shadow-xs"
-                  : "text-slate-600 hover:bg-slate-100/80 hover:text-[#061224]"
+                  : disabled
+                    ? "text-slate-400"
+                    : "text-slate-600 hover:bg-slate-100/80 hover:text-[#061224]"
               }`}
             >
               <span>{label}</span>
@@ -123,7 +153,7 @@ function Workspace({ propertyId, date }: { propertyId: string; date: string }) {
                       : "bg-slate-100 text-slate-600"
                   }`}
                 >
-                  {query.data.units.length}
+                  {activeUnitCount}
                 </span>
               )}
               {id === "types" && listing.data?.roomTypes && (
@@ -141,6 +171,19 @@ function Workspace({ propertyId, date }: { propertyId: string; date: string }) {
           );
         })}
       </nav>
+
+      {boardDisabled && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
+          <span>
+            Register physical room numbers to unlock the Live Room Board.
+          </span>
+          <button type="button" onClick={() => setRegisterOpen(true)} className="inline-flex h-8 items-center rounded-lg border border-amber-200 bg-white px-3 text-xs font-semibold text-amber-800 hover:bg-amber-100/60 transition-colors">Register room numbers</button>
+        </div>
+      )}
+
+      <Drawer open={registerOpen} onClose={() => setRegisterOpen(false)} title="Room numbers" description="Add and manage the physical rooms in your hotel." spacious>
+        {registerOpen && <RoomNumbersSection propertyId={propertyId} embedded />}
+      </Drawer>
 
       {tab === "board" ? (
         query.isPending || listing.loading ? (
@@ -223,6 +266,7 @@ function Workspace({ propertyId, date }: { propertyId: string; date: string }) {
                 start={start}
                 data={query.data}
                 refresh={() => query.refetch()}
+                onManageRoomNumbers={() => setRegisterOpen(true)}
                 mode={tab === "housekeeping" ? "housekeeping" : "calendar"}
               />
             )

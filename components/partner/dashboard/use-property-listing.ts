@@ -3,7 +3,7 @@ import type { RoomAmenityOption } from "@/lib/partner/room-amenities";
 import type { GuestPolicies } from "@/lib/partner/guest-policies";
 
 import { eligiblePricing } from "@/lib/booking/duration-pricing";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { photoRequirements } from "@/lib/partner/photo-requirements";
 import { DEFAULT_CURRENCY } from "@/lib/currency";
@@ -65,6 +65,7 @@ export type ListingRoomType = {
   roomSizeSqFt: number | null;
   bathroomType: "private" | "shared";
   amenityIds: string[];
+  customAmenities?: string[];
   mediaIds: string[];
   coverMediaId: string | null;
   status: "active" | "paused";
@@ -121,7 +122,7 @@ export type ListingResponse = {
 };
 
 export type ChecklistItem = {
-  id: "photos" | "amenities" | "basicInfo" | "location" | "policies" | "safetyDocs";
+  id: "photos" | "amenities" | "basicInfo" | "location" | "rooms" | "policies" | "safetyDocs";
   label: string;
   complete: boolean;
   hint: string;
@@ -138,7 +139,6 @@ export const EDIT_STEP = {
   safetyDocs: 7,
 } as const;
 
-const REQUIRED_DOCUMENTS = ["pan", "government_id_front", "government_id_back"];
 
 /** Property-image assets that count toward the listing (pending or approved). */
 function sellablePhotos(media: ListingMedia[]): ListingMedia[] {
@@ -169,14 +169,17 @@ function buildChecklist(data: ListingResponse): ChecklistItem[] {
       .map((doc) => doc.documentType),
   );
 
-  const basicInfoComplete = Boolean(
-    property.name &&
-      property.description &&
-      property.checkInTime &&
-      property.checkOutTime &&
-      property.publicPhone,
-  );
+  const missingBasic = [
+    !property.name && "hotel name",
+    (!property.description || property.description.trim().length < 20) && "description",
+    !property.publicPhone && "public phone",
+    !property.publicEmail && "public email",
+    !property.checkInTime && "check-in time",
+    !property.checkOutTime && "check-out time",
+  ].filter(Boolean) as string[];
+  const basicInfoComplete = missingBasic.length === 0;
   const locationComplete = Boolean(property.address?.city && property.googlePlaceId);
+  const roomsComplete = sellableRooms.size > 0;
   const policiesComplete =
     sellableRooms.size > 0 &&
     roomsWithRate.size === sellableRooms.size &&
@@ -199,13 +202,19 @@ function buildChecklist(data: ListingResponse): ChecklistItem[] {
       id: "basicInfo",
       label: "Basic Info",
       complete: basicInfoComplete,
-      hint: basicInfoComplete ? "Details complete." : "Complete name, hours and contact.",
+      hint: basicInfoComplete ? "Details complete." : `Add ${missingBasic.join(", ")}.`,
     },
     {
       id: "location",
       label: "Location",
       complete: locationComplete,
       hint: locationComplete ? "Property location confirmed." : "Add city and confirmed map location.",
+    },
+    {
+      id: "rooms",
+      label: "Rooms",
+      complete: roomsComplete,
+      hint: roomsComplete ? "Room types configured." : "Add at least one room type.",
     },
     {
       id: "policies",
@@ -218,10 +227,8 @@ function buildChecklist(data: ListingResponse): ChecklistItem[] {
     {
       id: "safetyDocs",
       label: "Safety Docs",
-      complete: REQUIRED_DOCUMENTS.every((kind) => documentKinds.has(kind)),
-      hint: REQUIRED_DOCUMENTS.every((kind) => documentKinds.has(kind))
-        ? "Identity documents uploaded."
-        : "Upload required identity documents.",
+      complete: true,
+      hint: documentKinds.size ? "Optional documents uploaded." : "Verification documents are optional.",
     },
   ];
 }
@@ -460,3 +467,61 @@ export type ListingMutations = Pick<
   PropertyListingData,
   "patchProperty" | "addRoomType" | "updateRoomType" | "removeRoomType" | "addRatePlan" | "updateRatePlan" | "addPolicy" | "addMedia" | "setCoverMedia" | "removeMedia" | "addDocument" | "reload"
 >;
+
+/**
+ * Fetches short-lived signed preview URLs for private (pending-review) property
+ * images that do not yet have a published CDN `imageUrl`.
+ */
+export function usePrivatePhotoPreviews(
+  propertyId: string | undefined,
+  media: ListingMedia[],
+): Record<string, string> {
+  const [previewUrls, setPreviewUrls] = useState<Record<string, string>>({});
+  const fetchedIds = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!propertyId) return undefined;
+    const missingIds = media
+      .filter(
+        (asset) =>
+          asset.kind === "property_image" &&
+          !asset.imageUrl &&
+          !fetchedIds.current.has(asset.id),
+      )
+      .map((asset) => asset.id);
+    if (!missingIds.length) return undefined;
+
+    let cancelled = false;
+    const batch = missingIds.slice(0, 20);
+    const search = batch.map((id) => `id=${encodeURIComponent(id)}`).join("&");
+
+    void fetch(
+      `/api/partner/properties/${propertyId}/media/preview-urls?${search}`,
+      { cache: "no-store" },
+    )
+      .then(async (response) => {
+        if (!response.ok) return;
+        const json = (await response.json()) as {
+          previews?: Array<{ id: string; url: string }>;
+        };
+        if (cancelled) return;
+        batch.forEach((id) => fetchedIds.current.add(id));
+        const previews = Array.isArray(json.previews) ? json.previews : [];
+        if (previews.length) {
+          setPreviewUrls((current) => ({
+            ...current,
+            ...Object.fromEntries(previews.map((item) => [item.id, item.url])),
+          }));
+        }
+      })
+      .catch(() => {
+        // Keep fallback placeholder if preview signing is temporarily unavailable.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [propertyId, media]);
+
+  return previewUrls;
+}

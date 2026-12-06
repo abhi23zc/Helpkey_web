@@ -55,19 +55,22 @@ export const settingsSchema = z
     if (v.invoiceSeries === v.creditSeries)
       ctx.addIssue({
         code: "custom",
+        path: ["invoiceSeries"],
         message: "Use separate invoice and credit-note series.",
       });
     if (
       v.registration === "registered" &&
       (!v.gstin || !v.gstin.startsWith(v.stateCode))
-    )
-      ctx.addIssue({
-        code: "custom",
-        message: "A matching seller GSTIN and state code are required.",
-      });
+    ) {
+      const message =
+        "The GSTIN must start with the two-digit state code. Use the code for the state where this GSTIN is registered.";
+      ctx.addIssue({ code: "custom", path: ["gstin"], message });
+      ctx.addIssue({ code: "custom", path: ["stateCode"], message });
+    }
     if (v.registration === "unregistered" && v.gstin)
       ctx.addIssue({
         code: "custom",
+        path: ["gstin"],
         message: "Unregistered sellers cannot collect GST.",
       });
   });

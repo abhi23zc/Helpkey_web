@@ -9,6 +9,7 @@ import type { DashboardUser, Property } from "./types";
 import { setupTasks } from "./types";
 import { useAuth } from "@/components/auth/auth-provider";
 import { DEFAULT_CURRENCY } from "@/lib/currency";
+import { hasSubmittedOnboarding } from "@/lib/partner/onboarding-access";
 type DashboardResponse = {
   businessName: string | null;
   currency: string;
@@ -61,7 +62,7 @@ export function usePartnerDashboardData() {
       : EMPTY_PROPERTIES;
   const selectedProperty = params.get("propertyId")
     ? properties.find((p) => p.id === params.get("propertyId"))
-    : properties[0];
+    : properties.find(hasSubmittedOnboarding) ?? properties[0];
   const accessFingerprint = JSON.stringify(
     properties.map((p) => [
       p.id,

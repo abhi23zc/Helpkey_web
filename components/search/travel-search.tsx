@@ -504,9 +504,8 @@ function TravelSearchContent({
       router.push(`/hotels/${item.slug}${p.toString() ? `?${p}` : ""}`);
       return;
     }
-    setDestination(item.type === "property" ? item.label : item.city);
-    setPlace(null);
-    setOpen(null);
+    const nextDestination = item.type === "property" ? item.label : item.city;
+    navigateWithDestination(nextDestination, null);
   };
 
   const chooseGoogle = async (item: GoogleSuggestion) => {
@@ -530,9 +529,7 @@ function TravelSearchContent({
         lng: placeResult.location?.lng?.() ?? 0,
         city: cityFromComponents(placeResult.addressComponents) || item.label,
       };
-      setPlace(selected);
-      setDestination(selected.city);
-      setOpen(null);
+      navigateWithDestination(selected.city, selected);
     } catch {
       setError(
         "Could not use that location. Please choose another suggestion.",
@@ -563,18 +560,17 @@ function TravelSearchContent({
         const { latitude, longitude } = position.coords;
         // Feed the real coordinates through the same `place` channel Google uses
         // so search() serializes placeLat/placeLng and enables distance sorting.
-        setPlace({
+        const nearbyPlace: Place = {
           id: "",
           name: "Nearby stays",
           address: "Your current location",
           lat: latitude,
           lng: longitude,
           city: "Nearby",
-        });
-        setDestination("Nearby stays");
+        };
         setActive(-1);
-        setOpen(null);
         setLocating(false);
+        navigateWithDestination("Nearby stays", nearbyPlace);
       },
       () => {
         setError(
@@ -586,7 +582,11 @@ function TravelSearchContent({
     );
   };
 
-  const search = () => {
+  const runSearch = (
+    nextDestination: string,
+    nextPlace: Place | null,
+    clearPlaceParams = false,
+  ) => {
     if (
       !checkIn ||
       (stayType === "overnight" && (!checkOut || checkOut <= checkIn))
@@ -609,25 +609,43 @@ function TravelSearchContent({
     p.set("infants", String(Math.max(0, infants)));
     // A coordinate-only "Nearby" search has a place with lat/lng but no placeId;
     // its label must not be sent as a city filter (which would match nothing).
-    const coordinatesOnly = Boolean(place && !place.id);
-    if (destination.trim() && !coordinatesOnly)
-      p.set("destination", destination.trim());
+    const coordinatesOnly = Boolean(nextPlace && !nextPlace.id);
+    if (nextDestination.trim() && !coordinatesOnly)
+      p.set("destination", nextDestination.trim());
     else p.delete("destination");
     amenities.forEach((x) => p.append("amenity", x));
-    if (place) {
-      if (place.id) p.set("placeId", place.id);
-      p.set("placeName", place.name);
-      p.set("placeAddress", place.address);
-      p.set("placeLat", String(place.lat));
-      p.set("placeLng", String(place.lng));
+    if (nextPlace) {
+      if (nextPlace.id) p.set("placeId", nextPlace.id);
+      else p.delete("placeId");
+      p.set("placeName", nextPlace.name);
+      p.set("placeAddress", nextPlace.address);
+      p.set("placeLat", String(nextPlace.lat));
+      p.set("placeLng", String(nextPlace.lng));
       // With coordinates and no city text, rank by proximity to the location.
       if (coordinatesOnly && !p.get("sort"))
         p.set("sort", "distance_from_downtown");
+    } else if (clearPlaceParams) {
+      p.delete("placeId");
+      p.delete("placeName");
+      p.delete("placeAddress");
+      p.delete("placeLat");
+      p.delete("placeLng");
     }
     setError("");
     setOpen(null);
     startNavigation(() => router.push(`/search?${p}`));
   };
+
+  const navigateWithDestination = (
+    nextDestination: string,
+    nextPlace: Place | null,
+  ) => {
+    setDestination(nextDestination);
+    setPlace(nextPlace);
+    runSearch(nextDestination, nextPlace, nextPlace === null);
+  };
+
+  const search = () => runSearch(destination, place);
 
   const pickDate = (day: string) => {
     if (open === "checkIn") {
@@ -1011,10 +1029,7 @@ function TravelSearchContent({
                         <button
                           type="button"
                           key={item.name}
-                          onClick={() => {
-                            setDestination(item.query);
-                            setOpen(null);
-                          }}
+                          onClick={() => navigateWithDestination(item.query, null)}
                           className="flex items-center gap-3.5 rounded-[18px] p-2.5 text-left transition-all hover:bg-slate-50 border border-slate-100/80 hover:border-slate-200/90 group hover:shadow-xs"
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1049,10 +1064,7 @@ function TravelSearchContent({
                         <button
                           type="button"
                           key={item.name}
-                          onClick={() => {
-                            setDestination(item.query);
-                            setOpen(null);
-                          }}
+                          onClick={() => navigateWithDestination(item.query, null)}
                           className="flex items-center gap-3.5 rounded-[18px] p-2.5 text-left transition-all hover:bg-slate-50 border border-slate-100/80 hover:border-slate-200/90 group hover:shadow-xs"
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}

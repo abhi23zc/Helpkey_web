@@ -1,7 +1,7 @@
 import { approvalReadiness } from "@/lib/admin/approval-readiness";
 import { withApiHandler } from "@/lib/api/handler";
 import { z } from "zod";
-import { FieldValue } from "firebase-admin/firestore";
+import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { getAuthenticatedUser } from "@/lib/auth/session";
 import { adminDb } from "@/lib/firebase/admin";
 import { requireAdmin, recordReviewEvent } from "@/lib/admin/data";
@@ -39,8 +39,18 @@ const rawPOST = async function POST(request: Request, { params }: RouteContext<"
       const fromStatus = String(data?.status ?? "pending_review");
       const now = FieldValue.serverTimestamp();
 
+      if (input.decision === "approve") {
+        const attempt = typeof data?.submissionCount === "number" ? data.submissionCount : 0;
+        tx.create(adminDb.collection("bookingNotificationOutbox").doc(`property_approval_${propertyId}_${attempt}`), {
+          channel: "property_approval_whatsapp", propertyId, ownerId: data?.ownerId ?? data?.partnerId ?? null,
+          propertyName: typeof data?.name === "string" ? data.name : "Your property",
+          city: data?.address?.city ?? "", state: data?.address?.state ?? "",
+          approvedAt: Timestamp.now(), status: "pending", attempts: 0, nextAttemptAt: Timestamp.now(), createdAt: now,
+        });
+      }
+
       const update = input.decision === "approve"
-        ? { status: "active", approvalStatus: "approved", approvedAt: now, rejectionReason: null, isBookable: data.marketplaceOwnerPaused !== true }
+        ? { status: "active", approvalStatus: "approved", approvedAt: now, rejectionReason: null, marketplaceActivationRequired: true, isBookable: false }
         : { status: "draft", approvalStatus: input.decision === "reject" ? "rejected" : "changes_requested", rejectionReason: input.reason, isBookable: false };
 
       tx.update(ref, { ...update, updatedAt: now, updatedBy: user.uid });

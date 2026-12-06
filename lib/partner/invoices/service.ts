@@ -114,14 +114,17 @@ export async function saveSettings(
     if ((previous.get("revision") ?? 0) !== input.expectedRevision)
       fail("Invoice settings changed. Refresh and review your retained draft.");
     assertInvoiceIdentityUnlocked(previous.get("settings"), input.settings, !!previous.get("used"));
-    const { effective: finance, previousGst } = await bookingFinancePolicy(propertyId, tx);
+    const { effective: finance, previousGst, local } = await bookingFinancePolicy(propertyId, tx);
     if (finance.hotelGstEnabled) {
       const oldIdentity = previous.get("settings") as InvoiceSettings | undefined;
       const identityChanged = oldIdentity && (["registration", "gstin", "stateCode"] as const)
         .some(key => oldIdentity[key] !== input.settings[key]);
       const incompatibleRule = [finance.taxTemplate, previousGst]
         .some(rule => rule && rule.registrationTreatment !== input.settings.registration);
-      if (identityChanged || incompatibleRule)
+      const verified = local.sellerTaxIdentity;
+      const differsFromVerified = verified && (verified.registration !== input.settings.registration ||
+        verified.gstin !== input.settings.gstin);
+      if (identityChanged || incompatibleRule || differsFromVerified)
         fail("GST is active for this hotel. Disable hotel GST in Finance settings before changing registration, GSTIN or state, then review and approve matching tax rules before reactivating.");
     }
     const revision = input.expectedRevision + 1;

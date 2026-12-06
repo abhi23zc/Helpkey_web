@@ -22,12 +22,16 @@ export function BulkRoomNumbers({
   open: controlledOpen,
   onOpenChange,
   hideTrigger = false,
+  inline = false,
+  initialRoomTypeId = "",
 }: {
   propertyId: string;
   rooms: { id: string; name: string; inventory: number }[];
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   hideTrigger?: boolean;
+  inline?: boolean;
+  initialRoomTypeId?: string;
 }) {
   const client = useQueryClient();
   const [internalOpen, setInternalOpen] = useState(false);
@@ -37,7 +41,7 @@ export function BulkRoomNumbers({
     else setInternalOpen(next);
   };
 
-  const [roomTypeId, setRoomTypeId] = useState("");
+  const [roomTypeId, setRoomTypeId] = useState(initialRoomTypeId || (rooms.length === 1 ? rooms[0].id : ""));
   const [mode, setMode] = useState<"range" | "list">("range");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -98,41 +102,17 @@ export function BulkRoomNumbers({
     }
   }
 
-  return (
-    <>
-      {!hideTrigger && (
-        <div className="mt-5">
-          <button
-            type="button"
-            className={pmsPrimaryButton}
-            aria-expanded={open}
-            disabled={busy}
-            onClick={() => setOpen(!open)}
-          >
-            <Layers className="h-4 w-4" aria-hidden="true" />
-            Add multiple room numbers
-          </button>
-        </div>
-      )}
-
-      <Drawer
-        open={open}
-        onClose={() => {
-          if (!busy) setOpen(false);
-        }}
-        title="Add multiple room numbers"
-        description="Add up to 100 numbers for one room type. Existing numbers are skipped, including inactive rooms."
-        badge={<StatusPill tone="gold">Up to 100</StatusPill>}
-      >
+  const content = (
         <div className="space-y-5">
           <form
-            className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 shadow-2xs"
+            className={inline ? "space-y-4" : "space-y-4 rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 shadow-2xs"}
             onSubmit={(e) => {
               e.preventDefault();
               void submit(false);
             }}
           >
             <fieldset disabled={busy} className="space-y-4">
+              {inline && <p className="text-xs leading-relaxed text-slate-500">Add up to 100 numbers for one room type. Preview the list and check for existing numbers before saving.</p>}
               <label className="block space-y-1.5 text-sm font-medium text-[#061224]">
                 <span>Room type for multiple numbers</span>
                 <select
@@ -334,6 +314,19 @@ export function BulkRoomNumbers({
             </div>
           )}
         </div>
+  );
+  if (inline) return open ? content : null;
+  return (
+    <>
+      {!hideTrigger && (
+        <div className="mt-5">
+          <button type="button" className={pmsPrimaryButton} aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}>
+            <Layers className="h-4 w-4" aria-hidden="true" /> Add multiple room numbers
+          </button>
+        </div>
+      )}
+      <Drawer open={open} onClose={() => { if (!busy) setOpen(false); }} title="Add multiple room numbers" description="Add up to 100 numbers for one room type. Existing numbers are skipped, including inactive rooms." badge={<StatusPill tone="gold">Up to 100</StatusPill>}>
+        {content}
       </Drawer>
     </>
   );

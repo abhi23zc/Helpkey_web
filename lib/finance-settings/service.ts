@@ -1,6 +1,8 @@
 import { approvedRule } from "./booking-tax";
-import { taxRuleSchema } from "./taxes";
-import { validateOfferingTax, validateRateTax } from "./booking-tax";
+import { calculateHotelTax, taxRuleSchema } from "./taxes";
+import { roomGstPriceTreatment, validateOfferingTax, validateRateTax } from "./booking-tax";
+import { calculateSettlementCharges, roundedRatio } from "./calculations";
+import { z } from "zod";
 import { readOffering } from "../stay/catalog";
 import "server-only";
 import { createHash } from "node:crypto";
@@ -12,10 +14,11 @@ import { ApiException } from "@/lib/api/errors";
 import { markAdminFinanceDirty } from "@/lib/admin-finances/projections";
 import { backgroundMode } from "@/lib/background/config";
 import { writeProjection } from "@/lib/background/enqueue";
-import { applyChanges, canonical, policyErrors, policySchema, resolvePolicy, saveSchema, type Policy, type Workspace } from "./domain";
+import { applyChanges, canonical, commercialFields, policyErrors, policySchema, resolvePolicy, saveSchema, type CommercialSection, type Policy, type Workspace } from "./domain";
 import { enforcementCollection } from "../dues/enforcement";
 import type { EnforcementBalance } from "../dues/enforcement-domain";
 import { invalidatePublic } from "../api/cache";
+import { financeContext } from "./property-policy";
 
 const collection = () => adminDb.collection("hotelFinanceSettingsV1");
 const scopeRef = (propertyId: string | null) => collection().doc(propertyId ? `hotel_${propertyId}` : "global");
@@ -57,17 +60,38 @@ export async function readFinance(uid: string, propertyId: string | null, owner 
     const globalSnap = await tx.get(scopeRef(null));
     const hotelSnap = propertyId ? await tx.get(scopeRef(propertyId)) : globalSnap;
     const invoice = propertyId ? (await tx.get(adminDb.collection("properties").doc(propertyId).collection("invoiceConfiguration").doc("current"))).get("settings") : null;
-    const taxIdentity = propertyId ? { legalName: typeof invoice?.legalName === "string" ? invoice.legalName : null, registration: typeof invoice?.registration === "string" ? invoice.registration : null, gstin: typeof invoice?.gstin === "string" && invoice.gstin ? invoice.gstin : null } : undefined;
     const global = readPolicy(globalSnap), stored = readPolicy(hotelSnap);
-    return { ...resolvePolicy(global, propertyId ? stored : { ...(global.taxTemplate ? { taxTemplate: global.taxTemplate } : {}) }), ...(taxIdentity ? { taxIdentity } : {}), timezone: typeof property?.get("timezone") === "string" ? property.get("timezone") : "Asia/Kolkata", stored, global, revision: revision(hotelSnap), globalRevision: revision(globalSnap), propertyId };
+    const context = financeContext(property?.data(), stored, invoice);
+    const resolved = propertyId ? resolvePolicy(global, stored, context) : {
+      ...resolvePolicy(global), effective: global, values: global,
+    };
+    if (owner) {
+      delete stored.sellerTaxIdentity;
+      delete resolved.values.sellerTaxIdentity;
+      delete global.globalGstRules;
+      delete resolved.values.globalGstRules;
+    }
+    const taxIdentity = !owner && context.seller ? context.seller : undefined;
+    const localUpdatedAt = hotelSnap.get("updatedAt")?.toDate?.()?.toISOString();
+    const globalUpdatedAt = globalSnap.get("updatedAt")?.toDate?.()?.toISOString();
+    const commercialTerms = Object.fromEntries(Object.entries(commercialFields).map(([section, fields]) => {
+      const useHotel = Boolean(propertyId) && fields.some(key => key !== "sellerTaxIdentity" && stored[key] !== undefined) &&
+        !(section === "taxes" && resolved.followingGst);
+      const date = (useHotel ? hotelSnap : globalSnap).get(`commercialPublishedAt.${section}`);
+      return [section, { source: useHotel ? "hotel" : "global",
+        ...(typeof date === "string" ? { publishedAt: date } : {}) }];
+    })) as NonNullable<Workspace["commercialTerms"]>;
+    return { ...resolved, ...(taxIdentity ? { taxIdentity } : {}), localUpdatedAt, globalUpdatedAt, commercialTerms, timezone: typeof property?.get("timezone") === "string" ? property.get("timezone") : "Asia/Kolkata", stored, global, revision: revision(hotelSnap), globalRevision: revision(globalSnap), propertyId };
   });
 }
 export async function saveFinance(uid: string, propertyId: string | null, raw: unknown) {
   validId(propertyId);
   await authorizeFinanceAdmin(uid);
   const input = saveSchema.parse(raw);
-  if (!propertyId && ["hotelGstEnabled", "duesEnforcementEnabled", "paymentPolicyEnabled", "settlementChargesEnabled", "statutoryRules"].some(key => key in input.changes))
-    throw new ApiException("HOTEL_CONFIGURATION_REQUIRED", 422, "Activation and accountant-confirmed statutory treatment must be configured independently for each hotel.");
+  if (!propertyId && ["hotelGstEnabled", "duesEnforcementEnabled", "paymentPolicyEnabled", "sellerTaxIdentity"].some(key => key in input.changes))
+    throw new ApiException("HOTEL_CONFIGURATION_REQUIRED", 422, "These settings are configured for individual hotels.");
+  if (propertyId && ("globalGstEnabled" in input.changes || "globalGstRules" in input.changes))
+    throw new ApiException("VALIDATION_ERROR", 422, "Edit global GST from global Finance settings.");
   const fingerprint = createHash("sha256").update(canonical(input)).digest("hex");
   const ref = scopeRef(propertyId);
   const receiptRef = ref.collection("requests").doc(`${uid}_${input.requestId}`);
@@ -84,6 +108,18 @@ export async function saveFinance(uid: string, propertyId: string | null, raw: u
     if (revision(previous) !== input.expectedRevision || revision(globalSnap) !== input.expectedGlobalRevision) throw conflict();
     const before = readPolicy(previous), globalBefore = readPolicy(globalSnap);
     const after = applyChanges(before, input);
+    const publishedAt = new Date().toISOString();
+    if (input.publishImmediately && after.taxTemplate && canonical(after.taxTemplate) !== canonical(before.taxTemplate)) {
+      after.taxTemplate = { ...after.taxTemplate, effectiveFrom: publishedAt, effectiveUntil: null };
+    }
+    const publishedRules = [];
+    for (const treatment of Object.keys(after.globalGstRules ?? {}) as Array<keyof NonNullable<Policy["globalGstRules"]>>) {
+      const rule = after.globalGstRules![treatment]!;
+      if (canonical(rule) === canonical(before.globalGstRules?.[treatment])) continue;
+      const published = { ...rule, effectiveFrom: publishedAt, effectiveUntil: null };
+      after.globalGstRules![treatment] = published;
+      publishedRules.push(published);
+    }
     if (propertyId) validate(resolvePolicy(globalBefore, after).effective);
     if (!propertyId) {
       validate(after);
@@ -110,7 +146,8 @@ export async function saveFinance(uid: string, propertyId: string | null, raw: u
         const existing = balanceDoc.data() as EnforcementBalance | undefined;
         const effective = resolvePolicy(globalBefore, after).effective;
         if (effective.hotelGstEnabled && effective.taxTemplate &&
-            (!before.hotelGstEnabled || canonical(before.taxTemplate) !== canonical(after.taxTemplate))) {
+            (!before.hotelGstEnabled || canonical(before.taxTemplate) !== canonical(after.taxTemplate) ||
+             canonical(before.sellerTaxIdentity) !== canonical(after.sellerTaxIdentity))) {
           const rule = effective.taxTemplate;
           const property = adminDb.collection("properties").doc(propertyId);
           const [invoice, rates, offerings, overrides] = await Promise.all([
@@ -119,9 +156,9 @@ export async function saveFinance(uid: string, propertyId: string | null, raw: u
             tx.get(property.collection("stayCustomizations")),
             tx.get(adminDb.collection("rateDatePrices").where("propertyId", "==", propertyId)),
           ]);
-          const identity = invoice.get("settings");
-          if (identity?.accountantConfirmed !== true || identity.registration !== rule.registrationTreatment)
-            throw new ApiException("GST_IDENTITY_REQUIRED", 422, "Complete matching, accountant-confirmed Invoice settings before activating GST.");
+          const identity = financeContext(undefined, after, invoice.get("settings")).seller;
+          if (identity?.registration !== rule.registrationTreatment)
+            throw new ApiException("GST_IDENTITY_REQUIRED", 422, "Verify matching seller registration in Finance settings before activating GST.");
           for (const rate of rates.docs) {
             try {
               validateRateTax(rule, rate.data());
@@ -170,14 +207,19 @@ export async function saveFinance(uid: string, propertyId: string | null, raw: u
             enforcementWrites.push({ ref: b.ref, value: { ...balance, limitReachedAt } });
         });
       }
-      if (after.taxTemplate && canonical(before.taxTemplate) !== canonical(after.taxTemplate)) {
-        const versionRef = ref.collection("taxVersions").doc(encodeURIComponent(after.taxTemplate.version));
-        const existing = await tx.get(versionRef);
-        if (existing.exists) throw new ApiException("TAX_VERSION_IMMUTABLE", 409, "This approved tax version already exists. Save changes under a new version.");
-        tx.create(versionRef, { rule: after.taxTemplate, actorId: uid, recordedAt: now, reason: input.reason });
-      }
+      if (after.taxTemplate && canonical(before.taxTemplate) !== canonical(after.taxTemplate)) publishedRules.push(after.taxTemplate);
+      const versionRefs = publishedRules.map(rule => ref.collection("taxVersions").doc(encodeURIComponent(rule.version)));
+      const existingVersions = await Promise.all(versionRefs.map(version => tx.get(version)));
+      if (existingVersions.some(version => version.exists) || new Set(versionRefs.map(ref => ref.id)).size !== versionRefs.length)
+        throw new ApiException("TAX_VERSION_IMMUTABLE", 409, "This approved tax version already exists. Save changes under a new version.");
+      publishedRules.forEach((rule, index) => tx.create(versionRefs[index], { rule, actorId: uid, recordedAt: now, reason: input.reason }));
       for (const write of enforcementWrites) tx.set(write.ref, write.value, { merge: true });
-      tx.set(ref, { scope: propertyId ? "hotel" : "global", propertyId, settings: after, ...(propertyId && (gstPreviousRule || previous.get("gstPreviousRule")) ? { gstPreviousRule } : {}), revision: result.revision, updatedAt: now, updatedBy: uid });
+      const commercialPublishedAt = { ...previous.get("commercialPublishedAt") } as Partial<Record<CommercialSection, string>>;
+      for (const [section, fields] of Object.entries(commercialFields)) {
+        if (fields.some(key => canonical(before[key]) !== canonical(after[key])))
+          commercialPublishedAt[section as CommercialSection] = publishedAt;
+      }
+      tx.set(ref, { scope: propertyId ? "hotel" : "global", propertyId, settings: after, commercialPublishedAt, ...(propertyId && (gstPreviousRule || previous.get("gstPreviousRule")) ? { gstPreviousRule } : {}), revision: result.revision, updatedAt: now, updatedBy: uid });
       tx.create(ref.collection("history").doc(String(result.revision)), {
         revision: result.revision, globalRevision: propertyId ? revision(globalSnap) : result.revision,
         actorId: uid, actorName: actor?.fullName || uid, createdAt: now,
@@ -207,4 +249,107 @@ export async function financeHistory(uid: string, propertyId: string | null, cur
   if (cursor) query = query.startAfter(Number(cursor));
   const snap = await query.get();
   return { events: snap.docs.map(d => ({ ...d.data(), createdAt: d.get("createdAt")?.toDate().toISOString() ?? null })), nextCursor: snap.size === 20 ? String(snap.docs.at(-1)!.get("revision")) : null };
+}
+
+const previewSchema = z.object({
+  settings: policySchema,
+  section: z.enum(["commission", "taxes", "settlement"]),
+  afterHotelId: z.string().min(1).max(200).optional(),
+}).strict();
+
+export async function previewFinance(uid: string, propertyId: string | null, raw: unknown) {
+  validId(propertyId);
+  await authorizeFinanceAdmin(uid);
+  const draft = previewSchema.parse(raw);
+  const properties = adminDb.collection("properties");
+  let hotelQuery = properties.where("approvalStatus", "==", "approved").orderBy("__name__");
+  if (draft.afterHotelId) hotelQuery = hotelQuery.startAfter(draft.afterHotelId);
+  const [globalSnap, hotels] = await Promise.all([
+    scopeRef(null).get(),
+    propertyId ? properties.doc(propertyId).get().then(hotel => [hotel]) : hotelQuery.limit(16).get().then(page => page.docs),
+  ]);
+  const global = readPolicy(globalSnap);
+  const previewTime = new Date().toISOString();
+  const previewSettings = { ...draft.settings };
+  if (!propertyId && previewSettings.globalGstRules) {
+    previewSettings.globalGstRules = { ...previewSettings.globalGstRules };
+    for (const treatment of Object.keys(previewSettings.globalGstRules) as Array<keyof NonNullable<Policy["globalGstRules"]>>) {
+      const rule = previewSettings.globalGstRules[treatment]!;
+      if (canonical(rule) !== canonical(global.globalGstRules?.[treatment])) {
+        previewSettings.globalGstRules[treatment] = { ...rule, effectiveFrom: previewTime, effectiveUntil: null };
+      }
+    }
+  }
+  const page = hotels.slice(0, 15);
+  const next = hotels.length > page.length ? page.at(-1)?.id ?? null : null;
+  const candidates = await Promise.all(page.filter(hotel => hotel.exists).map(async hotel => {
+    const [localSnap, invoice, rateSnap] = await Promise.all([
+      scopeRef(hotel.id).get(),
+      hotel.ref.collection("invoiceConfiguration").doc("current").get(),
+      adminDb.collection("ratePlans").where("propertyId", "==", hotel.id).where("status", "==", "active").limit(101).get(),
+    ]);
+    const local = readPolicy(localSnap);
+    const nextLocal = propertyId ? { ...previewSettings } : local;
+    if (propertyId && nextLocal.taxTemplate && canonical(nextLocal.taxTemplate) !== canonical(local.taxTemplate))
+      nextLocal.taxTemplate = { ...nextLocal.taxTemplate, effectiveFrom: previewTime, effectiveUntil: null };
+    const info = financeContext(hotel.data(), nextLocal, invoice.get("settings"));
+    if (!info.approvedPartner && !propertyId) return null;
+    const before = resolvePolicy(global, local, financeContext(hotel.data(), local, invoice.get("settings")));
+    const after = resolvePolicy(propertyId ? global : previewSettings, nextLocal, info);
+    const previousRule = taxRuleSchema.safeParse(localSnap.get("gstPreviousRule")).data;
+    const now = Date.parse(previewTime);
+    const name = String(hotel.get("name") ?? hotel.id);
+    const hotelRate = rateSnap.docs[0]?.data();
+    const mode = hotelRate?.bookingMode === "hourly" ? "hourly" : "overnight";
+    const amount = mode === "hourly" ? hotelRate?.durationPrices?.[0]?.pricePaise : hotelRate?.basePricePaise;
+    const ruleAt = (policy: typeof before) =>
+      approvedRule(policy.effective, now, policy.followingGst ? null : previousRule);
+    const price = (policy: typeof before) => {
+      if (!hotelRate || typeof amount !== "number" || amount <= 0) return null;
+      const effective = policy.effective;
+      const commission = effective.marketplaceCommission
+        ? effective.commissionBasisPoints === undefined ? null : roundedRatio(amount, effective.commissionBasisPoints)
+        : effective.marketplaceCommission === false ? 0 : null;
+      if (draft.section === "commission") return commission;
+      if (draft.section === "settlement") {
+        if (!effective.settlementChargesEnabled) return 0;
+        if (!effective.settlementCharges) return null;
+        const charges = Object.values(calculateSettlementCharges(effective.settlementCharges, {
+          source: "marketplace", commission, eligible_pre_tax: amount, online_collections: amount, refundedOnlinePaise: 0,
+        }));
+        return charges.some(charge => charge.status === "unknown")
+          ? null : charges.reduce((sum, charge) => sum + (charge.amountPaise ?? 0), 0);
+      }
+      const rule = ruleAt(policy);
+      if (!rule) return amount;
+      const categories = rule.categories.filter(c => c.kind === "room" && c.stayModes.includes(mode));
+      if (categories.length !== 1) throw Error(`Check the room GST rule for ${mode} stays.`);
+      return calculateHotelTax(rule, [{
+        id: "room", kind: "room", stayMode: mode, categoryId: categories[0].id,
+        unitPricePaise: amount, quantity: 1, priceTreatment: roomGstPriceTreatment(hotelRate),
+      }], rule.effectiveFrom).totalPaise;
+    };
+    const gstImpact = draft.section === "taxes" ? {
+      source: after.followingGst ? "global" as const : nextLocal.hotelGstEnabled !== undefined ? "hotel" as const : "current" as const,
+      review: after.gstReview,
+      changed: canonical(ruleAt(before)) !== canonical(ruleAt(after)),
+    } : null;
+    let oldAmount: number | null = null;
+    try { oldAmount = price(before); } catch { /* The current rate may already need review. */ }
+    try {
+      const nextRule = ruleAt(after);
+      if (draft.section === "taxes" && nextRule) {
+        for (const rate of rateSnap.docs) {
+          try { validateRateTax(nextRule, rate.data()); }
+          catch { throw Error(`Check GST coverage for ${rate.get("name") ?? "an active room rate"}.`); }
+        }
+      }
+      return { hotelId: hotel.id, hotel: name, rate: hotelRate?.name ?? null, before: oldAmount, after: price(after), blocker: null, gstImpact };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      return { hotelId: hotel.id, hotel: name, rate: hotelRate?.name ?? null, before: oldAmount, after: null, gstImpact,
+        blocker: message.startsWith("TAX_") ? "Check the GST price range for this room." : message || "Check the room GST setup." };
+    }
+  }));
+  return { hotels: candidates.filter((item): item is NonNullable<typeof item> => item !== null), next };
 }

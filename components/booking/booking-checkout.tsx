@@ -2219,12 +2219,15 @@ function BookingSummary({
             {quote ? (
               <div className="space-y-2.5 text-xs sm:text-sm text-slate-600">
                 <div className="flex justify-between gap-3">
-                  <span>Room &amp; taxes</span>
+                  <span>Room charges</span>
                   <span className="font-semibold text-[#000615]">
-                    {money(
-                      quote.subtotalPaise + quote.taxPaise,
-                      quote.currency,
-                    )}
+                    {money(quote.subtotalPaise, quote.currency)}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span>Room GST</span>
+                  <span className="font-semibold text-[#000615]">
+                    {money(quote.taxPaise, quote.currency)}
                   </span>
                 </div>
                 {Boolean(quote.extrasTotalPaise) && (
@@ -2241,6 +2244,11 @@ function BookingSummary({
                     <span>{money(quote.customerFeePaise, quote.currency)}</span>
                   </div>
                 )}
+
+                <div className="flex justify-between gap-3 border-t border-slate-100 pt-3 font-semibold text-[#000615]">
+                  <span>Booking total</span>
+                  <span>{money(quote.totalPaise, quote.currency)}</span>
+                </div>
 
                 {/* Highlighted Pay Now Bar */}
                 <div className="mt-3 flex items-center justify-between rounded-xl bg-[#fbf7ee] px-4 py-3 font-bold text-[#000615]">
