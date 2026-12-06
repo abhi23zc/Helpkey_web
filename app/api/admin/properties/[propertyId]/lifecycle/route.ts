@@ -1,4 +1,5 @@
 import { bookingReadiness } from "@/lib/partner/booking-readiness";
+import { financeReviewState } from "@/lib/partner/setup-reviews";
 import { lifecycleActions } from "@/lib/admin/lifecycle";
 import { withApiHandler } from "@/lib/api/handler";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
@@ -32,7 +33,10 @@ const rawPOST = async function POST(request: Request, { params }: RouteContext<"
       const data = current.data()!;
       if (!lifecycleActions(data).includes(action)) throw new Error("INVALID_LIFECYCLE_TRANSITION");
       const readiness = (action === "resume" || action === "restore") ? await bookingReadiness(propertyId, data, tx) : null;
-      const canBook = data.approvalStatus === "approved" && data.marketplaceOwnerPaused !== true && data.marketplaceActivationRequired !== true && readiness?.ready === true;
+      const otherwiseBookable = data.approvalStatus === "approved" && data.marketplaceOwnerPaused !== true && data.marketplaceActivationRequired !== true && readiness?.ready === true;
+      const reviews = otherwiseBookable ? await financeReviewState(propertyId, { ...data, status: "active" }, tx) : null;
+      const financeReady = !!reviews?.gst.reviewed && !!reviews?.terms.reviewed;
+      const canBook = otherwiseBookable && financeReady;
       const fromStatus = String(data.status ?? "draft");
       if (action === "pause") {
         tx.create(alertRef, { channel: "property_pause_whatsapp", propertyId, ownerId: data.ownerId ?? data.partnerId ?? null,
@@ -42,10 +46,10 @@ const rawPOST = async function POST(request: Request, { params }: RouteContext<"
       const changes = action === "pause"
         ? { status: "paused", isBookable: false, pausedAt: FieldValue.serverTimestamp() }
         : action === "resume"
-          ? { status: "active", isBookable: canBook, pausedAt: null }
+          ? { status: "active", isBookable: canBook, pausedAt: null, ...(otherwiseBookable && !financeReady ? { marketplaceActivationRequired: true } : {}) }
           : action === "archive"
             ? { status: "archived", isBookable: false, archivedAt: FieldValue.serverTimestamp() }
-            : { status: data.approvalStatus === "approved" ? "active" : data.approvalStatus === "pending" ? "pending_review" : "draft", isBookable: canBook, archivedAt: null };
+            : { status: data.approvalStatus === "approved" ? "active" : data.approvalStatus === "pending" ? "pending_review" : "draft", isBookable: canBook, archivedAt: null, ...(otherwiseBookable && !financeReady ? { marketplaceActivationRequired: true } : {}) };
       tx.update(ref, { ...changes, updatedAt: FieldValue.serverTimestamp(), updatedBy: user.uid });
       recordReviewEvent(tx, {
         propertyId,

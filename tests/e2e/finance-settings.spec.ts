@@ -292,6 +292,11 @@ test("admin setup, audit, inheritance, conflicts, owner read-only and isolation"
   await login(context, "owner");
   await page.goto(`/partner/settings/finance?propertyId=${hotel}`);
   await expect(row(page, "Marketplace commission (%)")).toContainText("11%");
+  const summaries = page.getByRole("navigation", { name: "Finance terms at a glance" });
+  await expect(summaries.getByRole("link", { name: /Marketplace commission/ })).toContainText("Not configured");
+  await summaries.getByRole("link", { name: /Booking GST/ }).click();
+  await expect(page).toHaveURL(/#finance-section-taxes$/);
+  await expect(page.getByRole("heading", { name: "Booking GST", exact: true })).toBeInViewport();
   await expect(
     page.getByRole("button", { name: /^(Save finance settings|Publish changes|Review changes|Check an example)$/ }),
   ).toHaveCount(0);
@@ -299,6 +304,7 @@ test("admin setup, audit, inheritance, conflicts, owner read-only and isolation"
     page.getByText("Only HelpKey administrators can change", { exact: false }),
   ).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await page.screenshot({
     path: "test-results/finance-settings/owner-mobile.png",
     animations: "disabled",

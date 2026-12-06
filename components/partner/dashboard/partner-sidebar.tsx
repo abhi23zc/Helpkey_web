@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -8,7 +8,6 @@ import {
   Briefcase,
   Building2,
   CalendarDays,
-  ClipboardCheck,
   Grid2X2,
   Headphones,
   KeyRound,
@@ -19,6 +18,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import { visiblePartnerNav } from "@/lib/partner/dashboard/navigation";
 
 const navItems = [
   { label: "Overview", href: "/partner/dashboard", icon: Grid2X2 },
@@ -37,6 +37,7 @@ const navItems = [
 
 export function PartnerSidebar({
   initialSetup = false,
+  pmsActivated = false,
   propertyId,
   permissions,
   owner,
@@ -47,6 +48,7 @@ export function PartnerSidebar({
   onToggleCollapse,
 }: {
   initialSetup?: boolean;
+  pmsActivated?: boolean;
   propertyId?: string;
   permissions?: readonly string[];
   owner?: boolean;
@@ -57,7 +59,8 @@ export function PartnerSidebar({
   onToggleCollapse: () => void;
 }) {
   const pathname = usePathname();
-  const isExpanded = !collapsed;
+  const [hoverExpanded, setHoverExpanded] = useState(false);
+  const isExpanded = !collapsed || hoverExpanded;
 
   useEffect(() => {
     if (!open) return;
@@ -79,6 +82,12 @@ export function PartnerSidebar({
         />
       )}
       <aside
+        onMouseEnter={() => {
+          if (collapsed && !open && window.innerWidth >= 1024) {
+            setHoverExpanded(true);
+          }
+        }}
+        onMouseLeave={() => setHoverExpanded(false)}
         className={`fixed inset-y-0 left-0 z-50 flex flex-col bg-[#061224] text-white shadow-2xl transition-[transform,width] duration-300 lg:translate-x-0 ${
           open ? "translate-x-0" : "-translate-x-full"
         } ${isExpanded ? "w-[264px]" : "w-[264px] lg:w-20"}`}
@@ -107,7 +116,10 @@ export function PartnerSidebar({
           </div>
           <button
             type="button"
-            onClick={onToggleCollapse}
+            onClick={() => {
+              setHoverExpanded(false);
+              onToggleCollapse();
+            }}
             className={`hidden shrink-0 rounded-xl border border-white/10 bg-white/5 p-2 text-white/80 transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c] lg:block`}
             aria-label={collapsed ? "Pin sidebar open" : "Collapse sidebar"}
             title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
@@ -132,50 +144,22 @@ export function PartnerSidebar({
           aria-label="Partner navigation"
           className="flex-1 space-y-1.5 overflow-y-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden px-3 py-4"
         >
-          {[
-            ...navItems,
-            {
-              label: "My shift / Shift history",
-              href: "/partner/cashier-shifts",
-              icon: Wallet,
-            },
-            {
-              label: "Daily closing",
-              href: "/partner/daily-closing",
-              icon: ClipboardCheck,
-            },
-            {
-              label: "My hotel operations",
-              href: "/partner/operations",
-              icon: Briefcase,
-            },
-          ]
-            .filter((item) => {
-              if (initialSetup && !["/partner/dashboard", "/partner/rooms", "/partner/listing"].includes(item.href)) return false;
-              if (initialSetup && item.href === "/partner/dashboard") return true;
-              if (item.href === "/partner/finances" && !owner) return false;
-              if (!permissions) return item.href !== "/partner/operations" && item.href !== "/partner/finances";
-              const required: Record<string, string> = {
-                "/partner/cashier-shifts": "shift.operate",
-                "/partner/daily-closing": "closing.manage",
-                "/partner/dashboard": "reports.read",
-                "/partner/reservations": "reservation.read",
-                "/partner/rooms": "rooms.manage",
-                "/partner/listing": "listing.manage",
-                "/partner/reviews": "reviews.manage",
-                "/partner/finances": "property.manage",
-                "/partner/stay-customizations": "listing.manage",
-              };
-              if (item.href === "/partner/operations")
-                return permissions.some((p) =>
-                  ["housekeeping", "maintenance", "payment.read"].includes(p),
-                );
-              return (
-                !required[item.href] ||
-                permissions.includes(required[item.href])
-              );
-            })
-            .map(({ label, href, icon: Icon }) => {
+          {visiblePartnerNav(
+            [
+              ...navItems,
+              {
+                label: "My shift / Shift history",
+                href: "/partner/cashier-shifts",
+                icon: Wallet,
+              },
+              {
+                label: "My hotel operations",
+                href: "/partner/operations",
+                icon: Briefcase,
+              },
+            ],
+            { initialSetup, pmsActivated, owner, permissions },
+          ).map(({ label, href, icon: Icon }) => {
               const isActive = href
                 ? pathname === href || pathname.startsWith(`${href}/`)
                 : false;

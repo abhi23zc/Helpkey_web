@@ -89,7 +89,7 @@ describe("bounded shared page eligibility", () => {
     });
   });
   it("skips all room reads for policies off and already checked-in stays", async () => {
-    await loadPageEligibilityFacts("hotel", rows(5), {});
+    await loadPageEligibilityFacts("hotel", rows(5), { pms: { operationalPolicies: {} } });
     await loadPageEligibilityFacts(
       "hotel",
       [{ id: "in-house", data: { ...b, bookingStatus: "checked_in" } }],

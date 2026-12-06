@@ -893,6 +893,30 @@ describe.skipIf(!safe)(
       expect(second.reports.some((r) => r.id === ids[0])).toBe(true);
     });
 
+    it("backfills the completed refund total without counting pending refunds", async () => {
+      const propertyId = `${prefix}-refund-summary`;
+      const overviewRef = db.collection(projections.ownerFinanceCollections.overview).doc(propertyId);
+      const propertyRef = db.collection("properties").doc(propertyId);
+      const journalRows = ["online_refund", "hotel_refund"].map((type, index) => ({
+        ref: db.collection(journalCollection).doc(`${propertyId}-${type}`),
+        data: { propertyId, type, bookingId: `${propertyId}-booking`, sourcePath: `refunds/${type}`, amountPaise: 1250 + index * 500 },
+      }));
+      const pendingRef = db.collection("refunds").doc(`${propertyId}-pending`);
+      try {
+        await propertyRef.set({ timezone: "Asia/Kolkata" });
+        await overviewRef.set({ propertyId, projectionVersion: projections.PROJECTION_VERSION });
+        await Promise.all([
+          ...journalRows.map(({ ref, data }) => ref.set(data)),
+          pendingRef.set({ propertyId, bookingId: `${propertyId}-booking`, status: "pending", amountPaise: 9000 }),
+        ]);
+        const overview = await projections.ensureFreshOwnerProjections(db, propertyId);
+        expect(overview.completedRefundsPaise).toBe(3000);
+      } finally {
+        const activity = await db.collection(projections.ownerFinanceCollections.activity).where("propertyId", "==", propertyId).get();
+        await Promise.all([...activity.docs.map(doc => doc.ref.delete()), ...journalRows.map(({ ref }) => ref.delete()), pendingRef.delete(), overviewRef.delete(), propertyRef.delete()]);
+      }
+    });
+
     it("excludes dirty bookings beyond the refresh budget and recomputes overview-only invalidations", async () => {
       const tempHotel = `${prefix}-backlog`;
       await db.collection("properties").doc(tempHotel).set({ ownerId: owner, timezone: "Asia/Kolkata" });

@@ -225,13 +225,20 @@ export function PartnerShell({
   }, [onboardingRedirect, router]);
   const setupQuery = useQuery({ queryKey: ["partner", selected?.id, "pms"], enabled: !!selected?.id && !onboardingRedirect, queryFn: ({ signal }) => apiFetch<PmsStatus>(`/api/partner/properties/${selected!.id}/pms`, { signal }), refetchInterval: 15000 });
   const initialSetup = setupQuery.data?.marketplace.firstActivationPending === true;
-  const required: Record<string, string> = { "/partner/cashier-shifts": "shift.operate", "/partner/daily-closing": "closing.manage", "/partner/dashboard": "reports.read", "/partner/reservations": "reservation.read", "/partner/rooms": "rooms.manage", "/partner/listing": "listing.manage", "/partner/reviews": "reviews.manage", "/partner/stay-customizations": "listing.manage" };
+  // Cashier shifts only create value once the owner has activated PMS.
+  const pmsActivated = setupQuery.data?.activated === true;
+  const shiftRoute = pathname.startsWith("/partner/cashier-shifts");
+  const shiftUnavailable = shiftRoute && !setupQuery.isPending && !pmsActivated;
+  useEffect(() => {
+    if (shiftUnavailable) router.replace("/partner/dashboard");
+  }, [shiftUnavailable, router]);
+  const required: Record<string, string> = { "/partner/cashier-shifts": "shift.operate", "/partner/dashboard": "reports.read", "/partner/reservations": "reservation.read", "/partner/rooms": "rooms.manage", "/partner/listing": "listing.manage", "/partner/reviews": "reviews.manage", "/partner/stay-customizations": "listing.manage" };
   const denied = selected?.permissions && required[pathname] && !selected.permissions.includes(required[pathname]) && !(pathname === "/partner/dashboard" && (initialSetup || setupQuery.isPending || setupQuery.isError));
   const blockedReason = !initialSetup && !setupQuery.isPending && !setupQuery.isError && ["/partner/dashboard", "/partner/reservations", "/partner/operations"].includes(pathname) ? selected?.operationsReason || null : null;
   // Content cannot report its loading state when an access/setup/error gate
   // prevents it from mounting. Never let that stale state cover the gate.
   const showLoading = data.loading || (!!selected && !data.error && !denied && !blockedReason && !initialSetup && !setupQuery.isError && !setupQuery.isPending && contentLoading);
-  if (onboardingRedirect) return <PartnerWorkspaceSkeleton />;
+  if (onboardingRedirect || (shiftRoute && (setupQuery.isPending || shiftUnavailable))) return <PartnerWorkspaceSkeleton />;
   return (
     <>
     {showLoading ? <div className="fixed inset-0 z-[100] overflow-y-auto"><PartnerWorkspaceSkeleton /></div> : null}
@@ -240,7 +247,7 @@ export function PartnerShell({
         sidebarCollapsed ? "lg:pl-20" : "lg:pl-[264px]"
       }`}
     >
-      <PartnerSidebar initialSetup={initialSetup} owner={selected?.role === "owner"} permissions={selected?.permissions} propertyId={data.selectedPropertyId} date={data.reportingDate}
+      <PartnerSidebar initialSetup={initialSetup} pmsActivated={pmsActivated} owner={selected?.role === "owner"} permissions={selected?.permissions} propertyId={data.selectedPropertyId} date={data.reportingDate}
         open={menuOpen}
         collapsed={sidebarCollapsed}
         onClose={() => setMenuOpen(false)}

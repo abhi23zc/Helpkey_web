@@ -125,9 +125,9 @@ Keep global emergency switches and add property-level enablement, setup version/
 
 Maintain separate marketplace approval and operational readiness indicators. Never equate configured room capacity with a complete physical register or a clean, immediately assignable room.
 
-### F12. Daily closure and distribution remain incomplete
+### F12. Distribution and reporting remain incomplete
 
-No complete posting folio, business-date/night-audit, cashier-shift or OTA synchronization workflow was found in the inspected source/route inventory. Sidebar Calendar, Payouts, Promotions, Messages and Settings remain disabled Soon entries. Basic housekeeping statuses/history exist; staff task ownership, inspection queues and escalation do not form a complete department workflow.
+No complete posting folio, night-audit or OTA synchronization workflow was found in the inspected source/route inventory. Sidebar Calendar, Payouts, Promotions, Messages and Settings remain disabled Soon entries. Basic housekeeping statuses/history exist; staff task ownership, inspection queues and escalation do not form a complete department workflow.
 
 Reporting currently combines scheduled room-hours across booking modes in interval occupancy and uses current capacity; booked sales use booking creation date. Preserve explicit labels. Add conventional overnight room-night occupancy/revenue definitions and separate hourly utilization. Historical capacity, maintenance exclusions, service revenue, hotel cash and platform payout accounting need explicit definitions.
 

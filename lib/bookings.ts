@@ -374,7 +374,7 @@ async function buildQuote(input: BookingInput, timing: QuoteTiming, staffUid?: s
     quotedAt: new Date().toISOString(),
     expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
     financeRevisions: [financePolicy.globalRevision, financePolicy.hotelRevision],
-    fingerprint: createHash("sha256").update(JSON.stringify({ input: { ...input, travelerPreferences: [] }, evaluated, paymentPolicySnapshot, financeRevisions: [financePolicy.globalRevision, financePolicy.hotelRevision], totals, includedAmenities, customizations: agreedRequests(customizations), extraTaxes: customizations.map(r => [r.gstClassification, r.taxSnapshot]), policy: policyData ? { name: policyData.name ?? "Cancellation policy", description: policyData.description ?? "", refundableUntilHours: asNumber(policyData.refundableUntilHours), cancellationFeePercent: asNumber(policyData.cancellationFeePercent) } : null, breakfastIncluded: rateData.breakfastIncluded === true })).digest("hex"),
+    fingerprint: createHash("sha256").update(JSON.stringify({ input: { ...input, travelerPreferences: [] }, evaluated, paymentPolicySnapshot, financeRevisions: [financePolicy.globalRevision, financePolicy.hotelRevision], totals, includedAmenities, customizations: agreedRequests(customizations), extraTaxes: customizations.map(r => [r.gstClassification, r.addOnTaxRule, r.taxSnapshot]), policy: policyData ? { name: policyData.name ?? "Cancellation policy", description: policyData.description ?? "", refundableUntilHours: asNumber(policyData.refundableUntilHours), cancellationFeePercent: asNumber(policyData.cancellationFeePercent) } : null, breakfastIncluded: rateData.breakfastIncluded === true })).digest("hex"),
   };
 }
 
@@ -440,7 +440,7 @@ async function holdInventoryAndCreateBooking(uid: string, input: CreateBookingIn
     const current = priceRoomTax(evaluateStay(input, property, room, { ...datedRate, taxBasisPoints: 0 }, Date.now(), manual?.walkIn), datedRate, rule, { negotiatedPaise: manual?.negotiatedPaise });
     customizations = priceBookingExtras(customizations, offerings, rule, current);
     if (JSON.stringify(agreedRequests(customizations)) !== JSON.stringify(agreedRequests(quoteData.customizations))) throw new Error("QUOTE_CHANGED");
-    if (JSON.stringify(customizations.map(r => [r.gstClassification, r.taxSnapshot])) !== JSON.stringify(quoteData.customizations.map(r => [r.gstClassification, r.taxSnapshot]))) throw new Error("QUOTE_CHANGED");
+    if (JSON.stringify(customizations.map(r => [r.gstClassification, r.addOnTaxRule, r.taxSnapshot])) !== JSON.stringify(quoteData.customizations.map(r => [r.gstClassification, r.addOnTaxRule, r.taxSnapshot]))) throw new Error("QUOTE_CHANGED");
     const roomQuote = { ...quoteData, totalPaise: quoteData.roomTotalPaise,
       payableNowPaise: quoteData.payableNowPaise - (quoteData.paymentMode === "pay_at_property" ? 0 : quoteData.extrasTotalPaise) };
     const expectedRoom = quoteData.roomPricingSnapshot ?? { ...roomQuote, balanceDuePaise: roomQuote.totalPaise - roomQuote.payableNowPaise };

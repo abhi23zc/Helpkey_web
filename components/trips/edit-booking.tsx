@@ -30,6 +30,12 @@ const post = <T,>(path: string, body: unknown = {}, key?: string) =>
     },
     body: JSON.stringify(body),
   });
+function HotelContactLinks({ contact }: { contact: { phone: string | null; whatsapp?: string | null } }) {
+  return <span className="inline-flex flex-wrap gap-x-3 gap-y-1">
+    {contact.phone && <a className="underline" href={`tel:${contact.phone}`}>Call hotel</a>}
+    {contact.whatsapp && /^\+\d{6,15}$/.test(contact.whatsapp) && <a className="underline" href={`https://wa.me/${contact.whatsapp.slice(1)}`} target="_blank" rel="noopener noreferrer">WhatsApp hotel <span className="sr-only">(opens in a new tab)</span></a>}
+  </span>;
+}
 export function EditBooking({ bookingId }: { bookingId: string }) {
   const [open, setOpen] = useState(false);
   return (
@@ -295,14 +301,7 @@ function BookingEditor({
             <p className="my-3 text-sm">
               {options.blocker?.replaceAll("_", " ")}. Contact the hotel for
               assistance.{" "}
-              {options.hotelContact.phone && (
-                <a
-                  className="underline"
-                  href={`tel:${options.hotelContact.phone}`}
-                >
-                  {options.hotelContact.phone}
-                </a>
-              )}
+              <HotelContactLinks contact={options.hotelContact} />
             </p>
           )}
           {active && (
@@ -694,14 +693,7 @@ function BookingEditor({
                   {!s.approved && (
                     <p>
                       Resolve with the hotel, then review again.{" "}
-                      {options.hotelContact.phone && (
-                        <a
-                          href={`tel:${options.hotelContact.phone}`}
-                          className="underline"
-                        >
-                          Call hotel
-                        </a>
-                      )}
+                      <HotelContactLinks contact={options.hotelContact} />
                     </p>
                   )}
                 </div>

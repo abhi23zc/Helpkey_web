@@ -62,8 +62,6 @@ export async function authorizePartnerRequest(uid: string, request: Request) {
     permission = "property.manage";
   } else if (path.startsWith("/api/partner/cashier-shifts")) {
     permission = "shift.operate";
-  } else if (path.startsWith("/api/partner/daily-closing")) {
-    permission = "closing.manage";
   } else if (path.startsWith("/api/partner/reviews")) {
     permission = "reviews.manage";
     operational = write;

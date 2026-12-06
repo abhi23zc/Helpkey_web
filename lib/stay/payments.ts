@@ -9,7 +9,7 @@ import { paymentVerificationInput } from "@/lib/booking/contracts";
 import type { ExtrasOffer } from "./offer-domain";
 import type { StayRequest } from "./contracts";
 import { assertLiveQuote } from "./agreements";
-import { queueQuoteRefund } from "./requests";
+import { queueQuoteRefund, quoteRefundId } from "./requests";
 import { enqueueStayNotification } from "./notifications";
 
 async function provider(path: string, body?: unknown) {
@@ -286,6 +286,9 @@ export async function captureQuotePayment(
       b.guestId,
       (b.stayRevision ?? 0) + 1,
       live ? "quote_paid" : "quote_payment_refund",
+      live
+        ? { kind: "paid", paymentId, orderId }
+        : { kind: "refund", refundId: quoteRefundId(paymentId), paymentId },
     );
     return { refunded: !live };
   });

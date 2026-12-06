@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { FinanceWorkspace } from "@/components/finance-settings/workspace";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, LockKeyhole } from "lucide-react";
+import { ArrowLeft, Landmark, LockKeyhole, Wallet } from "lucide-react";
 import { PartnerShell } from "./partner-shell";
 import { InvoiceSettingsEditor } from "./invoice-settings";
 import {
@@ -15,6 +15,7 @@ import {
   settingsHref,
   SettingsSubpageHeader,
   stateLabels,
+  StatusPill,
   usePmsStatus,
   type PmsStatus,
   type SettingsSection,
@@ -127,7 +128,37 @@ function SettingsWorkspace({
 
   switch (section) {
     case "finance":
-      return <div className="space-y-5"><SettingsSubpageHeader propertyId={propertyId} section="finance" title="Finance Settings" description="View your hotel’s commercial agreement with HelpKey." data={data} /><FinanceWorkspace propertyId={propertyId} owner /></div>;
+      return (
+        <div className="space-y-6 pb-10 text-[#061224]">
+          <SettingsSubpageHeader
+            propertyId={propertyId}
+            section="finance"
+            title="Finance Settings"
+            description="Review what guests can pay, what Helpkey charges, and when payouts become eligible. Only HelpKey administrators can change these terms."
+            data={data}
+            actions={
+              <>
+                <StatusPill tone="slate">Managed by Helpkey</StatusPill>
+                <Link
+                  href={`/partner/settings/bank?propertyId=${encodeURIComponent(propertyId)}`}
+                  className={pmsButton}
+                >
+                  <Landmark className="h-4 w-4 text-[#061224]" aria-hidden="true" />
+                  Bank details
+                </Link>
+                <Link
+                  href={`/partner/finances?propertyId=${encodeURIComponent(propertyId)}`}
+                  className={`${pmsButton} !border-[#e5d8b9] !bg-[#f9f3e6] !text-[#624918] hover:!bg-[#f3e9d3]`}
+                >
+                  <Wallet className="h-4 w-4 text-[#795819]" aria-hidden="true" />
+                  View Finances
+                </Link>
+              </>
+            }
+          />
+          <FinanceWorkspace propertyId={propertyId} owner />
+        </div>
+      );
     case "hub":
       return (
         <SettingsHub

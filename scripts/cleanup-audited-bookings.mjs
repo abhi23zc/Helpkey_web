@@ -84,8 +84,6 @@ const roots = [
   "cashierShifts",
   "cashierShiftRequests",
   "cashierActiveShifts",
-  "dailyClosings",
-  "dailyClosingRequests",
   "hotelClosingState",
   "inventoryCalendars",
   "roomNightInventory",

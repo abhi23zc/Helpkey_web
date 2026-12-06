@@ -80,17 +80,30 @@ export function priceAddOnTax(request: StayRequest, rule: TaxRule, stayMode: Tax
   }], supplyAt);
 }
 
+/** Resolve one admin rule for every add-on, or the owner's per-item setting. */
+export function addOnRule(rule: TaxRule | null, offering?: Pick<Offering, "addOnGst" | "gstClassification">): { rule: TaxRule; classification: Classification } | null {
+  const admin = rule?.categories.find(category => category.kind === "add_on");
+  if (rule && admin) return {
+    rule: { ...rule, categories: [{ ...admin, stayModes: ["overnight", "hourly", "package"] }] },
+    classification: { categoryId: admin.id, priceTreatment: admin.priceTreatment ?? "extra" },
+  };
+  const own = offering?.addOnGst;
+  if (!own?.enabled) return null;
+  const category = { id: "owner_add_on", kind: "add_on" as const, stayModes: ["overnight", "hourly", "package"] as ("overnight" | "hourly" | "package")[], pricingBasis: "unit" as const, bandPriceBasis: "configured_price" as const, bands: [{ fromPaise: 0, toPaiseExclusive: null, basisPoints: own.basisPoints, components: [{ name: "GST", basisPoints: own.basisPoints }] }] };
+  return { rule: { version: `owner-add-on-${own.basisPoints}-${own.priceTreatment}`, approvalReference: "Hotel owner GST setting", effectiveFrom: "1970-01-01T00:00:00.000Z", effectiveUntil: null, registrationTreatment: "registered", supplyDetails: "Hotel add-on GST", amendmentDateBasis: "original_supply", categories: [category] }, classification: { categoryId: category.id, priceTreatment: own.priceTreatment } };
+}
+
 export function priceBookingExtras(requests: StayRequest[], offerings: Offering[], rule: TaxRule | null, stay: Stay) {
-  if (!rule) return requests;
   return requests.map(request => {
     const offering = offerings.find(item => item.id === request.offeringId);
-    const classification = offering?.gstClassification;
+    const resolved = addOnRule(rule, offering);
+    const classification = resolved?.classification;
     if (request.settlement !== "included" || request.totalPaise === 0)
-      return classification ? { ...request, gstClassification: classification } : request;
-    if (!classification && (rule.unclassifiedAddOnsUntaxed || !rule.categories.some((category) => category.kind === "add_on"))) return request;
-    const snapshot = priceAddOnTax(request, rule, stay.bookingMode, request.inputs?.serviceAt ?? stay.startAt, classification);
+      return resolved ? { ...request, addOnTaxResolved: true, gstClassification: classification, addOnTaxRule: resolved.rule } : { ...request, addOnTaxResolved: true };
+    if (!resolved) return { ...request, addOnTaxResolved: true };
+    const snapshot = priceAddOnTax(request, resolved.rule, stay.bookingMode, request.inputs?.serviceAt ?? stay.startAt, classification);
     const taxSnapshot = taxCalculationFacts(snapshot);
-    return { ...request, gstClassification: taxClassification(classification), taxSnapshot, preTaxPaise: snapshot.preTaxPaise, totalPaise: snapshot.totalPaise };
+    return { ...request, addOnTaxResolved: true, gstClassification: taxClassification(classification), addOnTaxRule: resolved.rule, taxSnapshot, preTaxPaise: snapshot.preTaxPaise, totalPaise: snapshot.totalPaise };
   });
 }
 
@@ -106,8 +119,9 @@ export function validateCatalogTax(rule: TaxRule, classification: unknown, kind:
 export function validateOfferingTax(rule: TaxRule, offering: Offering | Omit<Offering, "id" | "propertyId" | "version">) {
   if (offering.status !== "active") return;
   const prices = [offering.unitPricePaise, ...offering.variants.map(v => v.unitPricePaise ?? 0)].filter(n => n > 0);
-  if (prices.length && (offering.gstClassification || (!rule.unclassifiedAddOnsUntaxed && rule.categories.some((category) => category.kind === "add_on"))))
-    validateCatalogTax(rule, offering.gstClassification, "add_on", offering.pricingUnit === "package" ? ["package"] : offering.bookingModes, prices);
+  const resolved = addOnRule(rule, offering);
+  if (prices.length && resolved)
+    validateCatalogTax(resolved.rule, resolved.classification, "add_on", offering.pricingUnit === "package" ? ["package"] : offering.bookingModes, prices);
 }
 
 export function validateRateTax(rule: TaxRule, rate: CatalogPrice & { durationPrices?: { pricePaise: number }[] }) {

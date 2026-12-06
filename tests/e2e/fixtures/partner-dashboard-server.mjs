@@ -22,7 +22,8 @@ import { PartnerReservationsPage } from '@/components/partner/dashboard/partner-
 import { PartnerRoomsRatesPage } from '@/components/partner/dashboard/partner-rooms-rates-page';
 import { PartnerPropertyListingPage } from '@/components/partner/dashboard/partner-property-listing-page';
 import { PartnerOnboarding } from '@/components/partner/partner-onboarding';
-createRoot(document.getElementById('root')).render(<QueryProvider>{location.pathname.startsWith("/partner/onboarding") ? <PartnerOnboarding /> : location.pathname.startsWith("/partner/rooms") ? <PartnerRoomsRatesPage /> : location.pathname.startsWith("/partner/listing") ? <PartnerPropertyListingPage /> : location.pathname.startsWith("/partner/reservations") ? <PartnerReservationsPage /> : <PartnerOverviewPage />}</QueryProvider>);`;
+import { BookingChangesSection } from '@/components/partner/dashboard/settings/booking-changes-section';
+createRoot(document.getElementById('root')).render(<QueryProvider>{location.pathname.startsWith("/partner/settings/booking-changes") ? <BookingChangesSection propertyId="hotel-one" data={{ role: "owner", permissions: [] }} /> : location.pathname.startsWith("/partner/onboarding") ? <PartnerOnboarding /> : location.pathname.startsWith("/partner/rooms") ? <PartnerRoomsRatesPage /> : location.pathname.startsWith("/partner/listing") ? <PartnerPropertyListingPage /> : location.pathname.startsWith("/partner/reservations") ? <PartnerReservationsPage /> : <PartnerOverviewPage />}</QueryProvider>);`;
 const bundle = await build({
   stdin: { contents: entry, loader: "tsx", resolveDir: process.cwd() },
   bundle: true,

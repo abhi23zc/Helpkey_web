@@ -9,6 +9,7 @@ import {
   BedDouble,
   CheckCircle2,
   Clock,
+  Landmark,
   ReceiptText,
   RefreshCw,
   ShieldCheck,
@@ -203,7 +204,7 @@ export function canAccessSection(
 }
 
 export const SETTINGS_NAV_META = [
-  { id: "finance" as const, label: "Finance Settings", icon: ReceiptText },
+  { id: "finance" as const, label: "Finance Settings", icon: Landmark },
   {
     id: "pms" as const,
     label: "PMS Setup",
@@ -373,7 +374,7 @@ export function SettingsSubpageHeader({
         {permittedNav.length > 1 && (
           <nav
             aria-label="Hotel settings"
-            className="hidden items-center gap-1 rounded-xl border border-slate-200/80 bg-white/90 p-1 shadow-2xs lg:inline-flex"
+            className="hidden max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-slate-200/80 bg-white/90 p-1 shadow-2xs lg:inline-flex"
           >
             {permittedNav.map(({ id, label, icon: Icon }) => {
               const active = section === id;
@@ -382,14 +383,14 @@ export function SettingsSubpageHeader({
                   key={id}
                   href={settingsHref(id, propertyId)}
                   aria-current={active ? "page" : undefined}
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c] ${
+                  className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c] ${
                     active
                       ? "bg-[#061224] text-white shadow-xs"
                       : "text-slate-600 hover:bg-slate-100/80 hover:text-[#061224]"
                   }`}
                 >
                   <Icon
-                    className={`h-3.5 w-3.5 ${active ? "text-[#c89b3c]" : "text-slate-400"}`}
+                    className={`h-3.5 w-3.5 shrink-0 ${active ? "text-[#c89b3c]" : "text-slate-400"}`}
                     aria-hidden="true"
                   />
                   <span>{label}</span>
@@ -399,6 +400,35 @@ export function SettingsSubpageHeader({
           </nav>
         )}
       </div>
+
+      {permittedNav.length > 1 && (
+        <nav
+          aria-label="Hotel settings sections"
+          className="-mx-1 flex items-center gap-1 overflow-x-auto rounded-xl border border-slate-200/80 bg-white/90 p-1 shadow-2xs no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden lg:hidden"
+        >
+          {permittedNav.map(({ id, label, icon: Icon }) => {
+            const active = section === id;
+            return (
+              <Link
+                key={id}
+                href={settingsHref(id, propertyId)}
+                aria-current={active ? "page" : undefined}
+                className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c] ${
+                  active
+                    ? "bg-[#061224] text-white shadow-xs"
+                    : "text-slate-600 hover:bg-slate-100/80 hover:text-[#061224]"
+                }`}
+              >
+                <Icon
+                  className={`h-3.5 w-3.5 shrink-0 ${active ? "text-[#c89b3c]" : "text-slate-400"}`}
+                  aria-hidden="true"
+                />
+                <span>{label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+      )}
 
       {!hideHeading && (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">

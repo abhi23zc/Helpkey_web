@@ -61,7 +61,14 @@ async function evaluateBookableProperty(slug: string, stay: Stay, configurationD
     if (Number(data.totalInventory ?? 0) <= 0) return null;
     const cover = typeof data.coverMediaId === "string" ? coverById.get(data.coverMediaId) : null;
     const coverData = cover?.data();
-    const image = cover && coverData?.propertyId === property.id && coverData.roomTypeId === room.id ? await resolvePublicImage(cover.id, coverData, typeof coverData.altText === "string" ? coverData.altText : "") : null;
+    // A photo may be reused across room types when the room explicitly lists it
+    // in mediaIds (the room editor allows choosing an existing property photo).
+    // Never fall back to an unrelated property-level cover.
+    const roomMediaIds: string[] = Array.isArray(data.mediaIds)
+      ? data.mediaIds.filter((id: unknown): id is string => typeof id === "string")
+      : [];
+    const coverAssignedToRoom = coverData?.roomTypeId === room.id || Boolean(cover && roomMediaIds.includes(cover.id));
+    const image = cover && coverData?.propertyId === property.id && coverAssignedToRoom ? await resolvePublicImage(cover.id, coverData, typeof coverData.altText === "string" ? coverData.altText : "") : null;
     const rates = (await Promise.all(ratesSnapshot.docs.map(async (rate) => {
       const item = rate.data();
       if (!eligiblePricing(item) || item.roomTypeId !== room.id || (item.bookingMode ?? "overnight") !== (stay.bookingMode ?? "overnight")) return [];

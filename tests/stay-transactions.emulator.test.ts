@@ -744,6 +744,25 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
       ).find((r) => r.offeringId === "decoration")!;
       return { ...f, requests, payments, target };
     }
+    it("quotes a legacy request using the current admin add-on GST rule", async () => {
+      const f = await upgradedFixture();
+      const finance = db.collection("hotelFinanceSettingsV1").doc(`hotel_${f.id}`);
+      const category = { id: "add_ons", kind: "add_on", stayModes: ["overnight"], pricingBasis: "unit", bandPriceBasis: "configured_price", bands: [{ fromPaise: 0, toPaiseExclusive: null, basisPoints: 500, components: [{ name: "CGST", basisPoints: 250 }, { name: "SGST", basisPoints: 250 }] }] };
+      try {
+        await finance.set({ scope: "hotel", propertyId: f.id, revision: 1, settings: { hotelGstEnabled: true, taxTemplate: { version: "legacy-test", approvalReference: "approved", effectiveFrom: "2020-01-01T00:00:00.000Z", effectiveUntil: null, registrationTreatment: "registered", supplyDetails: "Hotel GST", amendmentDateBasis: "original_supply", categories: [category] } } });
+        const booking = (await f.ref.get()).data()!;
+        await f.ref.update({ customizations: booking.customizations.map((item: import("@/lib/stay/contracts").StayRequest) => {
+          if (item.id !== f.target.id) return item;
+          const { addOnTaxResolved: _resolved, addOnTaxRule: _rule, ...old } = item;
+          return { ...old, gstClassification: { categoryId: "old_missing_category", priceTreatment: "extra" } };
+        }) });
+        await f.requests.decideRequest(owner, f.ref.id, { revision: 0, requestId: f.target.id, action: "approve_price" }, true);
+        const updated = (await f.ref.get()).get("customizations").find((item: import("@/lib/stay/contracts").StayRequest) => item.id === f.target.id);
+        expect(updated).toMatchObject({ addOnTaxResolved: true, gstClassification: { categoryId: "add_ons", priceTreatment: "extra" }, quote: { amountPaise: 21000, taxSnapshot: { taxPaise: 1000 } } });
+      } finally {
+        await db.recursiveDelete(finance);
+      }
+    }, 30000);
     it("publishes one reviewed offer, captures once and refunds allocations separately", async () => {
       const f = await upgradedFixture();
       process.env.STAY_BATCH_OFFERS = "1";
@@ -755,9 +774,18 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
         await f.requests.decideRequest(owner,f.ref.id,{ revision: 0,requestId: cake.id,action: "approve_price" },true);
         await expect(offers.manageOffer(owner,f.ref.id,{ revision: 1, action: "publish" },true)).rejects.toThrow("Review every");
         await f.requests.decideRequest(owner,f.ref.id,{ revision: 1,requestId: aroma.id,action: "approve_price" },true);
+        const outbox = db.collection("bookingNotificationOutbox");
+        const job = (revision: number) => outbox.doc(`${f.ref.id}_stay_${revision}_customer_whatsapp`);
+        expect((await job(1).get()).exists).toBe(false);
+        expect((await job(2).get()).exists).toBe(false);
         await offers.manageOffer(owner,f.ref.id,{ revision: 2, action: "publish" },true);
         const offer = (await f.ref.get()).get("extrasOffers")[0];
+        expect((await job(3).get()).get("stayEvent")).toEqual({ kind: "offer", offerId: offer.id, version: 1 });
         await offers.manageOffer("guest",f.ref.id,{ revision: 3, action: "accept",offerId: offer.id,version: 1,selected: [cake.id,aroma.id] },false);
+        const { processBookingWhatsapp } = await import("@/lib/booking/amendments/whatsapp");
+        await processBookingWhatsapp(job(3).id);
+        expect((await job(3).get()).get("reason")).toBe("STAY_EVENT_OBSOLETE");
+        expect((await job(4).get()).exists).toBe(false);
         provider.mockImplementation(async () => Response.json({ id: "batch_order" }));
         const session = await f.payments.quotePaymentSession("guest",f.ref.id,offer.id,1);
         expect(session.amount).toBe(120000);
@@ -769,11 +797,45 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
         expect(saved.customizations.every((r: {settlement: string}) => r.settlement === "paid")).toBe(true);
         expect(saved.stayPaymentReceipts).toHaveLength(2);
         expect(saved.extrasOffers[0].status).toBe("paid");
+        expect((await job(5).get()).get("stayEvent")).toEqual({ kind: "paid", paymentId: "batch_payment", orderId: "batch_order" });
+        expect((await job(6).get()).exists).toBe(false);
         await bookings.cancelBookingForUser("guest",f.ref.id);
         const refunds = await db.collection("refunds").where("paymentId","==","batch_payment").get();
         expect(refunds.docs.map(d => d.get("amountPaise")).sort()).toEqual([50000,70000]);
       } finally { delete process.env.STAY_BATCH_OFFERS; }
     },30000);
+    it("sends a standalone zero-price quote with combined offers enabled and retries independently", async () => {
+      const f = await upgradedFixture();
+      vi.stubEnv("STAY_BATCH_OFFERS", "1");
+      vi.stubEnv("ADMIN_ALERT_BASE_URL", "https://helpkey.example");
+      vi.stubEnv("WHATSAPP_BOOKING_API_URL", "https://whatsapp.example/send");
+      vi.stubEnv("WHATSAPP_BOOKING_API_KEY", "test-key");
+      const { Timestamp } = await import("firebase-admin/firestore");
+      const { processBookingWhatsapp } = await import("@/lib/booking/amendments/whatsapp");
+      try {
+        await f.requests.decideRequest(owner, f.ref.id, { revision: 0, requestId: f.target.id, action: "quote", amountPaise: 0 }, true);
+        const job = db.collection("bookingNotificationOutbox").doc(`${f.ref.id}_stay_1_customer_whatsapp`);
+        provider.mockRejectedValueOnce(new Error("Provider details must stay private"));
+        await expect(processBookingWhatsapp(job.id)).rejects.toThrow("BOOKING_WHATSAPP_DELIVERY_FAILED");
+        expect((await job.get()).data()).toMatchObject({ status: "retry", lastError: "STAY_WHATSAPP_SEND_FAILED", attempts: 1 });
+        await job.update({ nextAttemptAt: Timestamp.now() });
+        provider.mockResolvedValueOnce(Response.json({ success: true, id: "stay-test" }));
+        await processBookingWhatsapp(job.id);
+        await processBookingWhatsapp(job.id);
+        expect(provider).toHaveBeenCalledTimes(2);
+        const url = new URL(provider.mock.calls[1][1]);
+        expect(url.searchParams.get("to")).toBe("+919876543210");
+        expect(url.searchParams.get("message")).toContain("Review and accept it to confirm");
+        expect(url.searchParams.get("message")).toContain(`https://helpkey.example/trips/${f.ref.id}#customizations`);
+        expect((await job.get()).get("deliveryStatus")).toBe("provider_accepted");
+        await f.requests.decideRequest("guest", f.ref.id, { revision: 1, requestId: f.target.id, action: "accept", quoteVersion: 1 }, false);
+        expect((await f.ref.get()).get("customizations")).toEqual(expect.arrayContaining([
+          expect.objectContaining({ id: f.target.id, status: "confirmed", settlement: "included", offerDraft: false }),
+        ]));
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }, 30000);
     it("keeps new paid approvals outside checkout and snapshots pending commitments", async () => {
       const f = await fixture();
       const input = {
@@ -1058,6 +1120,13 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
             .get()
         ).get("amountPaise"),
       ).toBe(22000);
+      const refundDelivery = await db.collection("bookingNotificationOutbox")
+        .doc(`${f.ref.id}_stay_${b.stayRevision}_customer_whatsapp`).get();
+      expect(refundDelivery.get("stayEvent")).toEqual({
+        kind: "refund",
+        paymentId: "old_quote_payment",
+        refundId: f.requests.quoteRefundId("old_quote_payment"),
+      });
       await f.ref.update({
         customizations: b.customizations.map(
           (r: import("@/lib/stay/contracts").StayRequest) =>

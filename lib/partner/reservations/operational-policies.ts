@@ -8,7 +8,7 @@ export const policyLabels = {
 } as const;
 export type OperationalPolicies = Record<keyof typeof policyLabels, boolean>;
 export function operationalPolicies(value?: Partial<OperationalPolicies> | null): OperationalPolicies {
-  return Object.fromEntries(Object.keys(policyLabels).map(key => [key, value?.[key as keyof OperationalPolicies] === true])) as OperationalPolicies;
+  return Object.fromEntries(Object.keys(policyLabels).map(key => [key, value == null ? true : value[key as keyof OperationalPolicies] === true])) as OperationalPolicies;
 }
 /** Only explicit canonical registrations and customer-supplied staying names are authoritative. */
 export function registrationFacts(b: RecordData) {

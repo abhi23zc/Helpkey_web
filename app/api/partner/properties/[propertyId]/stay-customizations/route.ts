@@ -5,6 +5,7 @@ import { adminDb } from "@/lib/firebase/admin";
 import { offeringsFor } from "@/lib/stay/catalog";
 import { saveOffering } from "@/lib/stay/service";
 import { stayError } from "@/lib/stay/api";
+import { bookingFinancePolicy } from "@/lib/finance-settings/booking-policy";
 type Context = { params: Promise<{ propertyId: string }> };
 async function get(_request: Request, { params }: Context) {
   const user = await getAuthenticatedUser();
@@ -18,15 +19,17 @@ async function get(_request: Request, { params }: Context) {
       .doc(`${propertyId}_${user.uid}`)
       .get();
     if (membership.get("status") !== "active") throw new Error("FORBIDDEN");
-    const [offerings, rooms] = await Promise.all([
+    const [offerings, rooms, finance] = await Promise.all([
       offeringsFor(propertyId),
       adminDb
         .collection("roomTypes")
         .where("propertyId", "==", propertyId)
         .get(),
+      bookingFinancePolicy(propertyId),
     ]);
     return Response.json({
       offerings,
+      adminAddOnGst: finance.effective.hotelGstEnabled ? finance.effective.taxTemplate?.categories.find(category => category.kind === "add_on") ?? null : null,
       canManage: membership.get("role") === "owner",
       rooms: rooms.docs.map((d) => ({
         id: d.id,

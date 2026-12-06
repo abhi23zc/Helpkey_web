@@ -32,8 +32,6 @@ export function RequestAgreementControls({
     [error, setError] = useState(""),
     [response, setResponse] = useState(""),
     [amount, setAmount] = useState(""),
-    [gstCategory, setGstCategory] = useState(""),
-    [gstTreatment, setGstTreatment] = useState<"included" | "extra">("extra"),
     [scope, setScope] = useState(
       `${r.name}${r.variantName ? ` · ${r.variantName}` : ""} × ${r.quantity}`,
     ),
@@ -49,7 +47,7 @@ export function RequestAgreementControls({
   const initialScope = `${r.name}${r.variantName ? ` · ${r.variantName}` : ""} × ${r.quantity}`;
   const dirty = Boolean(
     response ||
-      (quoting && (amount || conditions || expiry || gstCategory || scope !== initialScope)),
+      (quoting && (amount || conditions || expiry || scope !== initialScope)),
   );
   useEffect(() => {
     if (staff) onDraftChange?.(draftKey, dirty, busy);
@@ -82,7 +80,6 @@ export function RequestAgreementControls({
             ...(action === "quote"
               ? {
                   amountPaise: Math.round(Number(amount) * 100),
-                  ...(gstCategory.trim() ? { gstClassification: { categoryId: gstCategory.trim(), priceTreatment: gstTreatment } } : {}),
                   scope,
                   conditions,
                   ...(expiry
@@ -393,10 +390,6 @@ export function RequestAgreementControls({
                           />
                         </div>
                       </label>
-              {!r.gstClassification && <div className="grid gap-2 sm:grid-cols-2">
-                <label className="text-xs">Approved GST category<input className="block w-full rounded border p-2" value={gstCategory} onChange={e => setGstCategory(e.target.value)} /></label>
-                <label className="text-xs">GST price treatment<select className="block w-full rounded border p-2" value={gstTreatment} onChange={e => setGstTreatment(e.target.value as "extra" | "included")}><option value="extra">Tax extra</option><option value="included">Tax included</option></select></label>
-              </div>}
 
                       <label className="block text-xs font-semibold text-[#061224]">
                         Exact scope

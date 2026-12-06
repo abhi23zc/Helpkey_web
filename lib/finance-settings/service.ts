@@ -184,7 +184,7 @@ export async function saveFinance(uid: string, propertyId: string | null, raw: u
               continue;
             }
             try { validateOfferingTax(rule, offering); }
-            catch { throw new ApiException("GST_CATALOG_REVIEW_REQUIRED", 422, `Review the GST category, price treatment and bands for add-on ${offering.name}.`); }
+            catch { throw new ApiException("GST_CATALOG_REVIEW_REQUIRED", 422, `The GST price ranges do not cover add-on ${offering.name}. Review the add-on's price and the approved GST ranges.`); }
           }
         }
         if (existing || effective.duesEnforcementEnabled) {

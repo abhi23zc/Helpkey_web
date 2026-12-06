@@ -148,6 +148,7 @@ function Customizations({
         offerings: Offering[];
         rooms: { id: string; name: string }[];
         canManage: boolean;
+        adminAddOnGst: { priceTreatment?: "included" | "extra"; bands: { basisPoints: number }[] } | null;
       }>(
         `/api/partner/properties/${encodeURIComponent(propertyId)}/stay-customizations`,
         { signal },
@@ -919,6 +920,7 @@ function Customizations({
           offering={editing === "new" ? undefined : editing}
           draft={duplicate}
           rooms={query.data?.rooms ?? []}
+          adminAddOnGst={query.data?.adminAddOnGst ?? null}
           currency={currency}
           propertyId={propertyId}
           busy={busy}
@@ -970,6 +972,7 @@ function OfferingEditor({
   conflict,
   reload,
   rooms,
+  adminAddOnGst,
   busy,
   onSave,
   close,
@@ -982,6 +985,7 @@ function OfferingEditor({
   conflict: boolean;
   reload: () => void;
   rooms: { id: string; name: string }[];
+  adminAddOnGst: { priceTreatment?: "included" | "extra"; bands: { basisPoints: number }[] } | null;
   busy: boolean;
   onSave: (v: OfferingInput) => void;
   close: () => void;
@@ -1253,9 +1257,13 @@ function OfferingEditor({
                 </div>
               </div>
 
-              {paid && <div className="grid gap-3 sm:grid-cols-2">
-                <label className="text-sm">Approved GST category<input className="block w-full rounded-xl border p-2" value={value.gstClassification?.categoryId ?? ""} onChange={e => patch({ gstClassification: e.target.value ? { categoryId: e.target.value, priceTreatment: value.gstClassification?.priceTreatment ?? "extra" } : undefined })} /></label>
-                <label className="text-sm">GST price treatment<select className="block w-full rounded-xl border p-2" disabled={!value.gstClassification} value={value.gstClassification?.priceTreatment ?? "extra"} onChange={e => { if (value.gstClassification) patch({ gstClassification: { ...value.gstClassification, priceTreatment: e.target.value as "included" | "extra" } }); }}><option value="extra">Tax extra</option><option value="included">Tax included</option></select></label>
+              {paid && <div className="space-y-3 rounded-xl border border-slate-200 p-4">
+                {!adminAddOnGst && !value.addOnGst && value.gstClassification && <p role="alert" className="text-sm text-amber-800">This add-on uses an older GST setting. Review and set its GST rate below before saving.</p>}
+                <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={adminAddOnGst ? true : value.addOnGst?.enabled ?? false} disabled={Boolean(adminAddOnGst)} onChange={e => patch({ addOnGst: { enabled: e.target.checked, basisPoints: value.addOnGst?.basisPoints ?? 0, priceTreatment: value.addOnGst?.priceTreatment ?? "extra" } })} /> Apply GST</label>
+                {adminAddOnGst ? <p className="text-sm text-slate-600">GST is managed by the administrator ({adminAddOnGst.bands.map(band => `${band.basisPoints / 100}%`).join(", ")}; tax {adminAddOnGst.priceTreatment ?? "extra"}).</p> : value.addOnGst?.enabled && <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="text-sm">GST rate (%)<input type="number" min="0" max="100" step="0.01" className="block w-full rounded-xl border p-2" value={value.addOnGst.basisPoints / 100} onChange={e => patch({ addOnGst: { ...value.addOnGst!, basisPoints: Math.round(Number(e.target.value) * 100) } })} /></label>
+                  <label className="text-sm">GST price treatment<select className="block w-full rounded-xl border p-2" value={value.addOnGst.priceTreatment} onChange={e => patch({ addOnGst: { ...value.addOnGst!, priceTreatment: e.target.value as "included" | "extra" } })}><option value="extra">Tax extra</option><option value="included">Tax included</option></select></label>
+                </div>}
               </div>}
               <OfferingFields
                 value={value}

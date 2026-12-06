@@ -231,6 +231,12 @@ test("unified owner finances desktop/mobile layouts, redirects, detail drawers, 
   await page.goto(`/partner/accounting?propertyId=${hotel}`);
   await expect(page).toHaveURL(new RegExp(`/partner/finances\\?.*propertyId=${hotel}.*tab=bookings`));
   await expect(page.getByRole("heading", { name: "Finances", exact: true })).toBeVisible();
+  const refundCard = page.getByRole("region", { name: "Financial totals" });
+  await expect(refundCard.getByText("Guest refunds · all time")).toBeVisible();
+  await refundCard.getByRole("button", { name: "View refunds" }).click();
+  await expect(page).toHaveURL(/[?&]type=refunds/);
+  await expect(page.getByRole("tab", { name: "Payments", exact: true })).toHaveAttribute("aria-selected", "true");
+  await page.goto(`/partner/finances?propertyId=${hotel}&tab=bookings`);
 
   // Sidebar has single Finances entry and none of the old three entries
   await expect(page.getByRole("link", { name: "Finances" })).toBeVisible();

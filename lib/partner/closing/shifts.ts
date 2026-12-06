@@ -7,12 +7,7 @@ import { operationalAccess, propertyAccess } from "@/lib/partner/pms/access";
 import { localParts } from "@/lib/booking/domain";
 import { todayTransaction } from "@/lib/partner/today/cache";
 import { safeData } from "@/lib/partner/reservations/operations";
-import {
-  cashTotals,
-  closingFlags,
-  shiftCommand,
-  type CashSource,
-} from "./domain";
+import { cashTotals, shiftCommand, type CashSource } from "./domain";
 export const digest = (v: unknown) =>
   createHash("sha256").update(JSON.stringify(v)).digest("hex");
 export const stateRef = (hotel: string) =>
@@ -389,7 +384,6 @@ export async function readShifts(
       tx.get(stateRef(hotel)),
     ]);
     return {
-      flags: closingFlags(),
       reportingStart: state.get("reportingStart") || null,
       timezone:
         state.get("timezone") || access.property.timezone || "Asia/Kolkata",

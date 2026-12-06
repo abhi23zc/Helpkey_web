@@ -1,10 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  cashTotals,
-  closingFlags,
-  dayCommand,
-  shiftCommand,
-} from "@/lib/partner/closing/domain";
+import { describe, expect, it } from "vitest";
+import { cashTotals, shiftCommand } from "@/lib/partner/closing/domain";
 import { can } from "@/lib/partner/pms/domain";
 import { localParts } from "@/lib/booking/domain";
 import {
@@ -14,7 +9,6 @@ import {
   parseRupeesToPaise,
   tryParseRupeesToPaise,
 } from "@/lib/partner/closing/client-types";
-afterEach(() => vi.unstubAllEnvs());
 describe("shift accounting", () => {
   it("separates collections, physical returns and historical corrections", () => {
     const r = (
@@ -43,30 +37,16 @@ describe("shift accounting", () => {
       expect(can(role, "shift.operate")).toBe(true);
     for (const role of ["receptionist", "housekeeper", "maintenance"])
       expect(can(role, "shift.operate")).toBe(false);
-    expect(can("cashier", "closing.manage")).toBe(false);
     expect(can("cashier", "shift.history")).toBe(false);
-    expect(can("manager", "closing.manage")).toBe(true);
+    expect(can("manager", "shift.history")).toBe(true);
   });
-  it.each([undefined, "", "false", "true"])("is available regardless of legacy environment settings (%s)", (value) => {
-    vi.stubEnv("PARTNER_CASHIER_SHIFTS", value);
-    vi.stubEnv("PARTNER_DAILY_CLOSING", value);
-    expect(closingFlags()).toEqual({shifts:true,daily:true});
-  });
-  it("rejects fractional paise and invalid calendar days", () => {
+  it("rejects fractional paise", () => {
     expect(
       shiftCommand.safeParse({ action: "open", openingPaise: 1.1 }).success,
     ).toBe(false);
     expect(
       shiftCommand.safeParse({ action: "open", openingPaise: 0 }).success,
     ).toBe(true);
-    expect(
-      dayCommand.safeParse({
-        date: "2026-02-30",
-        version: "a".repeat(64),
-        note: "",
-        acknowledge: true,
-      }).success,
-    ).toBe(false);
   });
   it("dates midnight activity using the hotel timezone", () => {
     expect(

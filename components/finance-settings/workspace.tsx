@@ -1,5 +1,6 @@
 "use client";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   ArrowRight,
   CheckCircle2,
@@ -35,17 +36,21 @@ import {
 import {
   activeField,
   displayValue,
+  choices,
   FieldEditor,
   initialValue,
   labels,
 } from "./fields";
 import { SummaryApplicability } from "./applicability";
+import { OwnerFinanceSummary } from "./owner-summary";
 
 const button =
   "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600 disabled:cursor-not-allowed disabled:opacity-50";
 const primary = `${button} !border-[#0b2038] !bg-[#0b2038] !text-white hover:!bg-[#173550]`;
 const disclosure =
   "flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-slate-600 [&::-webkit-details-marker]:hidden";
+const sectionIconBox = "border-[#061224] bg-[#061224] text-[#c89b3c]";
+const ownerSectionIconBox = "border-[#eee4ce] bg-[#f8f1e1] text-[#795819]";
 const sections = [
   {
     id: "commission",
@@ -172,41 +177,87 @@ const fieldExamples: Partial<Record<Field, string>> = {
   settlementChargesEnabled:
     "Example: Turn on so settlement charge deductions are calculated on new bookings for this hotel.",
 };
+const ownerFieldExamples: Partial<Record<Field, string>> = {
+  commissionEnabled:
+    "Shows whether Helpkey commission is active for new bookings at your hotel.",
+  commissionBasisPoints:
+    "Example: At 10%, a ₹2,000 eligible room charge results in ₹200 commission.",
+  commissionBasis:
+    "Example: Room ₹2,000 + Breakfast ₹400 + Tax ₹288. With 'Room charges only', commission applies only to ₹2,000.",
+  eligibleExtraCategories:
+    "Only these selected add-on categories are included alongside room charges when calculating commission.",
+  marketplaceCommission:
+    "Applies to guests who book your property through the Helpkey marketplace.",
+  directCommission:
+    "Applies only to reservations your team creates manually in the Helpkey console.",
+  walkInCommission:
+    "Applies to guests who walk into reception without booking online.",
+  guestPaymentOptions:
+    "Payment methods guests can choose from when booking your hotel on Helpkey.",
+  advance:
+    "Example: With a 25% advance, a ₹4,000 booking collects ₹1,000 online at booking and ₹3,000 at check-in.",
+  paymentPolicyEnabled:
+    "When active, new Helpkey marketplace bookings must follow the permitted payment options and advance above.",
+  payoutDelayDays:
+    "Example: With 2 days, a guest checking out on 10 Nov becomes eligible for payout on 12 Nov.",
+  payoutCycle:
+    "How often Helpkey groups your eligible bookings into payout batches.",
+  payoutWeekday:
+    "The day of the week when weekly payout batches are prepared.",
+  minimumPayoutPaise:
+    "Example: With ₹500, a ₹300 balance waits and combines with future bookings until it reaches ₹500.",
+  duesLimit:
+    "Maximum unpaid commission dues allowed from pay-at-hotel bookings before restrictions apply.",
+  duesWarningPaise:
+    "The unpaid dues threshold at which Helpkey alerts your hotel before restrictions take effect.",
+  duesGraceDays:
+    "Days allowed after crossing the dues limit to settle dues before pay-at-hotel restrictions apply.",
+  duesEnforcementEnabled:
+    "When active, pay-at-hotel bookings are paused if unpaid dues exceed the limit beyond the grace period.",
+  statutoryRules:
+    "Indicates how TCS and TDS statutory deductions are handled during settlement.",
+  settlementCharges:
+    "Deductions applied during hotel settlement, such as commission GST, payment gateway fees, or adjustments.",
+  settlementChargesEnabled:
+    "Shows whether configured settlement charge deductions are calculated on new bookings.",
+};
 
 function FieldHeadingWithInfo({
   fieldKey,
   label,
   headingClassName,
+  owner = false,
 }: {
   fieldKey: Field;
   label: string;
   headingClassName: string;
+  owner?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const example = fieldExamples[fieldKey];
+  const example = (owner ? ownerFieldExamples[fieldKey] : undefined) ?? fieldExamples[fieldKey];
 
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center gap-1.5">
-        <h3 className={headingClassName}>{label}</h3>
+      <div className="flex items-center gap-2">
+        <h4 className={headingClassName}>{label}</h4>
         {example && (
           <button
             type="button"
             aria-expanded={open}
             aria-label={`Example for ${label}`}
             onClick={() => setOpen((v) => !v)}
-            className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
+            className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c] ${
               open
-                ? "border-[#9a6b18] bg-[#fbf5e8] text-[#755a1a]"
-                : "border-slate-200 bg-slate-50 text-slate-500 hover:border-slate-300 hover:text-slate-800"
+                ? "border-[#c89b3c] bg-[#fbf5e8] text-[#805b18]"
+                : "border-slate-200 bg-white text-slate-400 hover:border-[#c89b3c] hover:text-[#061224]"
             }`}
           >
-            <Info className="h-3 w-3" />
+            <Info className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         )}
       </div>
       {open && example && (
-        <p className="rounded-lg border border-[#e6c277]/60 bg-[#fbf5e8]/70 px-2.5 py-1.5 text-xs leading-5 text-[#5c4514]">
+        <p className="max-w-xl rounded-lg border border-[#e9ddc1] bg-[#fbf5e8] px-3 py-2 text-xs leading-5 text-[#061224]">
           {example}
         </p>
       )}
@@ -832,7 +883,11 @@ function FinanceWorkspaceContent({
   return (
     <section
       aria-label="Finance Settings"
-      className={`mx-auto min-w-0 max-w-7xl space-y-6 text-slate-900 ${propertyId ? "" : "p-4 sm:p-6 lg:p-8"}`}
+      className={
+        propertyId
+          ? "min-w-0 space-y-5 text-[#061224]"
+          : "mx-auto min-w-0 max-w-7xl space-y-6 p-4 text-slate-900 sm:p-6 lg:p-8"
+      }
     >
       {embedded ? (
         <header className="flex flex-wrap items-center justify-between gap-3">
@@ -863,7 +918,7 @@ function FinanceWorkspaceContent({
             </button>
           )}
         </header>
-      ) : (
+      ) : owner ? null : (
         <>
           <header className="flex flex-wrap items-start justify-between gap-4">
             <div>
@@ -871,17 +926,15 @@ function FinanceWorkspaceContent({
                 Commercial terms
               </p>
               <h2 className="text-3xl font-semibold tracking-tight">
-                {owner ? "Effective agreement" : "Finance Settings"}
+                Finance Settings
               </h2>
               <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
-                {owner
-                  ? "Your hotel’s effective commercial agreement. Only HelpKey administrators can change these terms."
-                  : propertyId
-                    ? "Set this hotel’s terms. Settings without an override follow the global defaults."
-                    : "Set the default terms hotels inherit, unless they have their own agreement."}
+                {propertyId
+                  ? "Set this hotel’s terms. Settings without an override follow the global defaults."
+                  : "Set the default terms hotels inherit, unless they have their own agreement."}
               </p>
             </div>
-            {!owner && data && (
+            {data && (
               <button
                 className={button}
                 disabled={saving || loading}
@@ -903,9 +956,7 @@ function FinanceWorkspaceContent({
           <div className="flex items-start gap-3 rounded-xl border border-amber-100 bg-amber-50/70 p-4 text-sm leading-6 text-amber-900">
             <ShieldCheck className="mt-1 size-4 shrink-0" />
             <p>
-              {owner
-                ? "These terms describe your agreement. Payout availability is shown in Payouts."
-                : "Review and publish commercial changes when ready. Published terms apply to new bookings."}
+              Review and publish commercial changes when ready. Published terms apply to new bookings.
             </p>
           </div>
         </>
@@ -924,10 +975,17 @@ function FinanceWorkspaceContent({
           role="alert"
           ref={errorRef}
           tabIndex={-1}
-          className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"
         >
-          <Info className="mt-0.5 size-4 shrink-0" />
-          {error}
+          <span className="flex items-start gap-2">
+            <Info className="mt-0.5 size-4 shrink-0" />
+            {error}
+          </span>
+          {!loading && !data && (
+            <button className={button} onClick={() => void load()}>
+              Retry
+            </button>
+          )}
         </div>
       )}
       {notice && (
@@ -939,7 +997,7 @@ function FinanceWorkspaceContent({
           {notice}
         </div>
       )}
-      {!loading && !data && (
+      {!loading && !data && !error && (
         <button className={button} onClick={() => void load()}>
           Retry
         </button>
@@ -947,15 +1005,16 @@ function FinanceWorkspaceContent({
       {data && (
         <>
           <div inert={Boolean(editingSection)} aria-hidden={editingSection ? true : undefined} className="space-y-4">
-          {propertyId && (
+          {owner && <OwnerFinanceSummary data={data} />}
+          {propertyId && !owner && (
             <p className="text-xs leading-5 text-slate-500">
               Inherited values follow future global updates. Hotel overrides
               stay fixed until removed. Existing bookings keep their saved
               agreements.
             </p>
           )}
-          <div className="space-y-5">
-            {sections.map((section) => {
+          <div className="space-y-4">
+            {(owner ? [sections[0], sections[1], sections[3], sections[2], sections[4]] : sections).map((section) => {
               if (section.id === "taxes") return <BookingGstSummary key={section.id} data={data} owner={owner} busy={saving || loading} onEdit={treatment => {
                 setError("");
                 setNotice("");
@@ -969,38 +1028,45 @@ function FinanceWorkspaceContent({
               const Icon = section.icon;
               const terms = section.id === "commission" || section.id === "settlement"
                 ? data.commercialTerms?.[section.id] : undefined;
-              const visible = section.fields.filter(
-                (key) =>
-                  fieldInScope(key, propertyId, owner) && (activeField(key, values as Policy) || !!fieldErrors[key]),
-              );
+              const commissionDisabledForOwner =
+                owner && section.id === "commission" && data.effective.commissionEnabled === false;
+              const visible = commissionDisabledForOwner
+                ? (["commissionEnabled"] as Field[])
+                : section.fields.filter(
+                    (key) =>
+                      fieldInScope(key, propertyId, owner) && (activeField(key, values as Policy) || !!fieldErrors[key]),
+                  );
               return (
                 <article
-                  className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+                  className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs"
                   key={section.id}
                   aria-labelledby={`finance-section-${section.id}`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
-                    <div className="flex items-start gap-3">
-                      <span className="rounded-xl bg-amber-50 p-2.5 text-amber-700">
-                        <Icon className="size-5" />
+                    <div className="flex items-start gap-3.5">
+                      <span className={`rounded-xl border p-2.5 ${owner ? ownerSectionIconBox : sectionIconBox}`}>
+                        <Icon className="size-5" aria-hidden="true" />
                       </span>
                       <div>
                         <h3
                           id={`finance-section-${section.id}`}
-                          className="font-semibold"
+                          className="scroll-mt-24 text-lg font-bold tracking-[-0.015em] text-[#061224]"
+                          tabIndex={owner ? -1 : undefined}
                         >
                           {section.title}
                         </h3>
-                        <p className="mt-0.5 max-w-md text-xs leading-5 text-slate-500">
+                        <p className="mt-0.5 max-w-lg text-[13px] leading-5 text-slate-500">
                           {section.description}
                         </p>
-                        {propertyId && terms && <p className="mt-1 text-xs text-slate-600">
-                          {terms.source === "hotel" ? "Set by Helpkey for this hotel" : "Set by Helpkey globally"}
-                          {terms.publishedAt ? ` · Published ${new Date(terms.publishedAt).toLocaleDateString("en-IN")}` : ""}
-                        </p>}
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
+                      {owner && propertyId && terms && (
+                        <p className="rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600">
+                          {terms.source === "hotel" ? "Set by Helpkey for this hotel" : "Set by Helpkey globally"}
+                          {terms.publishedAt ? ` · Published ${new Date(terms.publishedAt).toLocaleDateString("en-IN")}` : ""}
+                        </p>
+                      )}
                       {!owner && (
                         <button
                           type="button"
@@ -1027,7 +1093,7 @@ function FinanceWorkspaceContent({
                   </div>
                   <div
                     id={`finance-fields-${section.id}`}
-                    className="grid min-w-0 gap-x-8 px-5 sm:grid-cols-2 sm:px-6"
+                    className="divide-y divide-slate-100"
                   >
                     {visible.map((key) => {
                       const source = propertyId
@@ -1035,79 +1101,140 @@ function FinanceWorkspaceContent({
                         : key in data.stored
                           ? "global"
                           : "unconfigured";
+                      const rawValue = owner
+                        ? data.effective[key] ?? values[key]
+                        : values[key];
+                      const settlementRules =
+                        owner && key === "settlementCharges" && rawValue && typeof rawValue === "object"
+                          ? (rawValue as NonNullable<Policy["settlementCharges"]>)
+                          : null;
                       return (
                         <Fragment key={key}>
-                          {section.id === "payouts" &&
-                            (key === "payoutDelayDays" ||
-                              key === "duesLimit") && (
-                              <p className="col-span-full mt-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                                {key === "duesLimit"
-                                  ? "Hotel dues"
-                                  : "Payout rules"}
-                              </p>
+                          {((section.id === "payouts" && (key === "payoutDelayDays" || key === "duesLimit")) ||
+                            (owner && section.id === "commission" && key === "marketplaceCommission")) && (
+                              <div className="bg-slate-50/80 px-5 py-2 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500 sm:px-6">
+                                {key === "marketplaceCommission" ? "By booking channel"
+                                  : key === "duesLimit" ? "Hotel dues" : "Payout rules"}
+                              </div>
                             )}
                           <div
                             data-finance-field={key}
-                            className="min-w-0 space-y-1 border-b border-slate-100 py-3.5 last:border-0"
+                            className={owner
+                              ? `grid min-w-0 gap-2 px-5 py-3 sm:px-6 ${settlementRules ? "" : "sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:items-start sm:gap-5"}`
+                              : `flex min-w-0 flex-col gap-2 px-5 py-4 sm:px-6 ${settlementRules ? "" : "sm:flex-row sm:items-center sm:justify-between sm:gap-6"}`}
                           >
-                            <FieldHeadingWithInfo
-                              fieldKey={key}
-                              label={labels[key]}
-                              headingClassName="text-sm font-normal text-slate-500"
-                            />
-                            {propertyId && (
-                              <p
-                                className={`text-xs ${source === "overridden" ? "text-amber-800" : "text-slate-500"}`}
-                              >
-                                {source === "overridden"
-                                  ? "Hotel override"
-                                  : source === "inherited"
-                                  ? "Using global settings"
-                                    : "Not configured"}
-                              </p>
-                            )}
-                            {isBooleanField(key) ? (
-                              <SummaryApplicability
+                            <div className="min-w-0 space-y-1">
+                              <FieldHeadingWithInfo
+                                fieldKey={key}
                                 label={labels[key]}
-                                value={
-                                  owner
-                                    ? data.effective[key] ?? values[key]
-                                    : values[key]
-                                }
-                                editable={!owner}
-                                saving={quickSaving === key}
-                                busy={quickSaving !== null}
-                                overridden={
-                                  Boolean(propertyId) &&
-                                  source === "overridden" &&
-                                  applicabilityMode(key, propertyId) ===
-                                    "inherit"
-                                }
-                                onToggle={(next) => void quickToggle(key, next)}
-                                onUseGlobal={() =>
-                                  void quickToggle(key, undefined)
-                                }
+                                headingClassName={owner ? "text-sm font-medium text-slate-700" : "text-sm font-semibold text-[#061224]"}
+                                owner={owner}
                               />
-                            ) : (
-                              <p className="break-words text-sm font-medium text-slate-900">
-                                {displayValue(
-                                  key,
-                                  owner
-                                    ? data.effective[key] ?? values[key]
-                                    : values[key],
-                                )}
-                              </p>
-                            )}
-                            {!activeField(key, values as Policy) && (
-                              <p className="text-xs text-amber-800">
-                                Inactive — complete or remove this draft setting
-                                before saving.
-                              </p>
-                            )}
+                              {propertyId && (!owner || (source !== "unconfigured" && (!isBooleanField(key) || source === "overridden"))) && (
+                                <div>
+                                  {source === "overridden" ? (
+                                    <span className="inline-flex items-center rounded-md border border-[#e9ddc1] bg-[#fbf5e8] px-2 py-0.5 text-[11px] font-semibold text-[#805b18]">
+                                      {owner ? "Hotel-specific term" : "Hotel override"}
+                                    </span>
+                                  ) : (
+                                    <p className="text-xs text-slate-500">
+                                      {source === "inherited"
+                                        ? owner ? "Standard Helpkey term" : "Using global settings"
+                                        : "Not configured"}
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+                              {!activeField(key, values as Policy) && (
+                                <p className="text-xs text-amber-800">
+                                  Inactive — complete or remove this draft setting
+                                  before saving.
+                                </p>
+                              )}
+                            </div>
+
+                            <div className={settlementRules ? "pt-1" : owner ? "min-w-0" : "shrink-0 sm:text-right"}>
+                              {isBooleanField(key) ? (
+                                <SummaryApplicability
+                                  label={labels[key]}
+                                  value={rawValue}
+                                  editable={!owner}
+                                  saving={quickSaving === key}
+                                  busy={quickSaving !== null}
+                                  overridden={
+                                    Boolean(propertyId) &&
+                                    source === "overridden" &&
+                                    applicabilityMode(key, propertyId) ===
+                                      "inherit"
+                                  }
+                                  onToggle={(next) => void quickToggle(key, next)}
+                                  onUseGlobal={() =>
+                                    void quickToggle(key, undefined)
+                                  }
+                                />
+                              ) : owner && key === "guestPaymentOptions" && Array.isArray(rawValue) && rawValue.length ? (
+                                <ul className="flex flex-wrap gap-2">
+                                  {rawValue.map((option: string) => (
+                                    <li key={option} className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
+                                      {choices.guestPaymentOptions?.[option] ?? option}
+                                    </li>
+                                  ))}
+                                </ul>
+                              ) : settlementRules ? (
+                                <ul className="grid gap-2.5 sm:grid-cols-3">
+                                  {Object.entries(settlementRules).map(([ruleKey, rule]) => {
+                                    const ruleLabel =
+                                      ruleKey === "commissionTax"
+                                        ? "Commission tax"
+                                        : ruleKey === "gatewayFees"
+                                          ? "Gateway fees"
+                                          : "Other adjustments";
+                                    const c = rule.calculation;
+                                    const baseLabels = {
+                                      commission: "calculated commission",
+                                      eligible_pre_tax: "eligible hotel charges before tax",
+                                      online_collections: "verified online collections",
+                                    };
+                                    const summary =
+                                      c.type === "not_applicable"
+                                        ? "Does not apply"
+                                        : c.type === "manual_review"
+                                          ? "Needs Helpkey review"
+                                          : c.type === "fixed"
+                                            ? `₹${c.amountPaise / 100} per booking`
+                                            : `${c.basisPoints / 100}% of ${baseLabels[c.base]}`;
+                                    return (
+                                      <li
+                                        key={ruleKey}
+                                        className="rounded-xl border border-slate-200/80 bg-slate-50/60 px-3.5 py-2.5"
+                                      >
+                                        <p className="text-xs font-semibold text-[#061224]">{ruleLabel}</p>
+                                        <p className="mt-0.5 text-xs text-slate-600">{summary}</p>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              ) : (
+                                <p
+                                  className={`break-words text-sm tabular-nums ${
+                                    rawValue === undefined
+                                      ? "font-normal text-slate-400"
+                                      : owner ? "font-medium text-slate-700" : "font-semibold text-[#061224]"
+                                  }`}
+                                >
+                                  {displayValue(key, rawValue)}
+                                </p>
+                              )}
+                            </div>
                           </div>
                         </Fragment>
                       );
                     })}
+                    {commissionDisabledForOwner && (
+                      <p className="px-5 py-3.5 text-xs leading-5 text-slate-500 sm:px-6">
+                        Commission is turned off for this hotel, so marketplace, direct reservation, and walk-in commission rates do not apply.
+                      </p>
+                    )}
                   </div>
                 </article>
               );
@@ -1441,31 +1568,33 @@ function FinanceWorkspaceContent({
               </div>
             </div>
           )}
-          <details className="rounded-xl border border-slate-200 bg-white px-5 py-4">
+          <details className="rounded-2xl border border-slate-200/80 bg-white px-5 py-4 shadow-2xs">
             <summary className={disclosure}>
-              <span className="flex items-center gap-2">
-                <Info className="size-4" />
+              <span className="flex items-center gap-2 text-[#061224]">
+                <Info className="size-4 text-[#c89b3c]" aria-hidden="true" />
                 How these settings work
               </span>
-              <ChevronDown className="size-4" />
+              <ChevronDown className="size-4 text-slate-400" aria-hidden="true" />
             </summary>
             <div className="mt-4 space-y-3 text-sm leading-6 text-slate-600">
               <p>
                 Commission applies to eligible charges before guest taxes.
-                Commission tax, statutory deductions and payment fees are
-                reviewed separately in the payout workflow.
+                Commission tax, statutory deductions, and payment fees are
+                reviewed in the payout workflow.
               </p>
               <p>
-                Guest payment enforcement activates explicitly per hotel. Active
-                rules restrict new marketplace bookings and use the configured hotel
-                advance; saved bookings retain their terms.
+                Guest payment enforcement applies to new marketplace bookings
+                and uses the configured hotel advance; existing bookings retain
+                their saved terms.
               </p>
-              <p>
-                Settings stay unconfigured unless explicitly saved. Inactive
-                dependent values are retained and have no effect until their
-                controlling option is enabled.
-              </p>
-              {inactiveStored.length > 0 && (
+              {!owner && (
+                <p>
+                  Settings stay unconfigured unless explicitly saved. Inactive
+                  dependent values are retained and have no effect until their
+                  controlling option is enabled.
+                </p>
+              )}
+              {!owner && inactiveStored.length > 0 && (
                 <details>
                   <summary className="cursor-pointer text-xs font-semibold">
                     Stored inactive settings · {inactiveStored.length}
@@ -1480,15 +1609,30 @@ function FinanceWorkspaceContent({
                   </div>
                 </details>
               )}
-              <p className="text-xs">
-                Limits: money ₹0–₹1 crore; whole days 0–365; commission 0–100%;
-                percentage advance 1–100%; fixed advance at least ₹0.01. Money
-                and percentages support two decimal places.
-              </p>
-              <p className="text-xs text-slate-500">
-                Saved revision {data.revision} · Global revision{" "}
-                {data.globalRevision}
-              </p>
+              {owner ? (
+                <p className="text-xs text-slate-500">
+                  If any term in your commercial agreement looks incorrect,{" "}
+                  <Link
+                    href="/help"
+                    className="font-semibold text-[#061224] underline decoration-[#c89b3c] underline-offset-2 hover:text-[#805b18]"
+                  >
+                    contact Helpkey support
+                  </Link>
+                  .
+                </p>
+              ) : (
+                <>
+                  <p className="text-xs">
+                    Limits: money ₹0–₹1 crore; whole days 0–365; commission 0–100%;
+                    percentage advance 1–100%; fixed advance at least ₹0.01. Money
+                    and percentages support two decimal places.
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Saved revision {data.revision} · Global revision{" "}
+                    {data.globalRevision}
+                  </p>
+                </>
+              )}
             </div>
           </details>
           {!owner && (

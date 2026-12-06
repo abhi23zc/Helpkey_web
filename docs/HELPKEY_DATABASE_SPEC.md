@@ -1555,7 +1555,7 @@ Only owners/managers have `reservation.category`, `reservation.extend` and `rese
 
 Current stay/allocation limits remain 30 overnight nights, 24 hourly hours, 32 allocation days including turnover, with stricter rate limits honored. A maximum of 60 room segments is supported. Quantity/group or inconsistent historical records are explicitly blocked with reconciliation guidance. See [Phase 3C](PMS_PHASE3C.md) for timing, pricing, commit/recovery semantics and the disabled-by-default release gate. Phase 3D is cashier shifts and reconciliation.
 
-### Phase 3D–3E: cashier shifts and daily closing
+### Phase 3D: cashier shifts and cash reconciliation
 
 Authoritative server-only collections (browser writes remain denied):
 
@@ -1564,12 +1564,10 @@ Authoritative server-only collections (browser writes remain denied):
 | `cashierShifts` | SHA-256 opener/hotel/open-request key; open projection and immutable closing snapshot. Hotel/opener, opening date/time/timezone, server-owned cash totals/source count/revision, closed actor/date/time and reviewed source IDs/count/difference/reason. |
 | `cashierActiveShifts` | SHA-256 hotel/staff tuple; at most one active shift pointer per staff member per hotel. Cleared atomically on own-shift closure. |
 | `cashierShiftRequests` | SHA-256 actor/hotel/key; canonical fingerprint and permanent replay result. |
-| `hotelClosingState` | Hotel ID; shared commit revision, first-shift reporting start/date/timezone and last consecutive closed date. Every shared operational/financial transaction increments the revision. |
-| `dailyClosings` | SHA-256 hotel/date; immutable reviewed activity, separate shift summaries, outstanding-work snapshot, covered source identities, actor/timezone/server close timestamp/note/acknowledgement/version. |
-| `dailyClosingRequests` | SHA-256 actor/hotel/key; fingerprint and permanent exact request receipt. |
+| `hotelClosingState` | Hotel ID; shared commit revision plus the first-shift reporting start/date/timezone. Every shared operational/financial transaction increments the revision. |
 
 Eligible new cash `propertyPayments` reference `shiftId` and signed `cashEffectPaise`. Same-open-shift reversals reduce collections; corrections of earlier/closed cash receipts carry zero physical effect and `correctionOfShiftId` (null for unattributed history). Cash refunds are actual returns. Historical receipts are never attributed automatically. Noncash and provider money retain their existing ownership and records.
 
-Daily reporting begins at first shift activation, uses the recorded hotel calendar timezone, closes dates consecutively, and never locks operations. Covered source keys include collection/document ID and a processed stage for completed provider refunds. Uncovered earlier source-dated items appear once in subsequent reports' late-activity section. Existing reports and outstanding-balance snapshots never change or accumulate into later balances. Incomplete or over-limit history blocks reporting.
+The first shift records the hotel calendar timezone used for its opening date and later closures. If the configured hotel timezone changes, new shifts require the recorded timezone to be restored; existing shifts still close in their recorded timezone.
 
-See [PMS_PHASE3D_3E.md](PMS_PHASE3D_3E.md) for source/date definitions, exact bounds, reversal semantics, transactions, recovery, permissions, print authorization and flag/index/application/worker release order. Both deployment flags default off; no backfill or production enablement is part of this phase.
+See [PMS_PHASE3D_3E.md](PMS_PHASE3D_3E.md) for cash accounting, exact bounds, reversal semantics, transactions, recovery, permissions, print authorization and index/application/worker release order.

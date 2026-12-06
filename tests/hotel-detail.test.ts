@@ -73,6 +73,12 @@ describe("hotel detail contracts and evaluation", () => {
     expect(result.rooms[0].imageUrl).toBeNull();
     expect(fixture.reads.flat().some(path => path.startsWith("inventoryCalendars/"))).toBe(false);
   });
+  it("reuses a property photo as a room cover when the room explicitly lists it", async () => {
+    fixture.records.set("roomTypes/room", { ...room, mediaIds: ["room-photo"] });
+    fixture.records.set("mediaAssets/room-photo", { propertyId: "hotel", roomTypeId: "another-room" });
+    const result = (await loadBookableProperty("garden", { adults: 2, children: 0, infants: 0 }))!;
+    expect(result.rooms[0].imageUrl).toBe("/media/room-photo");
+  });
   it("enforces explicit children policy at both availability and authoritative evaluation", async () => {
     fixture.records.set("properties/hotel", { ...settings, childrenPolicy: { allowed: false } });
     expect((await loadBookableProperty("garden", stay))?.rooms).toEqual([]);

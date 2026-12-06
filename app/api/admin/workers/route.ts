@@ -25,7 +25,7 @@ async function get() {
   });
   const failures = await Promise.all(collections.map(async collection => {
     const page = await adminDb.collection(collection).where("status", "in", ["dead", "quarantined", "attention", "failed", "dispatch_retry", "retryable"]).limit(25).get();
-    return { collection, jobs: page.docs.map(doc => ({ id: doc.id, status: doc.get("status"), attempts: doc.get("attempts") ?? 0, error: doc.get("lastErrorCode") ?? doc.get("lastErrorMessage") ?? doc.get("lastError") ?? null })) };
+    return { collection, jobs: page.docs.map(doc => ({ id: doc.id, status: doc.get("status"), attempts: doc.get("attempts") ?? 0, error: doc.get("lastErrorCode") ?? doc.get("lastErrorMessage") ?? doc.get("lastError") ?? null, ...(collection === "bookingNotificationOutbox" && doc.get("purpose") === "booking_confirmation" ? { purpose: "booking_confirmation", recipientRole: doc.get("recipientRole") } : {}) })) };
   }));
   const overdue = await Promise.all(["projectionOutbox", "mediaPublicationOutbox"].map(async collection => {
     const page = await adminDb.collection(collection).where("recoverable", "==", true).where("nextRecoveryAt", "<=", Timestamp.fromMillis(Date.now() - 600_000)).limit(25).get();
@@ -35,7 +35,22 @@ async function get() {
     const records = await adminDb.collection(bookingCollection(kind)).where(`backgroundAttention.${kind}`, "==", true).limit(25).get();
     return { kind, records: records.docs.map(doc => ({ id: doc.id, error: doc.get("lastBackgroundError") ?? null })) };
   }));
-  return Response.json({ mode: backgroundMode(), heartbeats, failures, attention, overdue, queue: await queueDiagnostics() }, { headers: { "Cache-Control": "no-store" } });
+  const skippedPage = await adminDb.collection("bookingNotificationOutbox").where("status", "==", "skipped").limit(100).get();
+  const skippedConfirmations = skippedPage.docs.filter(doc => doc.get("purpose") === "booking_confirmation").map(doc => ({ id: doc.id, bookingId: doc.get("bookingId"), recipientRole: doc.get("recipientRole"), reason: doc.get("reason") }));
+  const stayOutbox = adminDb.collection("bookingNotificationOutbox").where("purpose", "==", "stay_request");
+  const stayPages = await Promise.all(["skipped", "retry", "dead", "completed"].map(status =>
+    stayOutbox.where("status", "==", status).limit(25).get(),
+  ));
+  const guestRequestDeliveries = stayPages.flatMap(page => page.docs).map(doc => ({
+    id: doc.id,
+    bookingId: doc.get("bookingId"),
+    event: doc.get("stayEvent.kind"),
+    status: doc.get("status"),
+    attempts: doc.get("attempts"),
+    deliveryStatus: doc.get("deliveryStatus") ?? null,
+    reason: doc.get("reason") ?? doc.get("lastError") ?? null,
+  }));
+  return Response.json({ mode: backgroundMode(), heartbeats, failures, attention, overdue, skippedConfirmations, guestRequestDeliveries, queue: await queueDiagnostics() }, { headers: { "Cache-Control": "no-store" } });
 }
 const retrySchema = z.object({ collection: z.enum(["projectionOutbox", "mediaPublicationOutbox", "bookingNotificationOutbox", "refunds", "bookings"]), kind: z.enum(bookingKinds).optional(), id: z.string().min(1).max(300).refine(value => !value.includes("/")) }).strict();
 async function post(request: Request) {

@@ -113,9 +113,12 @@ export async function saveOffering(
       ),
     );
     const { effective } = await bookingFinancePolicy(propertyId, tx);
+    if (effective.hotelGstEnabled && effective.taxTemplate?.categories.some(category => category.kind === "add_on") &&
+        JSON.stringify(saved.addOnGst ?? null) !== JSON.stringify(previous?.addOnGst ?? null))
+      throw new Error("Add-on GST is managed by the administrator.");
     if (effective.hotelGstEnabled && effective.taxTemplate) {
       try { validateOfferingTax(effective.taxTemplate, saved); }
-      catch { throw Error("Choose an approved GST category and price treatment covering this add-on."); }
+      catch { throw Error("This add-on's price is outside the administrator's GST price ranges. Ask the administrator to review the GST rule."); }
     }
     tx.set(ref, {
       ...saved,

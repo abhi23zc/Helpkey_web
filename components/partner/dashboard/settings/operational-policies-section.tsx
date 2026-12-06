@@ -71,7 +71,7 @@ export function OperationalPoliciesSection({
             </div>
             <ul className="mt-3 space-y-2.5 text-xs leading-5 text-slate-600">
               <li>
-                All policies default to off and take effect immediately for
+                All policies default to on for hotels without saved settings and take effect immediately for
                 subsequent actions on new reservations and existing active
                 stays.
               </li>

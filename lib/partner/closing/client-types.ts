@@ -64,7 +64,6 @@ export type ShiftReviewData = {
 };
 
 export type ShiftListResponse = {
-  flags: { shifts: boolean; daily: boolean };
   reportingStart: string | null;
   activeId: string | null;
   timezone?: string;

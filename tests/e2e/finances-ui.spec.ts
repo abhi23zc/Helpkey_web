@@ -17,6 +17,14 @@ test("unified owner finances desktop/mobile UI, drawers, filters, hotel switchin
   await expect(page.getByText(/below the hotel's ₹1,500\.00 minimum payout/i)).toBeVisible();
   await expect(page.getByText(/Includes amounts before unassessed deductions/i)).toBeVisible();
   await expect(page.getByText("Queued for payout")).toBeVisible();
+  await expect(page.getByText("Paid out · all time")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Finance activity" })).toBeVisible();
+  await page.getByText("View breakdown").click();
+  await expect(page.getByRole("button", { name: "Deduction review", exact: true })).toBeVisible();
+  await page.getByText("View breakdown").click();
+  await page.getByRole("button", { name: "Filter by booking status" }).click();
+  await expect(page.getByRole("button", { name: "Awaiting", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Hide booking status filters" }).click();
   await expect(page.getByText(/HKP-PREP001/)).toBeVisible();
   await expect(page.getByText(/1 booking update is still processing/i)).toBeVisible();
 
@@ -94,6 +102,8 @@ test("unified owner finances desktop/mobile UI, drawers, filters, hotel switchin
   await page.getByLabel("Switch hotel").selectOption("hotel-2");
   await expect(page.getByLabel("Hotel finances").getByText("Sunrise Resort")).toBeVisible();
   await expect(page.getByText("All settlement balances are up to date")).toBeVisible();
+  await expect(page.getByText("Your finance activity will appear here")).toBeVisible();
+  await expect(page.getByPlaceholder(/Search booking, payout/i)).toHaveCount(0);
 
   await page.getByRole("button", { name: /Role:/ }).click();
   await expect(page.getByRole("heading", { name: "Owner permission required" })).toBeVisible();

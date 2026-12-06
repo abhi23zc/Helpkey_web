@@ -86,6 +86,7 @@ export function BookingChangesSection({
   const [draft, setDraft] = useState<BookingEditingSettingsData | null>(null);
   const [phoneInput, setPhoneInput] = useState<string | null>(null);
   const [modeFilter, setModeFilter] = useState<"all" | "overnight" | "hourly">("all");
+  const [customCutoff, setCustomCutoff] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -120,7 +121,7 @@ export function BookingChangesSection({
           propertyName={propertyName}
           section="booking-changes"
           title="Customer Booking Changes"
-          description="Configure guest self-service modification window, WhatsApp concierge support contact, and automatic room package exchange eligibility."
+          description="Choose when guests can make changes, how they can reach you, and which room changes they can make themselves."
           data={pmsData}
         />
         <div className={`${pmsCard} flex items-center justify-center py-16`} role="status">
@@ -141,7 +142,7 @@ export function BookingChangesSection({
           propertyName={propertyName}
           section="booking-changes"
           title="Customer Booking Changes"
-          description="Configure guest self-service modification window, WhatsApp concierge support contact, and automatic room package exchange eligibility."
+          description="Choose when guests can make changes, how they can reach you, and which room changes they can make themselves."
           data={pmsData}
         />
         <div
@@ -198,6 +199,7 @@ export function BookingChangesSection({
   const resetChanges = () => {
     setDraft(null);
     setPhoneInput(null);
+    setCustomCutoff(false);
     setError(null);
     setNotice(null);
   };
@@ -207,6 +209,10 @@ export function BookingChangesSection({
     setError(null);
     setNotice(null);
 
+    if (!Number.isInteger(effectiveData.cutoffHours) || effectiveData.cutoffHours < 0 || effectiveData.cutoffHours > 8760) {
+      setError("Enter a whole number from 0 to 8760 for the change window.");
+      return;
+    }
     const cleanPhone = normalizePhone(currentPhone);
     if (cleanPhone && !isValidE164(cleanPhone)) {
       setError(
@@ -236,7 +242,7 @@ export function BookingChangesSection({
       setDraft(saved);
       setPhoneInput(null);
       setNotice(
-        "Booking change settings saved successfully. They apply to eligible guest bookings immediately.",
+        "Booking change settings saved successfully. The cutoff and room choices generally apply to new bookings. Existing bookings keep their saved change policy.",
       );
       await client.invalidateQueries({ queryKey: ["partner", propertyId] });
     } catch (err) {
@@ -259,6 +265,7 @@ export function BookingChangesSection({
     return rate.bookingMode === modeFilter;
   });
 
+  const hasCompatibleRooms = filteredRates.some(rate => effectiveData.rates.some(candidate => candidate.id !== rate.id && candidate.roomTypeId !== rate.roomTypeId && candidate.bookingMode === rate.bookingMode));
   const overnightCount = effectiveData.rates.filter((r) => r.bookingMode === "overnight").length;
   const hourlyCount = effectiveData.rates.filter((r) => r.bookingMode === "hourly").length;
 
@@ -270,7 +277,7 @@ export function BookingChangesSection({
         propertyName={propertyName}
         section="booking-changes"
         title="Customer Booking Changes"
-        description="Configure guest self-service modification cutoffs, WhatsApp concierge support contact, and automatic room package exchange eligibility."
+        description="Choose when guests can make changes, how they can reach you, and which room changes they can make themselves."
         data={pmsData}
         actions={
           <div className="flex items-center gap-2.5">
@@ -325,7 +332,7 @@ export function BookingChangesSection({
                 <Clock3 className="h-5 w-5" aria-hidden="true" />
               </div>
               <div>
-                <h2 className="text-base font-bold text-[#061224]">Stay-change window</h2>
+                <h2 className="text-base font-bold text-[#061224]">When can guests change their booking?</h2>
                 <p className="text-xs text-slate-500">Self-service cutoff before arrival</p>
               </div>
             </div>
@@ -334,63 +341,18 @@ export function BookingChangesSection({
               Online guests can modify their check-in dates, length of stay, or room package up until this many hours prior to scheduled arrival.
             </p>
 
-            {/* Quick preset chips */}
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Quick presets
-              </p>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {CUTOFF_PRESETS.map((preset) => {
-                  const active = effectiveData.cutoffHours === preset.hours;
-                  return (
-                    <button
-                      key={preset.hours}
-                      type="button"
-                      onClick={() =>
-                        setDraft({
-                          ...(draft ?? effectiveData),
-                          cutoffHours: preset.hours,
-                        })
-                      }
-                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
-                        active
-                          ? "bg-[#061224] text-white shadow-2xs"
-                          : "border border-slate-200 bg-slate-50/80 text-slate-700 hover:border-slate-300 hover:bg-slate-100"
-                      }`}
-                    >
-                      {active && <Check className="h-3 w-3 text-[#c89b3c]" />}
-                      {preset.label}
-                    </button>
-                  );
-                })}
-              </div>
+              <label htmlFor="cutoff-preset" className="block text-xs font-semibold text-slate-700">When should self-service changes close?</label>
+              <select id="cutoff-preset" aria-describedby={cutoffHelpId} value={customCutoff || !CUTOFF_PRESETS.some(preset => preset.hours === effectiveData.cutoffHours) ? "custom" : String(effectiveData.cutoffHours)} onChange={e => { const value = e.target.value; setCustomCutoff(value === "custom"); if (value !== "custom") setDraft({ ...(draft ?? effectiveData), cutoffHours: Number(value) }); }} className={`${pmsInput} mt-1.5 w-full`}>
+                {CUTOFF_PRESETS.map(preset => <option key={preset.hours} value={preset.hours}>{preset.label}</option>)}
+                <option value="custom">Custom hours</option>
+              </select>
             </div>
+            {(customCutoff || !CUTOFF_PRESETS.some(preset => preset.hours === effectiveData.cutoffHours)) && <div>
+              <label htmlFor="cutoff-hours" className="block text-xs font-semibold text-slate-700">Hours before arrival</label>
+              <input id="cutoff-hours" type="number" min={0} max={8760} step={1} aria-describedby={cutoffHelpId} value={effectiveData.cutoffHours} onChange={e => setDraft({ ...(draft ?? effectiveData), cutoffHours: Number(e.target.value) })} className={`${pmsInput} mt-1.5 w-full`} />
+            </div>}
 
-            {/* Numeric input */}
-            <div className="pt-1">
-              <label htmlFor="cutoff-hours" className="block text-xs font-semibold text-slate-700">
-                Custom cutoff hours
-              </label>
-              <div className="mt-1.5 flex items-center gap-3">
-                <input
-                  id="cutoff-hours"
-                  type="number"
-                  min={0}
-                  max={8760}
-                  required
-                  aria-describedby={cutoffHelpId}
-                  value={effectiveData.cutoffHours}
-                  onChange={(e) =>
-                    setDraft({
-                      ...(draft ?? effectiveData),
-                      cutoffHours: Math.max(0, Math.min(8760, Number(e.target.value) || 0)),
-                    })
-                  }
-                  className={`${pmsInput} w-32 text-center text-base font-bold text-[#061224]`}
-                />
-                <span className="text-sm font-medium text-slate-600">hours before arrival</span>
-              </div>
-            </div>
           </div>
 
           {/* Helper feedback badge */}
@@ -424,13 +386,13 @@ export function BookingChangesSection({
                 <MessageCircle className="h-5 w-5" aria-hidden="true" />
               </div>
               <div>
-                <h2 className="text-base font-bold text-[#061224]">WhatsApp Concierge Assistance</h2>
-                <p className="text-xs text-slate-500">Guest support for complex modifications</p>
+                <h2 className="text-base font-bold text-[#061224]">Help guests change their booking</h2>
+                <p className="text-xs text-slate-500">Hotel contact for booking changes</p>
               </div>
             </div>
 
             <p className="text-sm leading-relaxed text-slate-600">
-              When a guest requests a change within the cutoff window or wants an unlinked room package, this WhatsApp number is presented on their portal.
+              Guests can call your hotel when they need help. Add a WhatsApp number if you also want to offer a WhatsApp chat.
             </p>
 
             <div className="space-y-1.5 pt-1">
@@ -480,12 +442,12 @@ export function BookingChangesSection({
                 </p>
                 <div className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200/80 bg-white px-2.5 py-1 text-xs font-medium text-emerald-800 shadow-2xs">
                   <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
-                  <span>Chat on WhatsApp: {normalizePhone(currentPhone)}</span>
+                  <span>WhatsApp hotel: {normalizePhone(currentPhone)}</span>
                 </div>
               </div>
             ) : (
               <p className="text-slate-500">
-                Optional: Leave blank if you prefer guests to contact front desk exclusively via email or main hotel line.
+                Optional. Without a WhatsApp number, guests can use your hotel’s available phone contact.
               </p>
             )}
           </div>
@@ -502,10 +464,10 @@ export function BookingChangesSection({
             </div>
             <div>
               <h2 className="text-lg font-bold text-[#061224]">
-                Automatic Room-Package Changes
+                Room changes guests can make themselves
               </h2>
               <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-600">
-                Select which room packages guests can swap between automatically. Link only packages with equivalent inclusions, breakfast policies, and benefits. Unlinked package changes are routed to your team for approval.
+                Choose which rooms guests can switch to themselves. Compare breakfast and other benefits before linking options. Other changes require hotel assistance. Room changes must use the same stay type; links apply in the direction selected.
               </p>
             </div>
           </div>
@@ -555,6 +517,8 @@ export function BookingChangesSection({
           <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 p-8 text-center text-sm text-slate-500">
             No active rate plans found for this filter.
           </div>
+        ) : !hasCompatibleRooms ? (
+          <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 p-6 text-sm text-slate-600">There are no other rooms with the same stay type to link yet. Guests can contact the hotel for help with other changes.</div>
         ) : (
           <div className="space-y-5">
             {filteredRates.map((rate) => {
@@ -630,7 +594,7 @@ export function BookingChangesSection({
                     {candidates.length ? (
                       <div>
                         <p className="text-xs font-medium text-slate-500 mb-2.5">
-                          Eligible exchange targets in other room categories:
+                          Allow guests to switch to:
                         </p>
                         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                           {candidates.map((candidate) => {
@@ -662,7 +626,7 @@ export function BookingChangesSection({
                                     </span>
                                     {isChecked && (
                                       <span className="text-[11px] font-semibold text-emerald-700">
-                                        • Instant swap
+                                        • Self-service change
                                       </span>
                                     )}
                                   </div>
@@ -689,10 +653,10 @@ export function BookingChangesSection({
       <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-xs font-semibold text-[#061224]">
-            Hotel Policy Snapshotting
+            When changes apply
           </p>
           <p className="mt-0.5 text-xs text-slate-500">
-            Guest bookings snapshot change policies at booking creation time. New rules take effect immediately for all subsequent modifications.
+            The change window and room choices generally apply to new bookings. Existing bookings keep their saved change policy.
           </p>
         </div>
 

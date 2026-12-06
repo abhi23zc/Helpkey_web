@@ -106,6 +106,7 @@ export type OwnerFinancesOverviewDto = {
   summaryTotals: {
     paidOutTotalPaise: number;
     duesClearedTotalPaise: number;
+    completedRefundsPaise: number | null;
   };
 };
 
@@ -164,6 +165,7 @@ function buildActionPanel(params: {
   youOweHelpkeyPaise: number;
   pendingReportsCount: number;
   bankReadyStatus: string;
+  readinessNext: "business" | "bank" | "commercial" | null;
   bankHref: string;
   readyForPaymentPaise: number;
   minimumPayoutPaise: number | null;
@@ -174,6 +176,7 @@ function buildActionPanel(params: {
     youOweHelpkeyPaise,
     pendingReportsCount,
     bankReadyStatus,
+    readinessNext,
     bankHref,
     readyForPaymentPaise,
     minimumPayoutPaise,
@@ -195,18 +198,32 @@ function buildActionPanel(params: {
   }
 
   if (bankReadyStatus === "Setup incomplete") {
-    return {
+    if (readinessNext === "bank") return {
       priority: "owner_action",
-      title: "Complete your payout bank & business details",
-      description:
-        "Add your bank and business profile so Helpkey can verify your payout destination when settlements are processed.",
-      primaryAction: {
-        label: "Update bank details",
-        kind: "bank_setup",
-        href: bankHref,
-      },
+      title: "Add your payout bank details",
+      description: "Add the bank account where Helpkey can send your payouts.",
+      primaryAction: { label: "Add bank details", kind: "bank_setup", href: bankHref },
+    };
+    if (readinessNext === "business") return {
+      priority: "owner_action",
+      title: "Business details need attention",
+      description: "Your payout setup needs complete business information. Contact Helpkey to review and update your business details.",
+      primaryAction: null,
+    };
+    return {
+      priority: "helpkey_review",
+      title: "Payout terms need setup",
+      description: "Helpkey needs to complete the commission or payout settings for your hotel. Contact Helpkey for assistance.",
+      primaryAction: null,
     };
   }
+
+  if (bankReadyStatus === "Needs admin review") return {
+    priority: "helpkey_review",
+    title: "Payout setup awaiting Helpkey review",
+    description: "Your payout information is complete. Helpkey must review the bank, business and commercial details before payout setup is ready.",
+    primaryAction: null,
+  };
 
   if (pendingReportsCount > 0) {
     return {
@@ -482,6 +499,7 @@ export async function readOwnerFinancesOverview(
       youOweHelpkeyPaise: overview.youOweHelpkeyPaise,
       pendingReportsCount,
       bankReadyStatus: bankReady.status,
+      readinessNext: bankReady.next,
       bankHref,
       readyForPaymentPaise: overview.readyForPaymentPaise,
       minimumPayoutPaise,
@@ -498,6 +516,7 @@ export async function readOwnerFinancesOverview(
     summaryTotals: {
       paidOutTotalPaise: overview.paidOutTotalPaise,
       duesClearedTotalPaise: overview.duesClearedTotalPaise,
+      completedRefundsPaise: overview.completedRefundsPaise ?? null,
     },
   };
 }

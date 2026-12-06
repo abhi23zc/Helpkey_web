@@ -279,3 +279,19 @@ test("shows the hotel's stay times when the customer is in another timezone", as
     await context.close();
   }
 });
+
+test("shows separate phone and WhatsApp contact options when changes need assistance", async ({ page }) => {
+  await page.route("**/api/bookings/fixture/edit-options", route => route.fulfill({ json: { ...options, canEditStay: false, blocker: "EDITING_CLOSED", hotelContact: { phone: "+919876543210", whatsapp: "+919111111111" } } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Edit booking", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Call hotel" })).toHaveAttribute("href", "tel:+919876543210");
+  await expect(page.getByRole("link", { name: /WhatsApp hotel/ })).toHaveAttribute("href", "https://wa.me/919111111111");
+});
+
+test("does not assume the hotel phone supports WhatsApp", async ({ page }) => {
+  await page.route("**/api/bookings/fixture/edit-options", route => route.fulfill({ json: { ...options, canEditStay: false, blocker: "EDITING_CLOSED", hotelContact: { phone: "+919876543210", whatsapp: null } } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Edit booking", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Call hotel" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /WhatsApp hotel/ })).toHaveCount(0);
+});

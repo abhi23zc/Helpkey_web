@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { validDate } from "@/lib/booking/domain";
+export const hotelId = z
+  .string()
+  .min(1)
+  .max(180)
+  .refine((s) => !s.includes("/"));
 export const money = z.number().int().safe().min(0).max(100_000_000);
 export const shiftCommand = z.discriminatedUnion("action", [
   z.object({ action: z.literal("open"), openingPaise: money }).strict(),
@@ -13,14 +17,6 @@ export const shiftCommand = z.discriminatedUnion("action", [
     })
     .strict(),
 ]);
-export const dayCommand = z
-  .object({
-    date: z.string().refine(validDate),
-    version: z.string().regex(/^[a-f0-9]{64}$/),
-    note: z.string().trim().max(2000),
-    acknowledge: z.boolean(),
-  })
-  .strict();
 export type CashSource = {
   id: string;
   type: string;
@@ -63,9 +59,4 @@ export function cashTotals(rows: CashSource[]) {
     correctionsPaise,
     sourceCount: rows.length,
   };
-}
-export function closingFlags() {
-  // Kept in API responses for compatibility; availability is no longer an
-  // environment setting. Role permissions still authorize every operation.
-  return { shifts: true, daily: true };
 }

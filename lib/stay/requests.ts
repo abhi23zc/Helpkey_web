@@ -1,4 +1,6 @@
-import { taxClassificationSchema, priceAddOnTax, taxCalculationFacts, type TaxSnapshot } from "../finance-settings/booking-tax";
+import { addOnRule, approvedRule, taxClassificationSchema, priceAddOnTax, taxCalculationFacts, type TaxSnapshot } from "../finance-settings/booking-tax";
+import { bookingFinancePolicy } from "../finance-settings/booking-policy";
+import { readOffering } from "./catalog";
 import { prepareServiceAgreements } from "../booking-finance/service-agreements";
 import { todayTransaction } from "@/lib/partner/today/cache";
 import { customerOwnsBooking } from "@/lib/booking/customer-access";
@@ -204,15 +206,32 @@ export async function decideRequest(
         );
       const roomTax = (b.quoteSnapshot?.roomTaxSnapshot ?? b.roomTaxSnapshot) as TaxSnapshot | undefined;
       let taxSnapshot;
-      const classification = r.gstClassification ?? input.gstClassification;
-      if (roomTax && amount > 0 && (classification || (!roomTax.rule.unclassifiedAddOnsUntaxed &&
-        roomTax.rule.categories.some((category) => category.kind === "add_on")))) {
+      let classification = r.gstClassification;
+      let addOnTaxRule = r.addOnTaxRule;
+      let legacyResolution = false;
+      if (!addOnTaxRule && !r.addOnTaxResolved) {
+        const finance = await bookingFinancePolicy(b.propertyId, tx);
+        let offering;
+        if (r.source !== "unlisted" && r.offeringId && r.offeringId !== "unlisted") {
+          const doc = await tx.get(adminDb.collection("properties").doc(b.propertyId).collection("stayCustomizations").doc(r.offeringId));
+          offering = doc.exists ? readOffering(doc.id, doc.data()!) : null;
+          if (!offering) throw new Error("This add-on is no longer available. Ask the hotel to review it before quoting.");
+        }
+        const resolved = addOnRule(approvedRule(finance.effective, Date.now(), finance.previousGst), offering ?? undefined);
+        addOnTaxRule = resolved?.rule;
+        classification = resolved?.classification;
+        legacyResolution = true;
+        next = { ...next, addOnTaxResolved: true, ...(resolved ? { addOnTaxRule: resolved.rule, gstClassification: resolved.classification } : {}) };
+      }
+      if (addOnTaxRule && classification && amount > 0) {
         try {
-          const supplyAt = r.inputs?.serviceAt ?? (roomTax.rule.amendmentDateBasis === "original_supply" ? roomTax.supplyAt : b.startAt);
-          const saved = priceAddOnTax(r, roomTax.rule, b.bookingMode ?? "overnight", supplyAt, classification, input.action === "approve_price" ? undefined : amount);
+          const supplyAt = legacyResolution
+            ? new Date(Math.max(Date.now(), Date.parse(r.inputs?.serviceAt ?? b.startAt) || 0)).toISOString()
+            : r.inputs?.serviceAt ?? (addOnTaxRule.amendmentDateBasis === "original_supply" ? roomTax?.supplyAt ?? b.startAt : b.startAt);
+          const saved = priceAddOnTax(r, addOnTaxRule, b.bookingMode ?? "overnight", supplyAt, classification, input.action === "approve_price" ? undefined : amount);
           taxSnapshot = taxCalculationFacts(saved);
         } catch {
-          throw Error("This paid add-on needs an approved GST classification and price band before quoting.");
+          throw Error("Unable to calculate GST for this add-on. Ask the administrator to review the GST price ranges.");
         }
       }
       next = quotedPrice(next, {
@@ -227,7 +246,10 @@ export async function decideRequest(
         status: "offered",
       });
     }
-    if (["approve_price", "quote"].includes(input.action) && offersEnabled()) next = { ...next, offerDraft: true };
+    const quoting = input.action === "approve_price" || input.action === "quote";
+    if (quoting || input.action === "approve_free" || input.action === "decline") {
+      next.offerDraft = quoting && offersEnabled() && (next.quote?.amountPaise ?? 0) > 0;
+    }
     const writeFinance = await prepareServiceAgreements(adminDb, tx, bookingId, b, requests.map(item => item.id === next.id ? next : item), uid);
     const revision = (b.stayRevision ?? 0) + 1;
     writeFinance();
@@ -253,6 +275,11 @@ export async function decideRequest(
       b.guestId,
       revision,
       `request_${input.action}`,
+      input.action === "approve_free" || input.action === "decline"
+        ? { kind: input.action, requestId: next.id, updatedAt: next.updatedAt }
+        : quoting && next.quote
+          ? { kind: "quote", requestId: next.id, version: next.quote.version }
+          : undefined,
     );
   });
 }

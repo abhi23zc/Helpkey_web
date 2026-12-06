@@ -92,8 +92,16 @@ export function TaxRuleEditor({
     amendmentDateBasis: "original_supply",
     categories: [],
   };
-  const update = (patch: Partial<TaxRule>) =>
-    onChange(reviseTaxRule(rule, patch, savedVersion));
+  const update = (patch: Partial<TaxRule>) => {
+    const categories = patch.categories ?? rule.categories;
+    let seenAddOn = false;
+    onChange(reviseTaxRule(rule, { ...patch, categories: categories.filter(item => {
+      if (item.kind !== "add_on") return true;
+      if (seenAddOn) return false;
+      seenAddOn = true;
+      return true;
+    }) }, savedVersion));
+  };
   const category = (index: number, patch: Partial<Category>) =>
     update({
       categories: rule.categories.map((c, i) =>
@@ -155,7 +163,7 @@ export function TaxRuleEditor({
           aria-label={`Remove tax category ${index + 1}`}
           onClick={() =>
             update({
-              categories: rule.categories.filter((_, i) => i !== index),
+              categories: rule.categories.filter((item, i) => c.kind === "add_on" ? item.kind !== "add_on" : i !== index),
             })
           }
         >
@@ -253,7 +261,7 @@ export function TaxRuleEditor({
             )}
 
           <div className="space-y-3 pb-2 pt-1">
-            <fieldset>
+            {c.kind === "room" && <fieldset>
               <legend className="text-xs font-medium text-slate-600">
                 Applies to these stays
               </legend>
@@ -280,7 +288,12 @@ export function TaxRuleEditor({
                   ),
                 )}
               </div>
-            </fieldset>
+            </fieldset>}
+            {c.kind === "add_on" && <label className={label}>GST price treatment
+              <select className={field} value={c.priceTreatment ?? "extra"} onChange={e => category(index, { priceTreatment: e.target.value as "included" | "extra" })}>
+                <option value="extra">Tax extra</option><option value="included">Tax included</option>
+              </select>
+            </label>}
             <label className={label}>
               Price used for the range
               <select
@@ -317,14 +330,14 @@ export function TaxRuleEditor({
                 <option value="pre_tax">The price before tax</option>
               </select>
             </label>
-            <p className="text-[11px] leading-5 text-slate-500">
+            {c.kind === "room" && <p className="text-[11px] leading-5 text-slate-500">
               Category reference:{" "}
               <span className="break-all font-mono text-slate-700">
                 {c.id}
               </span>
               . Use this reference when assigning room rates or add-ons.
               Existing references are preserved.
-            </p>
+            </p>}
           </div>
         </details>
       </div>
@@ -392,12 +405,12 @@ export function TaxRuleEditor({
         <details className="rounded-xl border border-slate-200 px-4">
           <summary className={summary}><span>Paid add-ons{rule.categories.some(c => c.kind === "add_on") ? " · Configured" : ""}</span><ChevronDown className="size-4" /></summary>
           <div className="space-y-4">
-            {rule.categories.map((c, index) => c.kind === "add_on" ? renderCategory(c, index) : null)}
+            {rule.categories.map((c, index) => c.kind === "add_on" && rule.categories.find(item => item.kind === "add_on") === c ? renderCategory(c, index) : null)}
           </div>
           <button
             className={`${button} my-4`}
             type="button"
-            disabled={rule.categories.length >= 100}
+            disabled={rule.categories.length >= 100 || rule.categories.some(c => c.kind === "add_on")}
             onClick={() => addCategory("add_on")}
           >
             <Plus className="size-3.5" />

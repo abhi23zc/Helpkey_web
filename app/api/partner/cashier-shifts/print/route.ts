@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { reservationHandler } from "@/lib/partner/reservations/handler";
-import { hotelId } from "@/lib/partner/closing/daily";
+import { hotelId } from "@/lib/partner/closing/domain";
 import { printClosing } from "@/lib/partner/closing/print";
 export const GET = reservationHandler(
   "/api/partner/cashier-shifts/print",
@@ -14,7 +14,6 @@ export const GET = reservationHandler(
         .string()
         .regex(/^[a-f0-9]{64}$/)
         .parse(p.get("id")),
-      false,
     );
   },
 );

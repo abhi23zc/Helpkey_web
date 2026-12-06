@@ -2579,24 +2579,6 @@
       ]
     },
     {
-      "collectionGroup": "dailyClosings",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "propertyId",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "date",
-          "order": "DESCENDING"
-        },
-        {
-          "fieldPath": "__name__",
-          "order": "DESCENDING"
-        }
-      ]
-    },
-    {
       "collectionGroup": "bookings",
       "queryScope": "COLLECTION",
       "fields": [
@@ -3647,66 +3629,6 @@
     {
       "collectionGroup": "cashierShifts",
       "fieldPath": "snapshot",
-      "indexes": []
-    },
-    {
-      "collectionGroup": "dailyClosings",
-      "fieldPath": "activity",
-      "indexes": []
-    },
-    {
-      "collectionGroup": "dailyClosings",
-      "fieldPath": "late",
-      "indexes": []
-    },
-    {
-      "collectionGroup": "dailyClosings",
-      "fieldPath": "sourceKeys",
-      "indexes": []
-    },
-    {
-      "collectionGroup": "dailyClosings",
-      "fieldPath": "shiftSummaries",
-      "indexes": []
-    },
-    {
-      "collectionGroup": "dailyClosings",
-      "fieldPath": "lateShiftSummaries",
-      "indexes": []
-    },
-    {
-      "collectionGroup": "dailyClosings",
-      "fieldPath": "unresolved",
-      "indexes": []
-    },
-    {
-      "collectionGroup": "dailyClosings",
-      "fieldPath": "pendingRefunds",
-      "indexes": []
-    },
-    {
-      "collectionGroup": "dailyClosings",
-      "fieldPath": "openShifts",
-      "indexes": []
-    },
-    {
-      "collectionGroup": "dailyClosings",
-      "fieldPath": "blockers",
-      "indexes": []
-    },
-    {
-      "collectionGroup": "dailyClosings",
-      "fieldPath": "activityTotals",
-      "indexes": []
-    },
-    {
-      "collectionGroup": "dailyClosings",
-      "fieldPath": "lateTotals",
-      "indexes": []
-    },
-    {
-      "collectionGroup": "dailyClosings",
-      "fieldPath": "coverage",
       "indexes": []
     }
   ]

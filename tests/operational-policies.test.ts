@@ -7,10 +7,11 @@ const base = { bookingStatus: "confirmed", startAt: "2026-11-14T23:00:00Z", endA
 const features = { allocation: true, payments: true, amendments: true };
 const evaluate = (b = base, facts: EligibilityFacts = {}) => reservationEligibility(b, permissions, features, now, facts);
 describe("authoritative operational policy evaluation", () => {
-  it("defaults independently to off and retains advisory behavior", () => {
-    expect(Object.values(operationalPolicies())).toEqual([false, false, false, false]);
-    expect(evaluate().checked_in.allowed).toBe(true);
-    expect(evaluate({ ...base, bookingStatus: "checked_in" }).checked_out.allowed).toBe(true);
+  it("enables all policies by default while preserving saved choices", () => {
+    expect(Object.values(operationalPolicies())).toEqual([true, true, true, true]);
+    expect(operationalPolicies({ requireCleanRoom: true })).toEqual({ requireAssignedRoom: false, requireCleanRoom: true, requireGuestRegistration: false, requireSettledBalance: false });
+    expect(evaluate().checked_in.allowed).toBe(false);
+    expect(evaluate({ ...base, bookingStatus: "checked_in" }).checked_out.allowed).toBe(false);
   });
   it("collects assignment, cleaning and registration blockers together", () => {
     const result = evaluate(base, { policies: { requireAssignedRoom: true, requireCleanRoom: true, requireGuestRegistration: true } }).checked_in;
@@ -51,7 +52,7 @@ describe("authoritative operational policy evaluation", () => {
     expect(receptionist.reason).not.toContain("100"); expect(receptionist.blockers[0].resolution).toBeNull();
   });
   it("uses absolute instants across midnight and hotel/device timezones", () => {
-    expect(evaluate().checked_in.allowed).toBe(true);
+    expect(evaluate(base, { policies: {} }).checked_in.allowed).toBe(true);
     expect(evaluate({ ...base, startAt: "2026-11-15T01:00:00Z" }).checked_in.blockers[0].category).toBe("state");
     expect(evaluate({ ...base, endAt: "2026-11-15T00:30:00Z" }).checked_in.allowed).toBe(false);
   });

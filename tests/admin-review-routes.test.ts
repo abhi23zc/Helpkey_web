@@ -38,16 +38,16 @@ describe("admin property review routes", () => {
     expect((await response.json()).error).toBe("REASON_REQUIRED");
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
-  it("blocks approval for missing per-room photo coverage using the shared checklist", async () => {
+  it("blocks approval when fewer than three listing photos are approved", async () => {
     mocks.get.mockImplementation(async ref => {
       if (ref.name === "properties") return snapshot({ approvalStatus: "pending", status: "pending_review", coverMediaId: "photo0" });
-      if (ref.name === "mediaAssets") return { docs: Array.from({ length: 6 }, (_, index) => snapshot({ id: `photo${index}`, kind: "property_image", category: "exterior", moderationStatus: "approved" })) };
+      if (ref.name === "mediaAssets") return { docs: Array.from({ length: 2 }, (_, index) => snapshot({ id: `photo${index}`, kind: "property_image", category: "exterior", moderationStatus: "approved" })) };
       if (ref.name === "roomTypes") return { docs: [snapshot({ id: "suite", name: "Suite" })] };
       return { docs: ["pan", "government_id_front", "government_id_back"].map(documentType => snapshot({ documentType, status: "approved" })) };
     });
     const response = await review(request({ decision: "approve" }), context);
     expect(response.status).toBe(422);
-    expect((await response.json()).error).toContain("Approved photos: Suite · Bathroom photo");
+    expect((await response.json()).error).toContain("Approved photos: At least 3 photos uploaded");
     expect(mocks.update).not.toHaveBeenCalled();
   });
   it("keeps decisions pending-only", async () => {
@@ -71,7 +71,9 @@ describe("admin property review routes", () => {
     expect(mocks.update).not.toHaveBeenCalled();
   });
   it("restores unapproved archived listings to a nonbookable draft", async () => {
-    mocks.get.mockResolvedValue(snapshot({ status: "archived", approvalStatus: "rejected" }));
+    mocks.get.mockImplementation(async ref => ref.name === "properties"
+      ? snapshot({ status: "archived", approvalStatus: "rejected" })
+      : { docs: [] });
     expect((await lifecycle(request({ action: "restore" }), context)).status).toBe(200);
     expect(mocks.update).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ status: "draft", isBookable: false }));
   });

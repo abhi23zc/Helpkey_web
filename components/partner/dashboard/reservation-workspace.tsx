@@ -32,8 +32,12 @@ import {
   Phone,
   Receipt,
   User2,
+  X,
 } from "lucide-react";
-import type { ActionEligibility } from "@/lib/partner/reservations/eligibility";
+import type {
+  ActionEligibility,
+  EligibilityBlocker,
+} from "@/lib/partner/reservations/eligibility";
 import { apiFetch, ApiClientError } from "@/lib/api/client";
 import { formatPaise as formatCurrency } from "@/lib/currency";
 const formatPaise = (value: number) =>
@@ -105,11 +109,13 @@ function ReservationDetails({
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [closeWarning, setCloseWarning] = useState(false);
+  const [blockersOpen, setBlockersOpen] = useState(false);
   const [drafts, setDrafts] = useState<
     Record<string, { dirty: boolean; busy: boolean }>
   >({});
   const keepEditing = useRef<HTMLButtonElement>(null);
   const moreActions = useRef<HTMLDivElement>(null);
+  const blockersPopoverRef = useRef<HTMLDivElement>(null);
   const moreActionsId = useId();
   const paymentDetails = useRef<HTMLDetailsElement>(null);
   const searchParams = useSearchParams();
@@ -160,6 +166,26 @@ function ReservationDetails({
   useEffect(() => {
     if (closeWarning) keepEditing.current?.focus();
   }, [closeWarning]);
+  useEffect(() => {
+    if (!blockersOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (
+        blockersPopoverRef.current &&
+        !blockersPopoverRef.current.contains(event.target as Node)
+      ) {
+        setBlockersOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setBlockersOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [blockersOpen]);
 
   const query = useQuery({
     queryKey: ["partner", propertyId, "booking", bookingId],
@@ -224,6 +250,12 @@ function ReservationDetails({
         },
       ),
     onError: (error) => {
+      if (
+        error instanceof ApiClientError &&
+        error.eligibility?.blockers?.length
+      ) {
+        setBlockersOpen(true);
+      }
       if (
         error instanceof ApiClientError &&
         [403, 409, 422].includes(error.status)
@@ -438,21 +470,6 @@ function ReservationDetails({
               </div>
             ) : (
               <>
-                {primary && (
-                  <EligibilityMessages
-                    eligibility={query.data?.actionEligibility?.[primary]}
-                    propertyId={propertyId}
-                    onSelectTab={setTab}
-                  />
-                )}
-                {mutation.error instanceof ApiClientError &&
-                  mutation.error.eligibility && (
-                    <EligibilityMessages
-                      eligibility={mutation.error.eligibility}
-                      propertyId={propertyId}
-                      onSelectTab={setTab}
-                    />
-                  )}
                 {confirm ? (
                   <div
                     role="group"
@@ -534,7 +551,78 @@ function ReservationDetails({
                       </span>
                     )}
 
-                    <div className="flex items-center gap-2 ml-auto">
+                    <div className="flex flex-wrap items-center gap-2 ml-auto">
+                      {(() => {
+                        const activeEligibility =
+                          (mutation.error instanceof ApiClientError &&
+                          mutation.error.eligibility?.blockers?.length
+                            ? mutation.error.eligibility
+                            : undefined) ??
+                          (primary
+                            ? query.data?.actionEligibility?.[primary]
+                            : undefined);
+                        const blockerCount =
+                          activeEligibility?.blockers?.length ?? 0;
+                        if (blockerCount === 0) return null;
+                        return (
+                          <div ref={blockersPopoverRef} className="relative">
+                            <button
+                              type="button"
+                              aria-expanded={blockersOpen}
+                              aria-controls="lifecycle-availability"
+                              onClick={() => setBlockersOpen((open) => !open)}
+                              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-950 shadow-2xs hover:bg-amber-100/80 transition-colors cursor-pointer"
+                            >
+                              <AlertCircle size={14} className="text-amber-700 shrink-0" />
+                              <span>
+                                {blockerCount}{" "}
+                                {blockerCount === 1
+                                  ? "requirement"
+                                  : "requirements"}
+                              </span>
+                              <ChevronDown
+                                size={13}
+                                className={`text-amber-700 transition-transform ${
+                                  blockersOpen ? "rotate-180" : ""
+                                }`}
+                              />
+                            </button>
+                            {blockersOpen && (
+                              <div
+                                id="lifecycle-availability"
+                                role="region"
+                                aria-label="Action blockers"
+                                className="fixed bottom-20 right-4 sm:right-6 z-50 w-[min(92vw,420px)] rounded-2xl border border-[#e4ded2] bg-white p-3.5 shadow-2xl shadow-[#061224]/15"
+                              >
+                                <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-[#f3efe8] pb-2">
+                                  <p className="text-xs font-bold text-[#061224]">
+                                    {primary === "checked_out"
+                                      ? "Check-out requirements"
+                                      : "Check-in requirements"}{" "}
+                                    ({blockerCount})
+                                  </p>
+                                  <button
+                                    type="button"
+                                    aria-label="Close requirements"
+                                    onClick={() => setBlockersOpen(false)}
+                                    className="grid h-6 w-6 place-items-center rounded-lg text-[#68758c] hover:bg-[#f4f2ee] hover:text-[#061224] transition-colors cursor-pointer"
+                                  >
+                                    <X size={14} />
+                                  </button>
+                                </div>
+                                <EligibilityMessages
+                                  eligibility={activeEligibility}
+                                  propertyId={propertyId}
+                                  onSelectTab={(tab) => {
+                                    setTab(tab);
+                                    setBlockersOpen(false);
+                                  }}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                       {primary &&
                         query.data?.actionEligibility?.[primary]?.blockers?.[0]
                           ?.category !== "permission" && (
@@ -1359,6 +1447,34 @@ function GuestContactDetails({
   );
 }
 
+function formatBlockerLabel(blocker: EligibilityBlocker): string {
+  switch (blocker.code) {
+    case "ASSIGNED_ROOM_REQUIRED":
+      return "Assign an active room";
+    case "ROOM_OCCUPIED":
+      return "Assigned room has conflicting occupancy";
+    case "ROOM_MAINTENANCE_RESTRICTED":
+      return "Assigned room is under maintenance";
+    case "CLEAN_ROOM_REQUIRED":
+      return "Room must be clean or inspected";
+    case "GUEST_REGISTRATION_REQUIRED":
+      return "Complete guest registration names";
+    case "HISTORICAL_REGISTRATION_REVIEW_REQUIRED":
+      return "Historical guest registration review needed";
+    case "RESERVATION_BALANCE_DUE":
+      return "Settle outstanding balance before checkout";
+    case "FORBIDDEN":
+      return "Your role does not permit this action";
+    case "RESERVATION_STATE_CONFLICT":
+      if (blocker.message.includes("agreed stay times")) {
+        return "Outside agreed check-in stay window";
+      }
+      return blocker.message;
+    default:
+      return blocker.message;
+  }
+}
+
 function EligibilityMessages({
   eligibility,
   propertyId,
@@ -1370,49 +1486,51 @@ function EligibilityMessages({
 }) {
   if (!eligibility?.blockers?.length) return null;
   return (
-    <ul
-      id="lifecycle-availability"
-      className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3"
-      aria-label="Action blockers"
-    >
+    <ul className="space-y-2">
       {eligibility.blockers.map((blocker) => (
-        <li key={blocker.code} className="text-xs text-amber-950">
-          {blocker.message}
+        <li
+          key={blocker.code}
+          className="flex items-start justify-between gap-3 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-xs text-amber-950"
+        >
+          <span className="flex items-start gap-2 leading-4">
+            <span
+              aria-hidden="true"
+              className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"
+            />
+            <span>{formatBlockerLabel(blocker)}</span>
+          </span>
           {blocker.resolution && (
-            <>
-              {" "}
-              <a
-                className="font-bold underline"
-                href={
-                  blocker.resolution === "settings"
-                    ? `/partner/settings?propertyId=${encodeURIComponent(propertyId)}`
-                    : blocker.resolution === "housekeeping"
-                      ? `/partner/rooms?section=housekeeping&propertyId=${encodeURIComponent(propertyId)}`
-                      : `#workspace-${blocker.resolution}`
+            <a
+              className="shrink-0 font-bold text-[#061224] underline decoration-amber-500/70 underline-offset-2 hover:text-[#c89b3c] transition-colors"
+              href={
+                blocker.resolution === "settings"
+                  ? `/partner/settings?propertyId=${encodeURIComponent(propertyId)}`
+                  : blocker.resolution === "housekeeping"
+                    ? `/partner/rooms?section=housekeeping&propertyId=${encodeURIComponent(propertyId)}`
+                    : `#workspace-${blocker.resolution}`
+              }
+              onClick={(e) => {
+                if (
+                  ["guests", "assignment", "payments"].includes(
+                    blocker.resolution!,
+                  )
+                ) {
+                  e.preventDefault();
+                  if (blocker.resolution === "guests")
+                    onSelectTab?.("guests");
+                  else if (blocker.resolution === "payments")
+                    onSelectTab?.("payments");
+                  else onSelectTab?.("overview");
+                  const target = document.getElementById(
+                    `workspace-${blocker.resolution}`,
+                  );
+                  target?.closest("details")?.setAttribute("open", "");
+                  target?.focus({ preventScroll: true });
                 }
-                onClick={(e) => {
-                  if (
-                    ["guests", "assignment", "payments"].includes(
-                      blocker.resolution!,
-                    )
-                  ) {
-                    e.preventDefault();
-                    if (blocker.resolution === "guests")
-                      onSelectTab?.("guests");
-                    else if (blocker.resolution === "payments")
-                      onSelectTab?.("payments");
-                    else onSelectTab?.("overview");
-                    const target = document.getElementById(
-                      `workspace-${blocker.resolution}`,
-                    );
-                    target?.closest("details")?.setAttribute("open", "");
-                    target?.focus({ preventScroll: true });
-                  }
-                }}
-              >
-                Review {blocker.resolution}
-              </a>
-            </>
+              }}
+            >
+              Review {blocker.resolution}
+            </a>
           )}
         </li>
       ))}

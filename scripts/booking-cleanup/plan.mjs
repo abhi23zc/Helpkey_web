@@ -48,8 +48,6 @@ const dedicated = new Set([
   "invoices",
   "cashierShiftRequests",
   "cashierActiveShifts",
-  "dailyClosings",
-  "dailyClosingRequests",
 ]);
 export function makePlan(documents, targets = targetIds) {
   const ids = new Set(targets),
@@ -120,8 +118,6 @@ export function makePlan(documents, targets = targetIds) {
       [
         "cashierShiftRequests",
         "cashierActiveShifts",
-        "dailyClosings",
-        "dailyClosingRequests",
       ].includes(root) &&
       mentions(d.data, shiftIds)
     )

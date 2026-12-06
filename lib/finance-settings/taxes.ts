@@ -16,6 +16,7 @@ export const taxCategorySchema = z.object({
   stayModes: z.array(z.enum(["overnight", "hourly", "package"])).min(1),
   pricingBasis: z.enum(["unit", "line_total"]),
   bandPriceBasis: z.enum(["configured_price", "pre_tax"]),
+  priceTreatment: z.enum(["included", "extra"]).optional(),
   bands: z.array(band).min(1).max(20),
 }).strict().superRefine((v, ctx) => {
   const sorted = [...v.bands].sort((a, b) => a.fromPaise - b.fromPaise);

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ChevronDown, Pencil, ShieldCheck } from "lucide-react";
 import { gstTreatments, type Field, type Policy, type SellerTaxIdentity, type Workspace } from "@/lib/finance-settings/domain";
 import { SegmentedControl, SwitchRow } from "./applicability";
@@ -28,31 +29,79 @@ export function BookingGstSummary({ data, owner, busy, onEdit }: {
       : data.stored.hotelGstEnabled === false ? "Booking GST off · Hotel opted out"
         : "Current booking taxes";
 
+  const taxTerms = data.commercialTerms?.taxes;
+
   return (
-    <article aria-labelledby="finance-section-taxes" className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 px-5 py-5 sm:px-7">
-        <div className="flex items-center gap-3">
-          <span className="rounded-xl bg-amber-50 p-2.5 text-amber-700"><ShieldCheck className="size-5" /></span>
+    <article aria-labelledby="finance-section-taxes" className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs">
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
+        <div className="flex items-start gap-3.5">
+          <span className={`rounded-xl border p-2.5 ${owner ? "border-[#eee4ce] bg-[#f8f1e1] text-[#795819]" : "border-[#061224] bg-[#061224] text-[#c89b3c]"}`}>
+            <ShieldCheck className="size-5" aria-hidden="true" />
+          </span>
           <div>
-            <h3 id="finance-section-taxes" className="font-semibold text-slate-900">Booking GST</h3>
-            <p className="mt-1 text-sm text-slate-500">{hotel ? "Tax setup for this hotel’s new bookings" : "Default rules for approved partner hotels"}</p>
+            <h3 id="finance-section-taxes" tabIndex={owner ? -1 : undefined} className="scroll-mt-24 text-lg font-bold tracking-[-0.015em] text-[#061224]">Booking GST</h3>
+            <p className="mt-0.5 max-w-lg text-[13px] leading-5 text-slate-500">
+              {hotel ? "Tax setup for this hotel’s new bookings." : "Default rules for approved partner hotels."}
+            </p>
           </div>
         </div>
+        {owner && hotel && taxTerms && (
+          <p className="rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600">
+            {taxTerms.source === "hotel" ? "Set by Helpkey for this hotel" : "Set by Helpkey globally"}
+            {taxTerms.publishedAt ? ` · Published ${new Date(taxTerms.publishedAt).toLocaleDateString("en-IN")}` : ""}
+          </p>
+        )}
         {!owner && <button type="button" className={button} disabled={busy} onClick={() => onEdit(null)}
           aria-label={hotel ? "Edit taxes" : "Manage global GST"}>
           {hotel ? data.stored.hotelGstEnabled === undefined ? "Manage hotel GST" : "Edit hotel GST" : "Manage rollout"}
         </button>}
       </header>
       {hotel ? (
-        <div className="space-y-4 px-5 py-5 sm:px-7">
-          <div>
-            <p className="text-sm font-semibold text-slate-900">{source}</p>
-            {effectiveRule && <p className="mt-1 text-sm text-slate-600">{displayValue("taxTemplate", effectiveRule)}</p>}
-            {data.taxIdentity && <p className="mt-2 text-sm text-slate-600">{data.taxIdentity.legalName}{data.taxIdentity.registration ? ` · ${sellerLabels[data.taxIdentity.registration]}` : ""}</p>}
+        <div className="divide-y divide-slate-100">
+          <div className={owner ? "grid min-w-0 gap-2 px-5 py-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:gap-5 sm:px-6" : "flex min-w-0 flex-col gap-2 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-6"}>
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-sm font-semibold text-[#061224]">Applied tax rule</p>
+              {data.taxIdentity && (
+                <p className="text-xs text-slate-500">
+                  {data.taxIdentity.legalName}{data.taxIdentity.registration ? ` · ${sellerLabels[data.taxIdentity.registration]}` : ""}
+                </p>
+              )}
+            </div>
+            <p className={`min-w-0 text-sm font-semibold text-[#061224] ${owner ? "" : "sm:text-right"}`}>{source}</p>
           </div>
-          {data.gstReview && <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-950">
-            <strong>Needs review.</strong> {owner ? "Helpkey is reviewing the global GST setup." : data.gstReview} Bookings continue with the current tax setup.
-          </p>}
+          <div className={owner ? "grid min-w-0 gap-2 px-5 py-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:gap-5 sm:px-6" : "flex min-w-0 flex-col gap-2 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-6"}>
+            <div className="min-w-0 space-y-1">
+              <p className="text-sm font-semibold text-[#061224]">Room &amp; add-on GST rates</p>
+              {owner && data.propertyId && (
+                <Link
+                  href={`/partner/settings/invoices?propertyId=${encodeURIComponent(data.propertyId)}`}
+                  className="inline-block text-xs font-semibold text-[#061224] underline decoration-[#c89b3c] underline-offset-2 hover:text-[#805b18]"
+                >
+                  View Invoice &amp; GST Settings
+                </Link>
+              )}
+            </div>
+            <div className={owner ? "min-w-0" : "sm:text-right"}>
+              {effectiveRule ? (
+                <p className="break-words text-sm font-semibold text-[#061224]">
+                  {displayValue("taxTemplate", effectiveRule)}
+                </p>
+              ) : (
+                <p className="text-xs leading-5 text-slate-500">
+                  {data.stored.hotelGstEnabled === false
+                    ? "GST is turned off for new bookings at this hotel."
+                    : "No Helpkey GST override is active; bookings use your current tax setup."}
+                </p>
+              )}
+            </div>
+          </div>
+          {data.gstReview && (
+            <div className="px-5 py-4 sm:px-6">
+              <p className="rounded-xl border border-amber-200/80 bg-[#fbf5e8] px-4 py-3 text-sm text-[#5c4514]">
+                <strong className="font-semibold text-[#061224]">Needs review.</strong> {owner ? "Helpkey is reviewing the global GST setup." : data.gstReview} Bookings continue with the current tax setup.
+              </p>
+            </div>
+          )}
         </div>
       ) : (
         <div className="px-5 py-5 sm:px-7">

@@ -11,6 +11,7 @@ import { requireRole } from "@/lib/partner/service";
 import { acceptOffer, publishOffer, type ExtrasOffer } from "./offer-domain";
 import type { StayRequest } from "./contracts";
 import { enqueueStayNotification } from "./notifications";
+import type { StayWhatsappEvent } from "./whatsapp";
 
 export const offersEnabled = () => process.env.STAY_BATCH_OFFERS === "1";
 const command = z.object({ action: z.enum(["publish", "withdraw", "accept"]), revision: z.number().int().nonnegative(), offerId: z.string().optional(), version: z.number().int().positive().optional(), selected: z.array(z.string()).max(100).default([]) }).strict();
@@ -32,6 +33,7 @@ export async function manageOffer(uid: string, bookingId: string, raw: unknown, 
     if (!["confirmed", "checked_in"].includes(b.bookingStatus) || Date.parse(b.endAt) <= Date.now()) throw new Error("This booking is closed for requests.");
     let offers: ExtrasOffer[] = b.extrasOffers ?? [];
     let requests: StayRequest[] = b.customizations ?? [];
+    let whatsapp: StayWhatsappEvent | undefined;
     if (input.action === "publish") {
       if (!offersEnabled()) throw new Error("Combined offers are not enabled.");
       const ids = requests.filter(r => r.offerDraft && !r.offerId && r.status === "requested").map(r => r.id);
@@ -40,6 +42,7 @@ export async function manageOffer(uid: string, bookingId: string, raw: unknown, 
       const offer = publishOffer(randomUUID(), 1, ids, requests);
       offer.expiresAt = new Date(Math.min(Date.parse(offer.expiresAt), Date.parse(b.endAt))).toISOString();
       offers = [...offers, offer];
+      whatsapp = { kind: "offer", offerId: offer.id, version: offer.version };
       requests = requests.map(r => ids.includes(r.id) ? { ...r, offerId: offer.id, offerDraft: false } : r);
     } else {
       const offer = offers.find(o => o.id === input.offerId);
@@ -67,6 +70,6 @@ export async function manageOffer(uid: string, bookingId: string, raw: unknown, 
     writeFinance();
     tx.update(ref, { extrasOffers: offers, customizations: requests, stayRevision: revision, updatedAt: FieldValue.serverTimestamp() });
     tx.create(ref.collection("events").doc(), { type: `extras_offer_${input.action}`, actorId: uid, revision, createdAt: FieldValue.serverTimestamp() });
-    enqueueStayNotification(tx, bookingId, b.propertyId, b.guestId, revision, `extras_offer_${input.action}`);
+    enqueueStayNotification(tx, bookingId, b.propertyId, b.guestId, revision, `extras_offer_${input.action}`, whatsapp);
   });
 }

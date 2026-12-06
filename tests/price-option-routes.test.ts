@@ -6,9 +6,13 @@ vi.mock("@/lib/api/cache", () => ({ invalidatePublic: vi.fn() }));
 vi.mock("@/lib/projections", () => ({ enqueueProjection: vi.fn() }));
 vi.mock("@/lib/partner/service", async importOriginal => ({ ...await importOriginal<object>(), propertyOwner: fixture.owner }));
 vi.mock("@/lib/firebase/admin", () => ({ adminDb: {
-  collection: (name: string) => ({ doc: (id = "newDoc123") => ({ id, path: `${name}/${id}` }) }),
+  collection: (name: string) => {
+    const query = { where: () => query };
+    return { ...query, doc: (id = "newDoc123") => ({ id, path: `${name}/${id}` }) };
+  },
   runTransaction: (run: (tx: unknown) => unknown) => run({
     get: async ({ path }: { path: string }) => {
+      if (!path) return { docs: [] };
       const data = fixture.records.get(path);
       return { exists: !!data, data: () => data, get: (key: string) => data?.[key] };
     },
@@ -23,7 +27,8 @@ const context = { params: Promise.resolve({ propertyId: "hotel", ratePlanId: "sa
 const request = (input: unknown) => new Request("http://localhost/api", { method: "POST", body: JSON.stringify(input) });
 beforeEach(() => {
   vi.clearAllMocks(); fixture.records.clear();
-  fixture.records.set("roomTypes/room", { propertyId: "hotel" });
+  fixture.records.set("properties/hotel", { bookingModes: ["overnight", "hourly"] });
+  fixture.records.set("roomTypes/room", { propertyId: "hotel", bookingModes: ["overnight", "hourly"] });
   fixture.records.set("cancellationPolicies/policy", { propertyId: "hotel", status: "active" });
   fixture.records.set("ratePlans/saved", { ...base, code: "LEGACY", propertyId: "hotel", status: "active", stayRules: { minimumNights: 2 }, bookingMode: "overnight", pricingModel: "nightly", taxBasisPoints: 1234, gstClassification: { categoryId: "old", priceTreatment: "included" } });
 });

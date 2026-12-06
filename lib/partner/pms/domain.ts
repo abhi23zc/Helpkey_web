@@ -37,7 +37,6 @@ export const permissions = [
   "billing.adjust",
   "shift.operate",
   "shift.history",
-  "closing.manage",
   "payment.read",
   "payment.collect",
   "payment.reverse",

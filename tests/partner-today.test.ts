@@ -36,8 +36,10 @@ describe("hotel-local Today queues", () => {
     expect(evaluate(b).queues).toEqual(expect.arrayContaining(["departures", "overdue"]));
     expect(evaluate({ ...b, bookingStatus: "checked_in" }).queues).not.toContain("overdue_departures");
   });
-  it("does not gate lifecycle on dirty rooms, incomplete registration or balances", () => {
-    const actions = reservationEligibility({ ...base, startAt: "2026-11-14T00:00:00Z", registrationIncomplete: true }, ["reservation.operate"], { allocation: true, payments: false, amendments: false }, now);
+  it("allows check-in when the owner disables the optional requirements", () => {
+    const actions = reservationEligibility({ ...base, startAt: "2026-11-14T00:00:00Z", registrationIncomplete: true }, ["reservation.operate"], { allocation: true, payments: false, amendments: false }, now, {
+      policies: { requireAssignedRoom: false, requireCleanRoom: false, requireGuestRegistration: false },
+    });
     expect(actions.checked_in.allowed).toBe(true);
     expect(actions.collect.reason).toContain("role");
     expect(landing("owner")).toBe("/partner/dashboard");

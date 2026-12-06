@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { reservationHandler } from "@/lib/partner/reservations/handler";
 import { commandShift, readShifts } from "@/lib/partner/closing/shifts";
-import { hotelId } from "@/lib/partner/closing/daily";
+import { hotelId } from "@/lib/partner/closing/domain";
 export const GET = reservationHandler(
   "/api/partner/cashier-shifts",
   false,

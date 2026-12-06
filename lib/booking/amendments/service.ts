@@ -178,6 +178,7 @@ export async function editOptions(uid: string, id: string) {
     guestDeadline: b.startAt,
     cancellationDeadline: policy?.cancellationDeadline ?? null,
     hotelContact: {
+      whatsapp: typeof property.customerEditing?.reservationsPhone === "string" && /^\+\d{6,15}$/.test(property.customerEditing.reservationsPhone) ? property.customerEditing.reservationsPhone : null,
       phone:
         property.customerEditing?.reservationsPhone ??
         property.publicPhone ??

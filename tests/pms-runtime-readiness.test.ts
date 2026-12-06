@@ -13,6 +13,9 @@ vi.mock("@/lib/partner/pms/access", () => ({
     block: null,
   }),
 }));
+vi.mock("@/lib/partner/booking-readiness", () => ({
+  bookingReadiness: async () => ({ ready: false, checks: [] }),
+}));
 vi.mock("@/lib/firebase/admin", () => ({
   adminDb: {
     collection(name: string) {

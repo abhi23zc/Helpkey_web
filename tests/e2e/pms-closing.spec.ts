@@ -1,7 +1,7 @@
 import { test, expect, type BrowserContext } from "@playwright/test";
 import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
-import { getFirestore, Timestamp } from "firebase-admin/firestore";
+import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 if (
   !/^(127\.0\.0\.1|localhost):\d+$/.test(
     process.env.FIRESTORE_EMULATOR_HOST || "",
@@ -237,8 +237,6 @@ test.afterAll(async () => {
       "cashierShifts",
       "cashierActiveShifts",
       "cashierShiftRequests",
-      "dailyClosings",
-      "dailyClosingRequests",
       "roomTypes",
       "ratePlans",
       "cancellationPolicies",
@@ -273,7 +271,7 @@ test.afterAll(async () => {
   }
 });
 
-test("cashier opens and closes by keyboard, lost response recovers across reload, manager prints permanent daily report", async ({
+test("cashier opens and closes by keyboard and lost response recovers across reload", async ({
   page,
   context,
 }) => {
@@ -282,9 +280,6 @@ test("cashier opens and closes by keyboard, lost response recovers across reload
   await expect(
     page.getByRole("heading", { name: "My shift and shift history" }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: "Daily closing", exact: true }),
-  ).toHaveCount(0);
   await page.getByLabel("Opening cash physically counted (₹)").fill("100.01");
   await page
     .getByRole("button", { name: "Open my shift", exact: true })
@@ -333,56 +328,29 @@ test("cashier opens and closes by keyboard, lost response recovers across reload
     .get();
   expect(closed.size).toBe(1);
   expect(closed.docs[0].get("snapshot.differencePaise")).toBe(-1);
-  await login(context, "manager");
-  await page.goto(`/partner/daily-closing?propertyId=${hotelA}`);
-  await expect(
-    page.getByRole("heading", { name: "Daily closing", exact: true }),
-  ).toBeVisible();
-  await page.getByLabel("Closing note").fill("Manager reviewed balances");
-  await page
-    .getByRole("button", { name: "Confirm permanent daily report" })
-    .click();
-  await expect(
-    page.getByRole("alert").filter({ hasText: "Acknowledge" }),
-  ).toBeVisible();
-  await expect(page.getByLabel("Closing note")).toHaveValue(
-    "Manager reviewed balances",
-  );
-  await page.getByRole("checkbox").check();
-  await page
-    .getByRole("button", { name: "Confirm permanent daily report" })
-    .click();
-  await expect(
-    page.getByText("Daily report saved permanently.", { exact: true }),
-  ).toBeVisible();
-  const reports = await db
-    .collection("dailyClosings")
-    .where("propertyId", "==", hotelA)
-    .get();
-  expect(reports.size).toBe(1);
-  const printed = await page.request.get(
-    `/api/partner/daily-closing/print?propertyId=${hotelA}&id=${reports.docs[0].id}`,
-  );
-  expect(printed.ok()).toBe(true);
-  expect(await printed.text()).toContain(
-    "Information available when closed at",
-  );
-  const printPage = await context.newPage();
-  await printPage.goto(
-    `/api/partner/daily-closing/print?propertyId=${hotelA}&id=${reports.docs[0].id}`,
-  );
-  await printPage.emulateMedia({ media: "print" });
-  await printPage.screenshot({
-    path: `/tmp/helpkey-closing-print-${test.info().project.name}.png`,
-    fullPage: true,
-  });
-  await printPage.close();
-  await login(context, "cashier");
-  expect(
-    (
-      await page.request.get(
-        `/api/partner/daily-closing/print?propertyId=${hotelA}&id=${reports.docs[0].id}`,
-      )
-    ).status(),
-  ).toBe(403);
+});
+
+test("hides cashier shifts and redirects until PMS is activated", async ({
+  page,
+  context,
+}) => {
+  const property = db.collection("properties").doc(hotelB);
+  const activatedAt = (await property.get()).get("pms.activatedAt");
+  await property.update({ "pms.activatedAt": FieldValue.delete() });
+  try {
+    await login(context, "manager");
+    await page.goto(`/partner/dashboard?propertyId=${hotelB}`);
+    await expect(
+      page.getByRole("link", { name: "My shift / Shift history" }),
+    ).toHaveCount(0);
+
+    await page.goto(`/partner/cashier-shifts?propertyId=${hotelB}`);
+    await expect(page).toHaveURL(/\/partner\/dashboard/);
+    await expect(
+      page.getByRole("heading", { name: "My shift and shift history" }),
+    ).toHaveCount(0);
+  } finally {
+    if (activatedAt)
+      await property.update({ "pms.activatedAt": activatedAt });
+  }
 });

@@ -1,5 +1,4 @@
 "use client";
-import { EnforcementNotice } from "@/components/dues/enforcement-notice";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -24,6 +23,7 @@ import {
   Printer,
   RefreshCw,
   Search,
+  Settings,
   ShieldAlert,
   Wallet,
 } from "lucide-react";
@@ -160,6 +160,7 @@ export function OwnerFinancesWorkspace({
   const [reportSeed, setReportSeed] = useState<ReportDraftSeed | null>(null);
   const [bannerNotice, setBannerNotice] = useState("");
   const [showMoreFilters, setShowMoreFilters] = useState(false);
+  const [showStatusFilters, setShowStatusFilters] = useState(false);
 
   const searchInput = searchDraft ?? qParam;
   const fromInput = fromDraft ?? fromParam;
@@ -492,6 +493,13 @@ export function OwnerFinancesWorkspace({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href={`/partner/settings/finance?propertyId=${encodeURIComponent(propertyId)}`}
+            className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-[#061224] shadow-2xs transition hover:bg-slate-50"
+          >
+            <Settings className="h-4 w-4 text-[#9a6b18]" />
+            Finance settings
+          </Link>
           <button
             type="button"
             onClick={() => void refreshAll()}
@@ -520,7 +528,6 @@ export function OwnerFinancesWorkspace({
       </header>
 
       {/* Freshness / Stale-data Notice */}
-      <EnforcementNotice enforcement={overview.duesEnforcement} totalOutstandingPaise={overview.youOweHelpkey.amountPaise} />
       {overview.freshness.message && (
         <div
           role="status"
@@ -556,262 +563,91 @@ export function OwnerFinancesWorkspace({
         </div>
       )}
 
-      {/* Overview Cards */}
-      <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-4">
-        {/* 1. Ready for payout */}
-        <article className="flex flex-col justify-between rounded-2xl bg-[#061224] p-4 text-white shadow-[0_8px_24px_rgba(6,18,36,0.12)]">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-[#e6c277]">
-                Ready for payout
-              </span>
-              <span className="grid h-7 w-7 place-items-center rounded-lg bg-white/10 text-[#c89b3c]">
-                <Wallet className="h-3.5 w-3.5" />
-              </span>
+      <section aria-label="Payout progress" className="grid gap-3.5 md:grid-cols-3">
+        <article className="rounded-2xl border border-[#ede7dc] bg-white p-5 shadow-2xs">
+          <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Awaiting clearance</p>
+          <p className="mt-2 text-2xl font-bold tabular-nums">{formatCurrency(overview.awaitingClearance.totalKnownPaise)}</p>
+          <p className="mt-1 text-xs leading-5 text-slate-500">Bookings still moving through checkout and review.</p>
+          {overview.awaitingClearance.deductionReviewBeforeAssessment && <p className="mt-2 text-xs font-semibold text-amber-800">Includes amounts before unassessed deductions</p>}
+          {overview.awaitingClearance.evidenceReviewUnknownCount > 0 && <p className="mt-1 text-xs font-semibold text-amber-800">{overview.awaitingClearance.evidenceReviewUnknownCount} booking(s) with amounts under review are not included.</p>}
+          <details className="group mt-3 border-t border-slate-100 pt-3 text-xs">
+            <summary className="cursor-pointer font-semibold text-[#755a1a] hover:underline">View breakdown</summary>
+            <dl className="mt-3 space-y-2">{([
+              ["checkout", "Awaiting checkout", overview.awaitingClearance.checkoutPaise],
+              ["waiting_period", "Waiting period", overview.awaitingClearance.waitingPeriodPaise],
+              ["deduction_review", "Deduction review", overview.awaitingClearance.deductionReviewPaise],
+              ["evidence_review", "Under review", overview.awaitingClearance.evidenceReviewPaise],
+            ] as const).map(([cat, label, amount]) => <div key={cat} className="flex justify-between gap-3"><button type="button" onClick={() => updateUrl({ tab: "bookings", status: "awaiting", awaitingCategory: cat })} className="text-left text-slate-600 hover:underline">{label}</button><span className="font-semibold tabular-nums">{formatCurrency(amount)}</span></div>)}</dl>
+          </details>
+        </article>
+        <article className="flex flex-col rounded-2xl border border-[#e7d6a9] bg-[#fdf9ef] p-5 shadow-2xs">
+          <div className="relative flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#805b18]">Ready for payout</p>
+              <p className="mt-2 text-2xl font-bold tabular-nums">{formatCurrency(overview.readyForPayment.amountPaise)}</p>
+              <p className="mt-1 text-sm text-slate-600">{overview.readyForPayment.bookingsCount === 0 ? "No bookings ready yet" : `${overview.readyForPayment.bookingsCount} booking${overview.readyForPayment.bookingsCount === 1 ? "" : "s"} ready`}</p>
             </div>
-            <p className="mt-2.5 text-2xl font-bold tracking-tight sm:text-3xl">
-              {formatCurrency(overview.readyForPayment.amountPaise)}
-            </p>
-            <p className="mt-1 text-xs text-slate-300">
-              {overview.readyForPayment.bookingsCount === 0
-                ? "No bookings ready"
-                : `${overview.readyForPayment.bookingsCount} booking${overview.readyForPayment.bookingsCount === 1 ? "" : "s"} ready`}
-            </p>
+            <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#f5ead0] text-[#805b18]"><Wallet className="h-5 w-5" /></span>
           </div>
-          <div className="mt-3 space-y-1.5 border-t border-white/10 pt-2.5">
-            <p className="text-xs leading-5 text-slate-300">
-              {overview.readyForPayment.explanation}
-            </p>
-            {overview.readyForPayment.bookingsCount > 0 && (
-              <button
-                type="button"
-                onClick={() =>
-                  updateUrl({
-                    tab: "bookings",
-                    status: "ready",
-                    awaitingCategory: null,
-                  })
-                }
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#fed88b] hover:underline"
-              >
-                View ready bookings
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
-            )}
+          <div className="relative mt-5 border-t border-[#eae1ce] pt-4 text-sm leading-6 text-slate-600">
+            {overview.readyForPayment.bookingsCount > 0 && <p>{overview.readyForPayment.explanation}</p>}
+            {overview.policySummary.nextCycleGuidanceDate && <p className="mt-1 text-xs text-slate-600">Next payout cycle: {formatHotelDate(overview.policySummary.nextCycleGuidanceDate, timezone)} · guidance only, not a payment date</p>}
+            {overview.readyForPayment.bookingsCount > 0 && <button type="button" onClick={() => updateUrl({ tab: "bookings", status: "ready", awaitingCategory: null })} className="mt-2 inline-flex items-center gap-1 font-semibold text-[#755a1a] hover:underline">View ready bookings <ChevronRight className="h-4 w-4" /></button>}
           </div>
         </article>
-
-        {/* 2. Awaiting clearance */}
-        <article className="flex flex-col justify-between rounded-2xl border border-[#ede7dc] bg-white p-4 shadow-2xs">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Awaiting clearance
-              </span>
-              <span className="grid h-7 w-7 place-items-center rounded-lg bg-sky-50 text-sky-700">
-                <Clock3 className="h-3.5 w-3.5" />
-              </span>
-            </div>
-            <p className="mt-2.5 text-2xl font-bold tracking-tight text-[#061224] sm:text-3xl">
-              {formatCurrency(overview.awaitingClearance.totalKnownPaise)}
-            </p>
-            {overview.awaitingClearance.deductionReviewBeforeAssessment && (
-              <p className="mt-1 text-[11px] font-semibold text-amber-800">
-                Includes amounts before unassessed deductions
-              </p>
-            )}
+        <article className="flex flex-col justify-between rounded-2xl border border-[#ede7dc] bg-white p-5 shadow-2xs">
+          <div className="flex items-start justify-between gap-3">
+            <div><p className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Queued for payout</p><p className="mt-2 text-2xl font-bold tabular-nums">{formatCurrency(overview.preparedPayouts.totalPaise)}</p><p className="mt-1 text-sm text-slate-500">{overview.preparedPayouts.count === 0 ? "No payout batches queued" : `${overview.preparedPayouts.count} prepared batch${overview.preparedPayouts.count === 1 ? "" : "es"} · not yet paid`}</p></div>
+            <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#faf5e9] text-[#9a6b18]"><FileText className="h-5 w-5" /></span>
           </div>
-          <dl className="mt-3 space-y-1 border-t border-slate-100 pt-2.5 text-xs">
-            {(
-              [
-                [
-                  "checkout",
-                  "Checkout",
-                  overview.awaitingClearance.checkoutPaise,
-                  null,
-                ],
-                [
-                  "waiting_period",
-                  "Waiting period",
-                  overview.awaitingClearance.waitingPeriodPaise,
-                  null,
-                ],
-                [
-                  "deduction_review",
-                  "Deduction review",
-                  overview.awaitingClearance.deductionReviewPaise,
-                  null,
-                ],
-                [
-                  "evidence_review",
-                  "Under review",
-                  overview.awaitingClearance.evidenceReviewPaise,
-                  overview.awaitingClearance.evidenceReviewUnknownCount > 0
-                    ? `+${overview.awaitingClearance.evidenceReviewUnknownCount} pending`
-                    : null,
-                ],
-              ] as const
-            ).map(([cat, label, val, note]) => (
-              <div key={cat} className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateUrl({
-                      tab: "bookings",
-                      status: "awaiting",
-                      awaitingCategory: cat,
-                    })
-                  }
-                  className="text-left font-medium text-slate-600 hover:text-[#061224] hover:underline"
-                >
-                  {label}
-                  {note ? (
-                    <span className="ml-1 text-[10px] font-semibold text-amber-800">
-                      ({note})
-                    </span>
-                  ) : null}
-                </button>
-                <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums text-[#061224]">
-                  {formatCurrency(val)}
-                </span>
-              </div>
-            ))}
-          </dl>
-        </article>
-
-        {/* 3. You owe Helpkey */}
-        <article className="flex flex-col justify-between rounded-2xl border border-[#ede7dc] bg-white p-4 shadow-2xs">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                You owe Helpkey
-              </span>
-              <span className="grid h-7 w-7 place-items-center rounded-lg bg-amber-50 text-amber-800">
-                <ArrowDownLeft className="h-3.5 w-3.5" />
-              </span>
-            </div>
-            <p className="mt-2.5 text-2xl font-bold tracking-tight text-[#061224] sm:text-3xl">
-              {formatCurrency(overview.youOweHelpkey.amountPaise)}
-            </p>
-            <p className="mt-1 text-xs text-slate-600">
-              {overview.youOweHelpkey.bookingsCount === 0
-                ? "No dues owed right now"
-                : `${overview.youOweHelpkey.bookingsCount} booking${overview.youOweHelpkey.bookingsCount === 1 ? "" : "s"} with dues`}
-            </p>
-            {overview.youOweHelpkey.pendingReportsCount > 0 && (
-              <p className="mt-2 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
-                {overview.youOweHelpkey.pendingReportsCount} report
-                {overview.youOweHelpkey.pendingReportsCount === 1 ? "" : "s"}{" "}
-                awaiting verification (
-                {formatCurrency(overview.youOweHelpkey.pendingReportsAmountPaise)}
-                )
-              </p>
-            )}
-          </div>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs">
-            {overview.youOweHelpkey.bookingsCount > 0 ? (
-              <button
-                type="button"
-                onClick={() =>
-                  updateUrl({
-                    tab: "bookings",
-                    status: "dues",
-                    awaitingCategory: null,
-                  })
-                }
-                className="font-semibold text-[#755a1a] hover:underline"
-              >
-                View dues bookings →
-              </button>
-            ) : (
-              <span className="text-slate-500">
-                Commission on pay-at-hotel stays appears here.
-              </span>
-            )}
+          <div className="mt-5 space-y-2 border-t border-slate-100 pt-4 text-xs text-slate-500">
+            {overview.preparedPayouts.items.length === 0 ? <p>Prepared payouts will appear here until they are paid.</p> : overview.preparedPayouts.items.slice(0, 2).map((p) => <div key={p.id} className="flex flex-wrap items-center justify-between gap-2"><span className="font-semibold text-[#061224]">{p.reference} · {formatCurrency(p.finalPaise)}</span><a href={p.statementUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#755a1a] underline">Statement</a></div>)}
           </div>
         </article>
+      </section>
 
-        {/* 4. Queued for payout */}
-        <article
-          className={`flex flex-col justify-between rounded-2xl border p-4 shadow-2xs ${
-            overview.preparedPayouts.count > 0
-              ? "border-[#e6c277]/60 bg-[#fbf5e8]/60"
-              : "border-[#ede7dc] bg-white"
-          }`}
-        >
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <span
-                className={`text-xs font-bold uppercase tracking-wider ${
-                  overview.preparedPayouts.count > 0
-                    ? "text-[#755a1a]"
-                    : "text-slate-500"
-                }`}
-              >
-                Queued for payout
-              </span>
-              <span
-                className={`grid h-7 w-7 place-items-center rounded-lg ${
-                  overview.preparedPayouts.count > 0
-                    ? "bg-white text-[#9a6b18]"
-                    : "bg-slate-100 text-slate-600"
-                }`}
-              >
-                <FileText className="h-3.5 w-3.5" />
-              </span>
-            </div>
-            <p className="mt-2.5 text-2xl font-bold tracking-tight text-[#061224] sm:text-3xl">
-              {formatCurrency(overview.preparedPayouts.totalPaise)}
-            </p>
-            <p
-              className={`mt-1 text-xs ${
-                overview.preparedPayouts.count > 0
-                  ? "text-[#755a1a]"
-                  : "text-slate-600"
-              }`}
-            >
-              {overview.preparedPayouts.count === 0
-                ? "No payout batches in progress"
-                : `${overview.preparedPayouts.count} prepared batch${overview.preparedPayouts.count === 1 ? "" : "es"}`}
-            </p>
-          </div>
-          <div
-            className={`mt-3 space-y-1 border-t pt-2.5 text-xs ${
-              overview.preparedPayouts.count > 0
-                ? "border-[#e6c277]/40"
-                : "border-slate-100"
-            }`}
+      <section aria-label="Financial totals" className="grid gap-3.5 md:grid-cols-3">
+        <article className="rounded-2xl border border-[#ede7dc] bg-white p-5 shadow-2xs">
+          <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Paid out · all time</p>
+          <p className="mt-2 text-2xl font-bold tabular-nums">{formatCurrency(overview.summaryTotals.paidOutTotalPaise)}</p>
+          <p className="mt-1 text-xs leading-5 text-slate-500">Confirmed payouts to your hotel.</p>
+          <button type="button" onClick={() => updateUrl({ tab: "payments", type: "payouts" })} className="mt-3 text-xs font-semibold text-[#755a1a] hover:underline">View payouts →</button>
+        </article>
+        <article className="rounded-2xl border border-[#ede7dc] bg-white p-5 shadow-2xs">
+          <p className="text-xs font-bold uppercase tracking-wide text-slate-500">You owe Helpkey</p>
+          <p className="mt-2 text-2xl font-bold tabular-nums">{formatCurrency(overview.youOweHelpkey.amountPaise)}</p>
+          <p className="mt-1 text-xs leading-5 text-slate-500">{overview.youOweHelpkey.bookingsCount ? `${overview.youOweHelpkey.bookingsCount} booking${overview.youOweHelpkey.bookingsCount === 1 ? "" : "s"} with dues` : "Commission on pay-at-hotel stays appears here."}</p>
+          {overview.youOweHelpkey.pendingReportsCount > 0 && <p className="mt-2 text-xs font-semibold text-amber-800">{overview.youOweHelpkey.pendingReportsCount} report(s) awaiting verification · {formatCurrency(overview.youOweHelpkey.pendingReportsAmountPaise)}</p>}
+          {overview.youOweHelpkey.bookingsCount > 0 && <button type="button" onClick={() => updateUrl({ tab: "bookings", status: "dues", awaitingCategory: null })} className="mt-3 text-xs font-semibold text-[#755a1a] hover:underline">View dues bookings →</button>}
+        </article>
+        <article className="rounded-2xl border border-[#ede7dc] bg-white p-5 shadow-2xs">
+          <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Guest refunds · all time</p>
+          <p className="mt-2 text-2xl font-bold tabular-nums">
+            {overview.summaryTotals.completedRefundsPaise == null ? "Updating…" : formatCurrency(overview.summaryTotals.completedRefundsPaise)}
+          </p>
+          <p className="mt-1 text-xs leading-5 text-slate-500">Completed refunds to guests.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setSearchDraft(null);
+              setFromDraft(null);
+              setToDraft(null);
+              updateUrl({
+                tab: "payments", type: "refunds",
+                q: null, from: null, to: null, direction: null,
+                bookingId: null, activityId: null, reportId: null, action: null,
+              });
+              document.getElementById("finance-activity")?.focus();
+            }}
+            className="mt-3 text-xs font-semibold text-[#755a1a] hover:underline"
           >
-            {overview.preparedPayouts.items.length === 0 ? (
-              <p className="text-slate-500">
-                Batches appear here while Helpkey processes the transfer.
-              </p>
-            ) : (
-              overview.preparedPayouts.items.slice(0, 2).map((p) => (
-                <div
-                  key={p.id}
-                  className="flex items-center justify-between gap-2"
-                >
-                  <span className="truncate font-semibold text-[#061224]">
-                    {p.reference} · {formatCurrency(p.finalPaise)}
-                  </span>
-                  <a
-                    href={p.statementUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="shrink-0 font-semibold text-[#755a1a] underline hover:text-[#061224]"
-                  >
-                    Statement
-                  </a>
-                </div>
-              ))
-            )}
-          </div>
+            View refunds →
+          </button>
         </article>
-      </div>
+      </section>
 
       {/* Contextual Action Panel + Payout Bank Account */}
-      <div className="grid gap-3.5 lg:grid-cols-[1.6fr_1fr]">
+      <div className="grid gap-3.5 lg:grid-cols-[1.8fr_1fr]">
         <section
           aria-label="Recommended next step"
           className="flex flex-col items-stretch justify-between gap-3 rounded-2xl border border-[#ede7dc] bg-white p-4 shadow-2xs sm:flex-row sm:items-center"
@@ -910,7 +746,7 @@ export function OwnerFinancesWorkspace({
                 </span>
               </div>
               <p className="mt-1 text-sm font-bold text-[#061224]">
-                {overview.bankReadiness.status}
+                {overview.bankReadiness.maskedBank ? "Bank details saved" : "No bank details saved"}
               </p>
               {overview.bankReadiness.maskedBank ? (
                 <p className="mt-0.5 truncate text-xs text-slate-600">
@@ -931,23 +767,31 @@ export function OwnerFinancesWorkspace({
               Bank details
             </Link>
           </div>
-          <p className="mt-2 text-[11px] leading-4 text-slate-500">
-            {overview.bankReadiness.advisoryNote}
-          </p>
+          <p className="mt-2 text-[11px] leading-4 text-slate-500">{overview.bankReadiness.advisoryNote}</p>
         </aside>
       </div>
 
       {/* Tabs + Filters */}
       <div className="rounded-2xl border border-[#ede7dc] bg-white shadow-2xs">
+        <div className="px-4 pt-5 sm:px-6"><h2 id="finance-activity" tabIndex={-1} className="scroll-mt-24 text-lg font-bold tracking-tight">Finance activity</h2><p className="mt-1 text-xs text-slate-500">Track bookings, payments and reports in one place.</p></div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 pt-3 sm:px-6">
           <div
             role="tablist"
             aria-label="Finances sections"
+            onKeyDown={(event) => {
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+              event.preventDefault();
+              const tabs: Tab[] = ["bookings", "payments", "reports"];
+              const index = tabs.indexOf(tab);
+              const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+              updateUrl({ tab: tabs[next] });
+              event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+            }}
             className="flex flex-wrap gap-2"
           >
             {(
               [
-                ["bookings", "Booking settlements"],
+                ["bookings", "Bookings"],
                 ["payments", "Payments"],
                 [
                   "reports",
@@ -963,7 +807,10 @@ export function OwnerFinancesWorkspace({
                   key={key}
                   type="button"
                   role="tab"
+                  id={`finance-tab-${key}`}
+                  aria-controls={`finance-panel-${key}`}
                   aria-selected={active}
+                  tabIndex={active ? 0 : -1}
                   onClick={() => updateUrl({ tab: key })}
                   className={`min-h-11 border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
                     active
@@ -989,13 +836,17 @@ export function OwnerFinancesWorkspace({
         </div>
 
         {/* Shared Filter Bar */}
-        {!(tab === "reports" && reportItems.length === 0 && !hasActiveFilters && !reportsQuery.isPending) && (
+        {(hasActiveFilters || (tab === "bookings" ? bookingItems.length > 0 : tab === "payments" ? activityItems.length > 0 : reportItems.length > 0)) && (
           <form
             onSubmit={applySearchAndDates}
             className="space-y-3 border-b border-slate-100 bg-[#fbfbf9] px-4 py-3.5 sm:px-6"
           >
             {tab === "bookings" && (
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              <div>
+                <button type="button" aria-expanded={showStatusFilters} onClick={() => setShowStatusFilters((open) => !open)} className="text-xs font-semibold text-[#755a1a] hover:underline">
+                  {showStatusFilters ? "Hide booking status filters" : statusFilter !== "all" ? "Change booking status filter" : "Filter by booking status"}
+                </button>
+                {(showStatusFilters) && <div className="mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
                 {(
                   [
                     ["all", "All"],
@@ -1030,6 +881,7 @@ export function OwnerFinancesWorkspace({
                     </button>
                   );
                 })}
+                </div>}
               </div>
             )}
 
@@ -1186,7 +1038,7 @@ export function OwnerFinancesWorkspace({
 
         {/* Tab 1: Booking settlements */}
         {tab === "bookings" && (
-          <div role="tabpanel" aria-label="Booking settlements">
+          <div role="tabpanel" id="finance-panel-bookings" aria-labelledby="finance-tab-bookings">
             {bookingsQuery.isPending ? (
               <div className="space-y-3 p-6">
                 {Array.from({ length: 3 }).map((_, i) => (
@@ -1211,7 +1063,7 @@ export function OwnerFinancesWorkspace({
               <div className="flex flex-col items-center px-6 py-14 text-center">
                 <FileText className="mb-3 h-7 w-7 text-slate-400" />
                 <h3 className="text-base font-bold text-[#061224]">
-                  No matching bookings
+                  {hasActiveFilters ? "No matching bookings" : "Your finance activity will appear here"}
                 </h3>
                 <p className="mt-1.5 max-w-md text-sm text-slate-500">
                   {hasActiveFilters
@@ -1345,7 +1197,7 @@ export function OwnerFinancesWorkspace({
 
         {/* Tab 2: Payments */}
         {tab === "payments" && (
-          <div role="tabpanel" aria-label="Payments">
+          <div role="tabpanel" id="finance-panel-payments" aria-labelledby="finance-tab-payments">
             {activityQuery.isPending ? (
               <div className="space-y-3 p-6">
                 {Array.from({ length: 3 }).map((_, i) => (
@@ -1370,7 +1222,7 @@ export function OwnerFinancesWorkspace({
               <div className="flex flex-col items-center px-6 py-14 text-center">
                 <History className="mb-3 h-7 w-7 text-slate-400" />
                 <h3 className="text-base font-bold text-[#061224]">
-                  No confirmed payments yet
+                  {hasActiveFilters ? "No matching payments" : "No confirmed payments yet"}
                 </h3>
                 <p className="mt-1.5 max-w-md text-sm text-slate-500">
                   {hasActiveFilters
@@ -1493,7 +1345,7 @@ export function OwnerFinancesWorkspace({
 
         {/* Tab 3: Reported payments */}
         {tab === "reports" && (
-          <div role="tabpanel" aria-label="Reported payments">
+          <div role="tabpanel" id="finance-panel-reports" aria-labelledby="finance-tab-reports">
             <div className="flex items-center gap-2 border-b border-slate-100 bg-[#fbf5e8]/40 px-4 py-3 text-xs text-[#755a1a] sm:px-6">
               <Info className="h-4 w-4 shrink-0" />
               <span>
@@ -1526,7 +1378,7 @@ export function OwnerFinancesWorkspace({
               <div className="flex flex-col items-center px-6 py-14 text-center">
                 <FileText className="mb-3 h-7 w-7 text-slate-400" />
                 <h3 className="text-base font-bold text-[#061224]">
-                  No reported payments
+                  {hasActiveFilters ? "No matching reported payments" : "No reported payments"}
                 </h3>
                 <p className="mt-1.5 max-w-md text-sm text-slate-500">
                   {hasActiveFilters

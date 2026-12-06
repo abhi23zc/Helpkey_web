@@ -95,6 +95,7 @@ export type OwnerFinanceOverviewDoc = {
   oldest50DuesBookingCount: number;
   paidOutTotalPaise: number;
   duesClearedTotalPaise: number;
+  completedRefundsPaise?: number;
   processingCount: number;
   staleCount: number;
   nextWaitingExpiryAt: string | null;
@@ -362,6 +363,8 @@ async function recomputeOwnerOverview(db: Firestore, propertyId: string, now: Da
       receiptsSnap.docs.filter((d) => !corrected.has(d.id)).reduce((n, d) => n + d.get("amountPaise"), 0),
       now.toISOString());
     overview.activityDirty = previous.get("activityDirty") === true;
+    const completedRefundsPaise = previous.get("completedRefundsPaise");
+    if (typeof completedRefundsPaise === "number") overview.completedRefundsPaise = completedRefundsPaise;
     overview.dirty = overview.processingCount > 0;
     tx.set(ref, overview);
     return overview;
@@ -594,6 +597,10 @@ export async function syncOwnerActivityForProperty(
   });
 
   const currentActivityIds = new Set(activityDocs.map((a) => a.docId));
+  const completedRefundsPaise = activityDocs.reduce(
+    (total, row) => total + (row.typeGroup === "refunds" && row.status === "Refunded" ? row.amountPaise : 0),
+    0,
+  );
   const writes: Array<(batch: FirebaseFirestore.WriteBatch) => void> = [];
   for (const a of activityDocs) {
     writes.push((batch) =>
@@ -616,7 +623,7 @@ export async function syncOwnerActivityForProperty(
   await db.runTransaction(async (tx) => {
     const current = await tx.get(overviewRef);
     if ((current.updateTime && overviewBefore.updateTime && current.updateTime.isEqual(overviewBefore.updateTime)) || (!current.exists && !overviewBefore.exists)) {
-      tx.set(overviewRef, { activityDirty: false }, { merge: true });
+      tx.set(overviewRef, { activityDirty: false, completedRefundsPaise }, { merge: true });
     }
   });
 }
@@ -664,7 +671,8 @@ export async function ensureFreshOwnerProjections(
     ]),
   ];
 
-  if (overviewData?.activityDirty) {
+  const refreshActivity = overviewData?.activityDirty || overviewData?.completedRefundsPaise === undefined;
+  if (refreshActivity) {
     await syncOwnerActivityForProperty(db, propertyId, now);
   }
 
@@ -687,6 +695,10 @@ export async function ensureFreshOwnerProjections(
     return updated.data() as OwnerFinanceOverviewDoc;
   }
 
+  if (refreshActivity) {
+    const updated = await overviewSnap.ref.get();
+    return updated.data() as OwnerFinanceOverviewDoc;
+  }
   return overviewData as OwnerFinanceOverviewDoc;
 }
 

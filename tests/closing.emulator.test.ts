@@ -4,12 +4,11 @@ const safe = /^(127\.0\.0\.1|localhost):\d+$/.test(
   process.env.FIRESTORE_EMULATOR_HOST || "",
 );
 describe.skipIf(!safe)(
-  "cashier shifts and immutable daily reports",
+  "cashier shifts",
   { timeout: 30000 },
   () => {
     let db: typeof import("@/lib/firebase/admin").adminDb;
     let shifts: typeof import("@/lib/partner/closing/shifts");
-    let daily: typeof import("@/lib/partner/closing/daily");
     let ops: typeof import("@/lib/partner/reservations/operations");
     const hotel = `closing-${crypto.randomUUID()}`,
       owner = `${hotel}-owner`,
@@ -21,13 +20,11 @@ describe.skipIf(!safe)(
     beforeAll(async () => {
       process.env.FIREBASE_ADMIN_PROJECT_ID = "demo-helpkey-pms";
       delete process.env.PARTNER_CASHIER_SHIFTS;
-      delete process.env.PARTNER_DAILY_CLOSING;
       process.env.PARTNER_RESERVATIONS_PAYMENTS = "true";
       process.env.BACKGROUND_MODE = "legacy";
       delete process.env.REDIS_URL;
       db = (await import("@/lib/firebase/admin")).adminDb;
       shifts = await import("@/lib/partner/closing/shifts");
-      daily = await import("@/lib/partner/closing/daily");
       ops = await import("@/lib/partner/reservations/operations");
       for (const [uid, role] of [
         [owner, "owner"],
@@ -64,8 +61,6 @@ describe.skipIf(!safe)(
         "cashierShifts",
         "cashierActiveShifts",
         "cashierShiftRequests",
-        "dailyClosings",
-        "dailyClosingRequests",
         "propertyMemberships",
       ]) {
         const docs = await db
@@ -349,7 +344,7 @@ describe.skipIf(!safe)(
       )
         await close(owner, s.id);
     });
-    it("keeps a cross-midnight shift together while dating its receipts and difference separately", async () => {
+    it("keeps a cross-midnight shift together while dating its opening and closing separately", async () => {
       const yesterday = new Date(Date.parse(`${date}T00:00:00Z`) - 86400000)
         .toISOString()
         .slice(0, 10);
@@ -367,170 +362,15 @@ describe.skipIf(!safe)(
           openedDate: yesterday,
           openedAt: Timestamp.fromDate(new Date(`${yesterday}T23:55:00+05:30`)),
         });
-      const b = await booking(),
-        receipt = await ops.performOperation(owner, b, collect(1000), key());
-      const before = await daily.readDaily(owner, hotel, date);
-      expect(
-        before.shiftSummaries.find((r: { id: string }) => r.id === s.id),
-      ).toMatchObject({ openedDate: yesterday, closedDate: null });
-      expect(
-        before.activity.find((r: { id: string }) => r.id === receipt.id).date,
-      ).toBe(date);
+      const b = await booking();
+      await ops.performOperation(owner, b, collect(1000), key());
       await close(owner, s.id, 1490, "Midnight count shortage");
-      const after = await daily.readDaily(owner, hotel, date);
-      expect(
-        after.shiftSummaries.find((r: { id: string }) => r.id === s.id),
-      ).toMatchObject({
+      const after = await shifts.readShifts(owner, hotel, s.id);
+      expect(after.shift).toMatchObject({
         openedDate: yesterday,
         closedDate: date,
-        differencePaise: -10,
       });
-    });
-    it("covers late sources once without changing an earlier permanent report", async () => {
-      const yesterday = new Date(Date.parse(`${date}T00:00:00Z`) - 86400000)
-        .toISOString()
-        .slice(0, 10);
-      await shifts.stateRef(hotel).update({ reportingStart: yesterday });
-      const previous = await daily.readDaily(owner, hotel, yesterday);
-      expect(previous.blockers).toEqual([]);
-      const saved = await daily.commandDaily(
-        owner,
-        hotel,
-        {
-          date: yesterday,
-          version: previous.version,
-          note: "Earlier supported date",
-          acknowledge: true,
-        },
-        key(),
-      );
-      const before = await daily.dailyHistory(owner, hotel, saved.id);
-      const b = await booking(),
-        ref = db.collection("bookings").doc(b);
-      const { Timestamp } = await import("firebase-admin/firestore");
-      const { todayTransaction } = await import("@/lib/partner/today/cache");
-      await todayTransaction(async (tx, changed) => {
-        await tx.get(ref);
-        tx.update(ref, { paidPaise: 500, propertyLedgerPaise: 500 });
-        tx.create(db.collection("propertyPayments").doc(`${b}-late`), {
-          propertyId: hotel,
-          bookingId: b,
-          type: "collection",
-          amountPaise: 500,
-          method: "upi",
-          createdAt: Timestamp.fromDate(
-            new Date(`${yesterday}T12:00:00+05:30`),
-          ),
-        });
-        changed(hotel);
-      });
-      const lateShift = await shifts.commandShift(
-        owner,
-        hotel,
-        { action: "open", openingPaise: 0 },
-        key(),
-      );
-      await close(owner, lateShift.id, 20, "Late drawer surplus counted");
-      await db
-        .collection("cashierShifts")
-        .doc(lateShift.id)
-        .update({
-          openedDate: yesterday,
-          closedDate: yesterday,
-          openedAt: Timestamp.fromDate(new Date(`${yesterday}T23:30:00+05:30`)),
-          closedAt: Timestamp.fromDate(new Date(`${yesterday}T23:45:00+05:30`)),
-        });
-      const current = await daily.readDaily(owner, hotel, date);
-      expect(current.lateShiftSummaries).toHaveLength(2);
-      expect(
-        current.lateShiftSummaries.find(
-          (r: { event: string }) => r.event === "closed",
-        ).differencePaise,
-      ).toBe(20);
-      expect(
-        current.late.filter((r: { id: string }) => r.id === `${b}-late`),
-      ).toHaveLength(1);
-      expect(current.late[0].date).toBe(yesterday);
-      expect(await daily.dailyHistory(owner, hotel, saved.id)).toEqual(before);
-    });
-    it("blocks open shifts, stale reviews and missing acknowledgement; duplicate daily reports stay immutable", async () => {
-      await expect(daily.readDaily(other, hotel, date)).rejects.toMatchObject({
-        code: "FORBIDDEN",
-      });
-      const s = await shifts.commandShift(
-        owner,
-        hotel,
-        { action: "open", openingPaise: 0 },
-        key(),
-      );
-      expect(
-        (await daily.readDaily(owner, hotel, date)).blockers.some((s: string) =>
-          s.includes("must be closed"),
-        ),
-      ).toBe(true);
-      await close(owner, s.id);
-      const model = await daily.readDaily(owner, hotel, date);
-      expect(model.blockers).toEqual([]);
-      const body = {
-        date,
-        version: model.version,
-        note: "End of day",
-        acknowledge: false,
-      };
-      await expect(
-        daily.commandDaily(owner, hotel, body, key()),
-      ).rejects.toMatchObject({ code: "ACKNOWLEDGEMENT_REQUIRED" });
-      const b = await booking();
-      await ops.performOperation(owner, b, collect(1000, "upi"), key());
-      await expect(
-        daily.commandDaily(owner, hotel, { ...body, acknowledge: true }, key()),
-      ).rejects.toMatchObject({ code: "REVIEW_CHANGED" });
-      const fresh = await daily.readDaily(owner, hotel, date),
-        closingBody = { ...body, version: fresh.version, acknowledge: true },
-        k = key();
-      const reports = await Promise.allSettled([
-        daily.commandDaily(owner, hotel, closingBody, k),
-        daily.commandDaily(owner, hotel, closingBody, key()),
-        ops.performOperation(owner, b, collect(1000, "upi"), key()),
-      ]);
-      expect(reports[2].status).toBe("fulfilled");
-      const closingResults = reports.slice(0, 2);
-      expect(
-        closingResults.filter((r) => r.status === "fulfilled").length,
-      ).toBeLessThanOrEqual(1);
-      let replayBody = closingBody;
-      let replayKey = k;
-      if (!closingResults.some((r) => r.status === "fulfilled")) {
-        for (const r of closingResults)
-          if (r.status === "rejected")
-            expect(r.reason).toMatchObject({ code: "REVIEW_CHANGED" });
-        replayBody = {
-          ...closingBody,
-          version: (await daily.readDaily(owner, hotel, date)).version,
-        };
-        replayKey = key();
-        await daily.commandDaily(owner, hotel, replayBody, replayKey);
-      } else if (closingResults[0].status !== "fulfilled") {
-        // The other close won; its immutable report is still unique.
-        replayKey = "";
-      }
-      const reportId = shifts.digest([hotel, date]);
-      const saved = await daily.dailyHistory(owner, hotel, reportId);
-      expect(saved.report!.late).toHaveLength(1);
-      expect(saved.report!.lateShiftSummaries).toHaveLength(2);
-      expect(
-        (await daily.readDaily(owner, hotel, date)).lateShiftSummaries,
-      ).toHaveLength(0);
-      expect((await daily.readDaily(owner, hotel, date)).late).toHaveLength(0);
-      await ops.performOperation(owner, b, collect(1000, "upi"), key());
-      expect(await daily.dailyHistory(owner, hotel, reportId)).toEqual(saved);
-      const winning = !!replayKey;
-      if (winning) {
-        process.env.PARTNER_DAILY_CLOSING = "false";
-        await expect(
-          daily.commandDaily(owner, hotel, replayBody, replayKey),
-        ).resolves.toEqual({ id: reportId });
-      }
+      expect(after.review!.differencePaise).toBe(-10);
       await expect(shifts.readShifts(other, hotel)).rejects.toMatchObject({
         code: "FORBIDDEN",
       });

@@ -1493,8 +1493,7 @@ export function BookingCheckout({
                         Contact Information
                       </h2>
                       <p className="mt-1 text-xs sm:text-sm text-slate-500">
-                        We&apos;ll send your booking confirmation voucher and
-                        arrival details here.
+                        Use these details to contact you about your booking.
                       </p>
                     </div>
 

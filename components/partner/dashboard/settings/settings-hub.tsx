@@ -218,6 +218,7 @@ export function SettingsHub({
           Prepare hotel operations independently from your public listing.
         </p>
       </header>
+      {owner && <Link href={`/partner/dashboard?${new URLSearchParams({ propertyId, setup: "1" })}`} className={`${pmsButton} w-full sm:w-auto`}>Review hotel setup <ChevronRight className="h-4 w-4" /></Link>}
 
       {owner && <Link href={`/partner/settings/bank?propertyId=${encodeURIComponent(propertyId)}`} className={pmsButton}>Manage payout bank details</Link>}
       {/* Top inline notice / error */}

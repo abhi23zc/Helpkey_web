@@ -96,7 +96,7 @@ describe.skipIf(!safe)(
       return setup.updatePms(owner, hotel, {
         action: "operationalPolicies",
         revision: current,
-        policies: { ...operationalPolicies(), ...p },
+        policies: { ...operationalPolicies({}), ...p },
       });
     }
     async function booking(extra: object = {}) {
@@ -127,11 +127,11 @@ describe.skipIf(!safe)(
         });
       return id;
     }
-    it("defaults off, audits policies, protects setup and checks revision", async () => {
+    it("defaults on, audits policies, protects setup and checks revision", async () => {
       expect(
         (await setup.setupStatus(owner, hotel)).operationalPolicies,
       ).toEqual(operationalPolicies());
-      const saved = await policies({ requireAssignedRoom: true });
+      const saved = await policies({ ...operationalPolicies(), requireAssignedRoom: false });
       expect(saved.policyRevision).toBe(1);
       await expect(
         setup.updatePms(owner, hotel, {
@@ -155,8 +155,8 @@ describe.skipIf(!safe)(
         .doc(hotel)
         .collection("pmsEvents")
         .get();
-      expect(history.docs[0].get("before.requireAssignedRoom")).toBe(false);
-      expect(history.docs[0].get("after.requireAssignedRoom")).toBe(true);
+      expect(history.docs[0].get("before.requireAssignedRoom")).toBe(true);
+      expect(history.docs[0].get("after.requireAssignedRoom")).toBe(false);
       expect(
         (await db.collection("properties").doc(hotel).get()).get(
           "pms.operationalPolicies.updatedAt",

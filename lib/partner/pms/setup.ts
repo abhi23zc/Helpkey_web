@@ -1,4 +1,5 @@
 import { bookingReadiness } from "@/lib/partner/booking-readiness";
+import { financeReviewState } from "@/lib/partner/setup-reviews";
 import { todayTransaction } from "@/lib/partner/today/cache";
 import { operationalPolicies } from "@/lib/partner/reservations/operational-policies";
 import "server-only";
@@ -309,6 +310,8 @@ export async function updatePms(uid: string, propertyId: string, raw: unknown) {
         if (p.status !== "active" || p.approvalStatus !== "approved") throw new ApiException("LISTING_NOT_APPROVED", 422, "The listing must be approved before bookings can be activated.");
         const readiness = await bookingReadiness(propertyId, p, tx);
         if (!readiness.ready) throw new ApiException("BOOKING_SETUP_INCOMPLETE", 422, `Complete booking setup: ${readiness.checks.filter(check => !check.complete).map(check => check.label).join(", ")}.`);
+        const reviews = await financeReviewState(propertyId, p, tx);
+        if (!reviews.gst.reviewed || !reviews.terms.reviewed) throw new ApiException("FINANCE_REVIEW_REQUIRED", 422, "Review booking GST and commission and payment terms in your hotel setup before activating bookings.");
       }
       tx.update(ref, {
         marketplaceActivationRequired: input.paused ? p.marketplaceActivationRequired === true : false,
