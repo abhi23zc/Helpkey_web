@@ -14,6 +14,7 @@ jobs:
       - run: npx next typegen
       - run: npm run lint
       - run: npm run typecheck
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: npm test
       - run: npm run build
       - run: npm run build:workers
