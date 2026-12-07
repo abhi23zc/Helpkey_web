@@ -52,6 +52,13 @@ describe("hotel detail contracts and evaluation", () => {
     for (const [path, value] of Object.entries({ "properties/hotel": { ...settings }, "roomTypes/room": { ...room }, "ratePlans/flexible": { ...rate }, "ratePlans/standard": { ...rate, basePricePaise: 10000 }, "cancellationPolicies/policy": { propertyId: "hotel", status: "active", name: "Flexible", refundableUntilHours: 24, cancellationFeePercent: 0 }, "mediaAssets/room-photo": { propertyId: "hotel", roomTypeId: "room" } })) fixture.records.set(path, value);
   });
   afterEach(() => vi.useRealTimers());
+  it("returns guest room amenity categories with legacy custom names under Other", async () => {
+    fixture.records.set("roomTypes/room", { ...room, amenityIds: ["wifi", "coffee_machine"], customAmenities: ["Window seat", "Reading nook"], customAmenityCategories: { "Window seat": "Comfort" } });
+    fixture.records.set("amenities/coffee", { code: "coffee_machine", name: "Coffee machine", category: "Food & drink", scope: "room" });
+    const result = (await loadBookableProperty("garden", stay))!;
+    expect(result.rooms[0].amenityCategories).toMatchObject({ wifi: "Entertainment & connectivity", coffee_machine: "Food & drink" });
+    expect(result.rooms[0].customAmenityCategories).toEqual({ "Window seat": "Comfort", "Reading nook": "Other" });
+  });
   it("matches authoritative stay math for every rate, including paise and deposits", async () => {
     const result = (await loadBookableProperty("garden", stay))!;
     const expected = evaluateStay(stay, settings, room, { ...rate, taxBasisPoints: 0 });
@@ -59,7 +66,7 @@ describe("hotel detail contracts and evaluation", () => {
     expect(formatMoney(12345)).toBe("₹123.45");
     expect(result.expiresAt).toBe(Date.now() + 30_000);
     expect(result.ratePlanModes).toEqual({ flexible: "overnight", standard: "overnight" });
-    expect(fixture.queries).toEqual(["properties", "roomTypes", "ratePlans", "cancellationPolicies"]);
+    expect(fixture.queries).toEqual(["properties", "roomTypes", "ratePlans", "cancellationPolicies", "amenities"]);
     const inventory = fixture.reads.flat().filter(path => path.startsWith("inventoryCalendars/"));
     expect(inventory).toHaveLength(3);
     expect(new Set(inventory).size).toBe(inventory.length);
@@ -78,6 +85,22 @@ describe("hotel detail contracts and evaluation", () => {
     fixture.records.set("mediaAssets/room-photo", { propertyId: "hotel", roomTypeId: "another-room" });
     const result = (await loadBookableProperty("garden", { adults: 2, children: 0, infants: 0 }))!;
     expect(result.rooms[0].imageUrl).toBe("/media/room-photo");
+  });
+  it("exposes only the approved published video belonging to the room", async () => {
+    const oldBase = process.env.PUBLIC_MEDIA_BASE_URL;
+    process.env.PUBLIC_MEDIA_BASE_URL = "https://media.example.test";
+    try {
+      const checksum = "a".repeat(64), prefix = `room-videos/video1/${checksum}/generation1`;
+      const asset = { kind: "room_video", propertyId: "hotel", roomTypeId: "room", checksum, moderationStatus: "approved", publication: { status: "published", sourceChecksum: checksum, requestId: "generation1", variants: { video: { objectKey: `${prefix}/video.mp4` }, poster: { objectKey: `${prefix}/poster.jpg` } } } };
+      fixture.records.set("roomTypes/room", { ...room, videoId: "video1" });
+      fixture.records.set("mediaAssets/video1", asset);
+      const query = { adults: 2, children: 0, infants: 0 };
+      expect((await loadBookableProperty("garden", query))?.rooms[0].video).toEqual({ url: `https://media.example.test/${prefix}/video.mp4`, posterUrl: `https://media.example.test/${prefix}/poster.jpg` });
+      for (const change of [{ moderationStatus: "pending" }, { roomTypeId: "other" }, { propertyId: "other" }, { deletedAt: true }, { publication: { ...asset.publication, status: "processing" } }]) {
+        fixture.cache.clear(); fixture.records.set("mediaAssets/video1", { ...asset, ...change });
+        expect((await loadBookableProperty("garden", query))?.rooms[0].video).toBeNull();
+      }
+    } finally { if (oldBase === undefined) delete process.env.PUBLIC_MEDIA_BASE_URL; else process.env.PUBLIC_MEDIA_BASE_URL = oldBase; }
   });
   it("enforces explicit children policy at both availability and authoritative evaluation", async () => {
     fixture.records.set("properties/hotel", { ...settings, childrenPolicy: { allowed: false } });
@@ -100,7 +123,7 @@ describe("hotel detail contracts and evaluation", () => {
   });
   it("uses zero source reads for the same warm fixture, then refreshes on expiry and partner invalidation", async () => {
     const cold = await loadBookableProperty("garden", stay);
-    expect(fixture.queries.length).toBe(4);
+    expect(fixture.queries.length).toBe(5);
     const coldReads = fixture.reads.flat().length;
     expect(coldReads).toBe(7); // One cover, three inventory calendars, two policy scopes and the dues balance.
     fixture.queries = []; fixture.reads = [];
@@ -108,11 +131,11 @@ describe("hotel detail contracts and evaluation", () => {
     expect(fixture.queries).toEqual([]); expect(fixture.reads).toEqual([]);
     fixture.cache.set(generationKeys(["search"])[1], "1");
     await loadBookableProperty("garden", stay);
-    expect(fixture.queries.length).toBe(4);
+    expect(fixture.queries.length).toBe(5);
     vi.setSystemTime(Date.now() + 30_001);
     fixture.queries = [];
     await loadBookableProperty("garden", stay);
-    expect(fixture.queries.length).toBe(4);
+    expect(fixture.queries.length).toBe(5);
   });
   it("shortens the snapshot at arrival and cancellation cutoffs", async () => {
     const start = Date.parse("2027-01-15T08:30:00Z");

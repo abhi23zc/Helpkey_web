@@ -75,7 +75,7 @@ const SECTIONS: SectionConfig[] = [
     key: "rooms",
     title: "Rooms & Rates",
     shortTitle: "Rooms",
-    description: "Review room types, inventory, and rates configured in your Rooms workspace.",
+    description: "Review room types and inventory configured in your Rooms workspace.",
     checklistId: "rooms",
     icon: BedDouble,
   },
@@ -221,8 +221,9 @@ export function PartnerPropertyListingView({
   }, [advanceFrom, checklistById]);
 
   const coverPhoto = useMemo(() => photos.find((photo) => photo.isCover) ?? photos[0] ?? null, [photos]);
-  const statusLabel = STATUS_LABELS[property?.approvalStatus ?? "not_submitted"] ?? "Draft";
-  const canResubmit = RESUBMITTABLE.has(property?.approvalStatus ?? "not_submitted");
+  const preliminary = property?.approvalStatus === "pending" && property.reviewStage === "preliminary";
+  const statusLabel = preliminary ? "Complete dashboard setup" : STATUS_LABELS[property?.approvalStatus ?? "not_submitted"] ?? "Draft";
+  const canResubmit = preliminary || RESUBMITTABLE.has(property?.approvalStatus ?? "not_submitted");
   const isResubmission = property?.approvalStatus === "changes_requested" || property?.approvalStatus === "rejected";
   const lastUpdated = formatRelativeTime(property?.updatedAt);
   const propertyTypeLabel = PROPERTY_TYPE_LABELS[property?.propertyType ?? "hotel"] ?? "Property";
@@ -337,7 +338,7 @@ export function PartnerPropertyListingView({
             <Eye className="h-4 w-4 text-slate-500" />
             Preview Guest View
           </button>
-          {property?.approvalStatus === "pending" ? (
+          {property?.approvalStatus === "pending" && !preliminary ? (
             <span className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 text-sm font-bold text-amber-800">
               <Clock3 className="h-4 w-4 text-amber-600" />
               Under review
@@ -514,7 +515,7 @@ export function PartnerPropertyListingView({
                 >
                   {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
                   <span>
-                    {property?.approvalStatus === "pending"
+                    {property?.approvalStatus === "pending" && !preliminary
                       ? "Awaiting Review"
                       : isResubmission
                         ? "Resubmit for Review"

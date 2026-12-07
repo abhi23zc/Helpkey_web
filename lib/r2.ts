@@ -42,10 +42,10 @@ function validObjectKey(key: string) {
   return key;
 }
 
-export async function createPrivateUploadUrl(key: string, contentType: string, checksum: string, expiresSeconds = PRIVATE_UPLOAD_SECONDS) {
+export async function createPrivateUploadUrl(key: string, contentType: string, checksum: string, expiresSeconds = PRIVATE_UPLOAD_SECONDS, maxExpiresSeconds = PRIVATE_UPLOAD_SECONDS) {
   const { bucket, client } = privateConfig();
   const command = new PutObjectCommand({ Bucket: bucket, Key: validObjectKey(key), ContentType: contentType, Metadata: { sha256: checksum } });
-  const seconds = Math.min(expiresSeconds, PRIVATE_UPLOAD_SECONDS);
+  const seconds = Math.max(1, Math.min(expiresSeconds, maxExpiresSeconds, 2 * 60 * 60));
   // R2 rejects metadata hoisted into a presigned URL query string. Preserve
   // this integrity value as a signed browser request header instead.
   return { uploadUrl: await getSignedUrl(client, command, { expiresIn: seconds, unhoistableHeaders: new Set(["x-amz-meta-sha256"]) }), headers: { "Content-Type": contentType, "x-amz-meta-sha256": checksum }, expiresAt: new Date(Date.now() + seconds * 1000).toISOString() };
@@ -126,6 +126,19 @@ export function publicMediaUrl(key: string) {
   if (baseUrl.search || baseUrl.hash || !["https:", "http:"].includes(baseUrl.protocol)) throw new Error("PUBLIC_MEDIA_NOT_CONFIGURED");
   const url = new URL(valid.split("/").map(encodeURIComponent).join("/"), `${baseUrl.toString().replace(/\/$/, "")}/`);
   if (url.origin !== baseUrl.origin) throw new Error("MEDIA_INVALID_OBJECT_KEY");
+  return url.toString();
+}
+
+/** Only generation-scoped room video outputs may be exposed publicly. */
+export function publicRoomVideoUrl(key: string) {
+  const valid = validObjectKey(key);
+  if (!/^room-videos\/[A-Za-z0-9_-]+\/[a-f0-9]{64}\/[A-Za-z0-9_-]+\/(video\.mp4|poster\.jpg)$/i.test(valid)) throw new Error("MEDIA_INVALID_OBJECT_KEY");
+  const base = process.env.PUBLIC_MEDIA_BASE_URL;
+  if (!base) throw new Error("PUBLIC_MEDIA_NOT_CONFIGURED");
+  const origin = new URL(base);
+  if (origin.search || origin.hash || !["https:", "http:"].includes(origin.protocol)) throw new Error("PUBLIC_MEDIA_NOT_CONFIGURED");
+  const url = new URL(valid.split("/").map(encodeURIComponent).join("/"), `${origin.toString().replace(/\/$/, "")}/`);
+  if (url.origin !== origin.origin) throw new Error("MEDIA_INVALID_OBJECT_KEY");
   return url.toString();
 }
 

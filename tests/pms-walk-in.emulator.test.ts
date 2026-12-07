@@ -182,6 +182,19 @@ describe.skipIf(!safe)(
           wrong = await user(),
           id = await hotel(owner.uid);
         await ready(owner.uid, id);
+        // This suite covers walk-in identity linking. Policy enforcement is
+        // covered separately, so keep the lifecycle independent of room
+        // assignment and balance prerequisites.
+        await setup.updatePms(owner.uid, id, {
+          action: "operationalPolicies",
+          revision: 0,
+          policies: {
+            requireAssignedRoom: false,
+            requireCleanRoom: false,
+            requireGuestRegistration: false,
+            requireSettledBalance: false,
+          },
+        });
         const raw = {
           propertyId: id,
           roomTypeId: `${id}-room`,

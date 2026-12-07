@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildRoomAmenityOptions, normalizeRoomAmenities, roomAmenitySelections, validateRoomAmenities, validateCustomRoomAmenities,
+  BUILTIN_ROOM_AMENITIES, buildRoomAmenityOptions, normalizeRoomAmenities, roomAmenitySelections, validateRoomAmenities, validateCustomRoomAmenities,
 } from "@/lib/partner/room-amenities";
 import { accommodationAmenityCodes, resolveAmenityCodes } from "@/lib/customer/amenities";
 
@@ -45,7 +45,9 @@ describe("room amenity identities and compatibility", () => {
       { id: "breakfast", code: "free_breakfast" },
       { id: "malformed" },
     ]);
-    expect(excluded).toHaveLength(12);
+    expect(excluded).toHaveLength(BUILTIN_ROOM_AMENITIES.length);
+    expect(excluded.find(option => option.code === "electric_kettle")?.category).toBe("Food & drink");
+    expect(validateCustomRoomAmenities(["Fan"], [], options, ["Fan"])).toEqual(["Fan"]);
   });
   it("resolves guest codes consistently and removes meal assurances from room features", () => {
     const codes = resolveAmenityCodes(["catalog-wifi", "Wi-Fi", "AC", "breakfast included", "bathtub"], new Map([["catalog-wifi", "wifi"]]));

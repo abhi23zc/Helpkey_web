@@ -10,11 +10,11 @@ export const projectionSchema = z.object({
 });
 export type ProjectionJob = z.infer<typeof projectionSchema>;
 export const publicationSchema = z.object({
-  operation: z.enum(["publish", "unpublish"]), assetType: z.enum(["property_image", "review_photo"]),
+  operation: z.enum(["publish", "unpublish"]), assetType: z.enum(["property_image", "room_video", "review_photo"]),
   assetId: z.string().min(1).refine(v => !v.includes("/")), sourceCollection: z.enum(["mediaAssets", "reviewPhotos"]),
   sourceObjectKey: z.string().min(1), sourceChecksum: z.string().regex(/^[a-f0-9]{64}$/i),
   requestId: z.string().regex(/^[a-zA-Z0-9_-]+$/).optional(), jobId: z.string().optional(),
-}).refine(v => v.assetType === "property_image" ? v.sourceCollection === "mediaAssets" : v.sourceCollection === "reviewPhotos");
+}).refine(v => v.assetType === "review_photo" ? v.sourceCollection === "reviewPhotos" : v.sourceCollection === "mediaAssets");
 export type PublicationJob = z.infer<typeof publicationSchema>;
 export const safeJobId = (...parts: string[]) => `job-${createHash("sha256").update(parts.join("\0")).digest("hex")}`;
 export const projectionStateId = (entityId: string, kind: string) => safeJobId(entityId, kind);

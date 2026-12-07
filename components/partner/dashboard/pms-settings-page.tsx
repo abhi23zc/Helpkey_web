@@ -1,7 +1,9 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { FinanceWorkspace } from "@/components/finance-settings/workspace";
+import { BankDetailsModal } from "@/components/payouts/bank-details-modal";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, Landmark, LockKeyhole, Wallet } from "lucide-react";
 import { PartnerShell } from "./partner-shell";
@@ -15,7 +17,6 @@ import {
   settingsHref,
   SettingsSubpageHeader,
   stateLabels,
-  StatusPill,
   usePmsStatus,
   type PmsStatus,
   type SettingsSection,
@@ -66,6 +67,7 @@ function SettingsWorkspace({
   forcedSection?: SettingsSection;
 }) {
   const params = useSearchParams();
+  const [bankModalOpen, setBankModalOpen] = useState(false);
   const section = forcedSection ?? resolveQuerySection(params.get("section"));
   const query = usePmsStatus(propertyId);
 
@@ -134,18 +136,17 @@ function SettingsWorkspace({
             propertyId={propertyId}
             section="finance"
             title="Finance Settings"
-            description="Review what guests can pay, what Helpkey charges, and when payouts become eligible. Only HelpKey administrators can change these terms."
             data={data}
             actions={
               <>
-                <StatusPill tone="slate">Managed by Helpkey</StatusPill>
-                <Link
-                  href={`/partner/settings/bank?propertyId=${encodeURIComponent(propertyId)}`}
+                <button
+                  type="button"
+                  onClick={() => setBankModalOpen(true)}
                   className={pmsButton}
                 >
                   <Landmark className="h-4 w-4 text-[#061224]" aria-hidden="true" />
                   Bank details
-                </Link>
+                </button>
                 <Link
                   href={`/partner/finances?propertyId=${encodeURIComponent(propertyId)}`}
                   className={`${pmsButton} !border-[#e5d8b9] !bg-[#f9f3e6] !text-[#624918] hover:!bg-[#f3e9d3]`}
@@ -157,6 +158,11 @@ function SettingsWorkspace({
             }
           />
           <FinanceWorkspace propertyId={propertyId} owner />
+          <BankDetailsModal
+            open={bankModalOpen}
+            onClose={() => setBankModalOpen(false)}
+            propertyId={propertyId}
+          />
         </div>
       );
     case "hub":

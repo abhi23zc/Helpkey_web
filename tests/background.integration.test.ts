@@ -160,6 +160,20 @@ describe.skipIf(!enabled)("background recovery (real Redis and Firestore emulato
     expect(storage.public.size).toBe(3); expect([...storage.public.keys()].every(key => !old.has(key))).toBe(true);
     await process(first); expect((await asset.get()).get("publication.requestId")).toBe(second.data.requestId);
   });
+  it("marks a publication as failed when the source cannot be decoded", async () => {
+    const id = await property();
+    storage.privateBytes = Buffer.from("not-an-image");
+    const checksum = createHash("sha256").update(storage.privateBytes).digest("hex");
+    const asset = db.collection("mediaAssets").doc(id);
+    await asset.set({ propertyId: id, kind: "property_image", checksum, r2ObjectKey: "private.png", moderationStatus: "approved" });
+    const process = (await import("../workers/media/processor")).processPublication;
+    let event = ""; await db.runTransaction(async tx => { event = writePublication(db, tx, { operation: "publish", assetType: "property_image", assetId: id, sourceCollection: "mediaAssets", sourceObjectKey: "private.png", sourceChecksum: checksum }); });
+    const data = (await db.collection("mediaPublicationOutbox").doc(event).get()).data()!;
+    await expect(process({ id: safeJobId("media", event), data: { ...data, outboxId: event }, attemptsMade: 0 } as Job)).rejects.toThrow("MEDIA_DECODE_FAILED");
+    const publication = (await asset.get()).get("publication");
+    expect(publication.status).toBe("failed");
+    expect(publication.lastErrorCode).toBe("MEDIA_DECODE_FAILED");
+  });
   it("uses real BullMQ retries without duplicating a completed effect", async () => {
     const id = await property(), batch = db.batch(); const event = writeProjection(db, batch, "cache_invalidation", id); await batch.commit();
     let attempts = 0;

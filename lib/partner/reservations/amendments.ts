@@ -170,14 +170,7 @@ async function readAmendment(
   const additionalCalendars = additional.map(a => map.get(calendarRef(b.propertyId, input.roomTypeId, a.date).path)!);
   if (!hasCapacity(additional, additionalCalendars, room.totalInventory))
     throw new ApiException("SOLD_OUT_FOR_DATES", 409);
-  const cancellationPolicy = policy
-    ? {
-        name: policy.name ?? "Cancellation policy",
-        description: policy.description ?? "",
-        refundableUntilHours: policy.refundableUntilHours ?? 0,
-        cancellationFeePercent: policy.cancellationFeePercent ?? 0,
-      }
-    : null;
+  const cancellationPolicy = b.cancellationPolicy ?? null;
   const patch: RecordData = {
     ...current,
     roomType: { id: input.roomTypeId, name: room.name },
@@ -187,7 +180,8 @@ async function readAmendment(
       paymentMode: current.paymentMode,
       depositBasisPoints: current.depositBasisPoints,
     },
-    cancellationPolicyId: rate.cancellationPolicyId ?? null,
+    cancellationPolicyId: b.cancellationPolicyId ?? null,
+    ...(cancellationPolicy?.version === 2 ? { cancellationStartTimes: [...new Set([...(b.cancellationStartTimes ?? []), b.startAt, current.startAt])] } : {}),
     cancellationPolicy,
     amenitySnapshot: amenities,
     breakfastIncluded: rate.breakfastIncluded === true,

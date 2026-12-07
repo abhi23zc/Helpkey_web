@@ -228,6 +228,7 @@ export async function setupStatusForAccess(
       bookable: publicBookable(p),
       firstActivationPending: p.marketplaceFirstActivationPending === true,
       approvalStatus: p.approvalStatus || "not_submitted",
+      reviewStage: p.reviewStage ?? null,
       rejectionReason: p.rejectionReason || null,
       canActivate: p.status === "active" && p.approvalStatus === "approved" && booking.ready && !access.block,
       activationBlock: access.block || null,

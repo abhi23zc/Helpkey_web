@@ -27,10 +27,19 @@ const context = { params: Promise.resolve({ propertyId: "hotel", ratePlanId: "sa
 const request = (input: unknown) => new Request("http://localhost/api", { method: "POST", body: JSON.stringify(input) });
 beforeEach(() => {
   vi.clearAllMocks(); fixture.records.clear();
-  fixture.records.set("properties/hotel", { bookingModes: ["overnight", "hourly"] });
+  fixture.records.set("properties/hotel", { bookingModes: ["overnight", "hourly"], approvalStatus: "approved" });
   fixture.records.set("roomTypes/room", { propertyId: "hotel", bookingModes: ["overnight", "hourly"] });
   fixture.records.set("cancellationPolicies/policy", { propertyId: "hotel", status: "active" });
   fixture.records.set("ratePlans/saved", { ...base, code: "LEGACY", propertyId: "hotel", status: "active", stayRules: { minimumNights: 2 }, bookingMode: "overnight", pricingModel: "nightly", taxBasisPoints: 1234, gstClassification: { categoryId: "old", priceTreatment: "included" } });
+});
+it.each(["not_submitted", "pending", "rejected", "changes_requested"])("blocks new prices for %s while permitting existing price edits", async approvalStatus => {
+  fixture.records.set("properties/hotel", { bookingModes: ["overnight", "hourly"], approvalStatus });
+  const created = await POST(request(base), context);
+  expect(created.status).toBe(422);
+  expect((await created.json()).error).toContain("after Helpkey approves");
+  expect(fixture.writes).not.toHaveBeenCalled();
+  const edited = await PATCH(request({ basePricePaise: 80000 }), context);
+  expect(edited.status).toBe(200);
 });
 for (const bookingMode of ["overnight", "hourly"]) it(`creates ${bookingMode} with an automatic code`, async () => {
   const response = await POST(request({ ...base, bookingMode, pricingModel: bookingMode === "hourly" ? "duration" : "nightly", ...(bookingMode === "hourly" ? { durationPrices: [{ hours: 3, pricePaise: 70050 }] } : {}) }), context);

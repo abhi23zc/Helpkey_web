@@ -66,7 +66,7 @@ export type PmsStatus = {
   policyRevision?: number;
   adminDisabled: boolean;
   inventoryVerification?: { passed: boolean; checkedAt: string | null };
-  marketplace: { bookable: boolean; ownerPaused: boolean; reason: string; activationRequired?: boolean; firstActivationPending?: boolean; approvalStatus?: string; rejectionReason?: string | null; canActivate?: boolean; activationBlock?: string | null; checks?: { id: string; href: string; permission: string; label: string; complete: boolean; reviewStatus?: "approved" | "pending" | "missing" }[] };
+  marketplace: { bookable: boolean; ownerPaused: boolean; reason: string; activationRequired?: boolean; firstActivationPending?: boolean; approvalStatus?: string; reviewStage?: "preliminary" | "final" | null; rejectionReason?: string | null; canActivate?: boolean; activationBlock?: string | null; checks?: { id: string; href: string; permission: string; label: string; complete: boolean; reviewStatus?: "approved" | "pending" | "missing" }[] };
 };
 
 export type TeamData = {
@@ -341,10 +341,10 @@ export function SettingsNoticeBanner({
 
 export function SettingsSubpageHeader({
   propertyId,
-  section,
+  section: _section,
   title,
   description,
-  data,
+  data: _data,
   actions,
   hideHeading = false,
 }: {
@@ -352,14 +352,11 @@ export function SettingsSubpageHeader({
   propertyName?: string;
   section: Exclude<SettingsSection, "hub">;
   title: string;
-  description: string;
+  description?: string;
   data: PmsStatus;
   actions?: ReactNode;
   hideHeading?: boolean;
 }) {
-  const permittedNav = SETTINGS_NAV_META.filter((item) =>
-    canAccessSection(item.id, data),
-  );
   return (
     <header className="space-y-3 border-b border-slate-200/80 pb-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -370,65 +367,7 @@ export function SettingsSubpageHeader({
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           Hotel settings
         </Link>
-
-        {permittedNav.length > 1 && (
-          <nav
-            aria-label="Hotel settings"
-            className="hidden max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-slate-200/80 bg-white/90 p-1 shadow-2xs lg:inline-flex"
-          >
-            {permittedNav.map(({ id, label, icon: Icon }) => {
-              const active = section === id;
-              return (
-                <Link
-                  key={id}
-                  href={settingsHref(id, propertyId)}
-                  aria-current={active ? "page" : undefined}
-                  className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c] ${
-                    active
-                      ? "bg-[#061224] text-white shadow-xs"
-                      : "text-slate-600 hover:bg-slate-100/80 hover:text-[#061224]"
-                  }`}
-                >
-                  <Icon
-                    className={`h-3.5 w-3.5 shrink-0 ${active ? "text-[#c89b3c]" : "text-slate-400"}`}
-                    aria-hidden="true"
-                  />
-                  <span>{label}</span>
-                </Link>
-              );
-            })}
-          </nav>
-        )}
       </div>
-
-      {permittedNav.length > 1 && (
-        <nav
-          aria-label="Hotel settings sections"
-          className="-mx-1 flex items-center gap-1 overflow-x-auto rounded-xl border border-slate-200/80 bg-white/90 p-1 shadow-2xs no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden lg:hidden"
-        >
-          {permittedNav.map(({ id, label, icon: Icon }) => {
-            const active = section === id;
-            return (
-              <Link
-                key={id}
-                href={settingsHref(id, propertyId)}
-                aria-current={active ? "page" : undefined}
-                className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c] ${
-                  active
-                    ? "bg-[#061224] text-white shadow-xs"
-                    : "text-slate-600 hover:bg-slate-100/80 hover:text-[#061224]"
-                }`}
-              >
-                <Icon
-                  className={`h-3.5 w-3.5 shrink-0 ${active ? "text-[#c89b3c]" : "text-slate-400"}`}
-                  aria-hidden="true"
-                />
-                <span>{label}</span>
-              </Link>
-            );
-          })}
-        </nav>
-      )}
 
       {!hideHeading && (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -436,9 +375,11 @@ export function SettingsSubpageHeader({
             <h1 className="text-2xl font-bold tracking-[-0.02em] text-[#061224] sm:text-[26px]">
               {title}
             </h1>
-            <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-500">
-              {description}
-            </p>
+            {description && (
+              <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-500">
+                {description}
+              </p>
+            )}
           </div>
           {actions && (
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">

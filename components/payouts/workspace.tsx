@@ -21,6 +21,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { AssessmentEditor } from "./deduction-editor";
+import { BankDetailsModal } from "./bank-details-modal";
 import { apiFetch, ApiClientError } from "@/lib/api/client";
 import type {
   readPayouts,
@@ -517,7 +518,8 @@ export function PayoutWorkspace({
     [busy, setBusy] = useState(false),
     [after, setAfter] = useState<string | null>(null),
     [tab, setTab] = useState<Tab | null>(null),
-    [search, setSearch] = useState("");
+    [search, setSearch] = useState(""),
+    [bankModalOpen, setBankModalOpen] = useState(false);
   const [review, setReview] = useState<{
     value: Review;
     dataUpdatedAt: number;
@@ -898,17 +900,25 @@ export function PayoutWorkspace({
                 checks.
               </p>
             </div>
-            <Link
-              className={button}
-              href={
-                data.readiness?.href ??
-                (owner
-                  ? `/partner/settings/bank?propertyId=${selected}`
-                  : `/admin/properties/${selected}/payout-readiness`)
-              }
-            >
-              {owner ? "Manage bank details" : "Review payout readiness"}
-            </Link>
+            {owner ? (
+              <button
+                type="button"
+                className={button}
+                onClick={() => setBankModalOpen(true)}
+              >
+                Manage bank details
+              </button>
+            ) : (
+              <Link
+                className={button}
+                href={
+                  data.readiness?.href ??
+                  `/admin/properties/${selected}/payout-readiness`
+                }
+              >
+                Review payout readiness
+              </Link>
+            )}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-semibold">{data.hotel.name}</h2>
@@ -1433,7 +1443,15 @@ export function PayoutWorkspace({
                           Back to bookings
                         </button>
                       </div>
-                    </section>
+                      {owner && selected && (
+        <BankDetailsModal
+          open={bankModalOpen}
+          onClose={() => setBankModalOpen(false)}
+          propertyId={selected}
+          onSaved={() => void query.refetch()}
+        />
+      )}
+    </section>
                   )}
                   {activeTab === "ready" && (
                     <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 bg-slate-50 px-5 py-5 sm:px-6">
@@ -1484,6 +1502,14 @@ export function PayoutWorkspace({
               : "Preparing a payout does not send money. Pay the hotel externally, then record the completed payment in History."}
           </p>
         </>
+      )}
+      {owner && selected && (
+        <BankDetailsModal
+          open={bankModalOpen}
+          onClose={() => setBankModalOpen(false)}
+          propertyId={selected}
+          onSaved={() => void query.refetch()}
+        />
       )}
     </section>
   );

@@ -137,14 +137,25 @@ test("returning partner sees draft progress and can toggle Add another property"
       approvalStatus: "not_submitted",
       address: { city: "Udaipur", state: "Rajasthan" },
       updatedAt: new Date(Date.now() - 45 * 60_000).toISOString(),
-      onboarding: { currentStep: 4, completedSteps: [1, 2, 3] },
+      onboarding: { currentStep: 6, completedSteps: [1, 2, 3, 5] },
     },
   ]);
 
   await page.goto("/partner/onboarding");
-  await expect(page.getByText("Draft · 3 of 7 complete")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Continue your listing" }),
+  ).toBeVisible();
+  await expect(page.getByText("Draft · 4 of 7 complete")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Lakeview Palace" })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Resume setup/i })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: /Continue to Photos/i }),
+  ).toBeVisible();
+  await expect(page.getByText(/Next step:/i)).toBeVisible();
+
+  const hasOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  );
+  expect(hasOverflow).toBe(false);
 
   // Expand new property form and cancel back
   await page.getByRole("button", { name: /Add another property/i }).click();
@@ -377,10 +388,44 @@ test("verification contact details are required and saved for onboarding", async
   await phone.fill("9198765432");
   await page.getByRole("button", { name: /Save and continue/i }).click();
   await expect(page.getByRole("alert")).toContainText("email address for verification");
-  await email.fill("Reservations@Example.com");
+  await email.fill("abhishek@dineezy.in");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  const guestContact = page.getByRole("region", { name: "Guest-facing contact details" });
+  await guestContact.getByLabel(/Phone number/i).fill("6389055071");
+  await guestContact.getByLabel(/Email address/i).fill("support@aurelia.com");
   await page.getByRole("button", { name: /Save and continue/i }).click();
   await expect(page).toHaveURL(/step=5/);
-  expect(saved).toMatchObject({ verificationPhone: "+919198765432", verificationEmail: "reservations@example.com" });
+  expect(saved).toMatchObject({ verificationPhone: "+919198765432", verificationEmail: "abhishek@dineezy.in", publicPhone: "+916389055071", publicEmail: "support@aurelia.com" });
+});
+
+test("photos can be added while earlier selections are uploading", async ({ page }) => {
+  await mockOnboardingApi(page);
+  const names: string[] = [];
+  let releaseUploads!: () => void;
+  const gate = new Promise<void>(resolve => { releaseUploads = resolve; });
+  await page.route("**/api/partner/properties/draft-new-1**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/media/upload-url")) {
+      const body = route.request().postDataJSON();
+      names.push(body.fileName);
+      await gate;
+      return route.fulfill({ status: 503, json: { error: "Try again" } });
+    }
+    return route.fulfill({ json: {
+      property: { id: "draft-new-1", name: "Sunrise Hotel", onboarding: { currentStep: 6, completedSteps: [1, 2, 3, 5] } },
+      roomTypes: [], ratePlans: [], policies: [], media: [], documents: [],
+    } });
+  });
+  await page.goto("/partner/onboarding?propertyId=draft-new-1&step=6");
+  const input = page.locator('input[type="file"][multiple]');
+  const photo = (name: string) => ({ name, mimeType: "image/png", buffer: Buffer.from("image") });
+  await input.setInputFiles([photo("one.png"), photo("two.png")]);
+  await expect.poll(() => names.length).toBe(2);
+  await expect(page.getByRole("button", { name: "Add more photos" })).toBeEnabled();
+  await input.setInputFiles(photo("three.png"));
+  await expect.poll(() => names.length).toBe(3);
+  releaseUploads();
+  await expect(page.getByText("Try again")).toHaveCount(3);
 });
 
 test("resumed photo step preserves photos and lets the owner change the cover", async ({ page }) => {
@@ -411,6 +456,8 @@ test("resumed photo step preserves photos and lets the owner change the cover", 
     } });
   });
   await page.goto("/partner/onboarding?propertyId=draft-new-1&step=6");
+  await expect(page.getByText("Step 5 of 5").first()).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Listing setup steps" }).locator("ol li")).toHaveCount(5);
   await expect(page.getByText("4 steps complete").first()).toBeVisible();
   await expect(page.getByText("At least 3 photos uploaded")).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue to verification" })).toBeEnabled();
@@ -443,9 +490,9 @@ test("verification documents are optional and can be skipped", async ({ page }) 
     } });
   });
   await page.goto("/partner/onboarding?propertyId=draft-new-1&step=7");
-  await expect(page.getByRole("heading", { name: "Verification documents (optional)" })).toBeVisible();
-  await expect(page.getByText("Optional", { exact: true })).toHaveCount(4);
+  await expect(page.getByRole("heading", { name: "Verification documents" })).toBeVisible();
+  await expect(page.getByText("Optional", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Continue to review" }).click();
   await expect(page).toHaveURL(/step=8/);
-  await expect(page.getByRole("heading", { name: "Ready for review?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Continue to your dashboard" })).toBeVisible();
 });

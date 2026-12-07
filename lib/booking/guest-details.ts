@@ -1,3 +1,4 @@
+import { readTieredPolicy } from "@/lib/booking/cancellation-policy";
 import { stayFinancials } from "@/lib/stay/domain";
 import { supplementalFinancials } from "@/lib/stay/agreements";
 import type { StayRequest, StayPaymentReceipt } from "@/lib/stay/contracts";
@@ -265,7 +266,7 @@ export function guestReservationDetails(
           }
         : null,
       cancellationPolicy: Object.keys(policy).length
-        ? {
+        ? readTieredPolicy(policy) ?? {
             name: text(policy.name),
             description: text(policy.description),
             refundableUntilHours: amount(policy.refundableUntilHours),

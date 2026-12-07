@@ -1,3 +1,4 @@
+import { policySnapshot, readTieredPolicy, cancellationTierIndex, tieredRoomRefund } from "@/lib/booking/cancellation-policy";
 import { approvedRule, priceRoomTax, priceBookingExtras, taxCalculationFacts } from "@/lib/finance-settings/booking-tax";
 import { enforceMarketplaceDues } from "@/lib/dues/enforcement";
 import { bookingFinancePolicy } from "@/lib/finance-settings/booking-policy";
@@ -29,7 +30,7 @@ import { offeringsFor, readOffering } from "@/lib/stay/catalog";
 import { prepareBookingAgreement, prepareCheckoutProof } from "@/lib/booking-finance/service";
 import { agreedRequests, eligibleOffering, extraTotals, emptyPreCheckin, stayFinancials, cancelOutstandingRequests, remainingCancellationRefund } from "@/lib/stay/domain";
 import { selectedRequests, StaySelectionError } from "@/lib/stay/domain";
-import { unlistedSnapshots, cancelQuotePayments } from "@/lib/stay/requests";
+import { unlistedSnapshots, cancelQuotePayments, hasCancellableQuotePayment } from "@/lib/stay/requests";
 import { supplementalFinancials } from "@/lib/stay/agreements";
 import { propertyAllowsPets } from "@/lib/stay/recommendations";
 import type { StayRequest } from "@/lib/stay/contracts";
@@ -244,6 +245,7 @@ export function bookingError(error: unknown) {
     PAYMENT_ORDER_CREATION_FAILED: "Unable to start secure payment. Please try again.",
     BOOKING_REFERENCE_UNAVAILABLE: "Unable to reserve a booking reference. Please try again.",
     BOOKING_NOT_FOUND: "Booking not found.",
+    BILLING_REVIEW_REQUIRED: "Contact the property to review outstanding billing before cancelling.",
     BOOKING_NOT_CANCELLABLE: "This booking cannot be cancelled from here.",
     PAYMENT_NOT_EXPECTED: "Payment is not expected for this booking.",
     PAYMENT_SIGNATURE_INVALID: "Payment could not be verified.",
@@ -325,9 +327,10 @@ async function buildQuote(input: BookingInput, timing: QuoteTiming, staffUid?: s
   timing.policy = Math.round(performance.now() - stage);
   const policyData = policy?.data();
   if (rateData.cancellationPolicyId && (!policyData || policyData.propertyId !== property.id || policyData.status !== "active")) throw new Error("RATE_NOT_AVAILABLE");
+  const cancellationPolicy = policySnapshot(policyData);
   const includedAmenities = await amenitySnapshotFor(propertyData ?? {}, roomData, rateData, ref => ref.get());
   const offerings = await offeringsFor(property.id);
-  let customizations = selectedRequests(offerings, input.customizationSelections, room.id, evaluated.bookingMode, evaluated.startAt, policyData ? { name: policyData.name ?? "Cancellation policy", description: policyData.description ?? "", refundableUntilHours: asNumber(policyData.refundableUntilHours), cancellationFeePercent: asNumber(policyData.cancellationFeePercent) } : null, Date.now(), { startAt: evaluated.startAt, endAt: evaluated.endAt, nights: evaluated.nights, adults: input.adults, children: input.children, petsAllowed: propertyAllowsPets(propertyData ?? {}), includedCodes: [...includedAmenities.roomAmenities, ...includedAmenities.propertyAmenities, ...includedAmenities.rateInclusions].map(a => a.code) });
+  let customizations = selectedRequests(offerings, input.customizationSelections, room.id, evaluated.bookingMode, evaluated.startAt, cancellationPolicy, Date.now(), { startAt: evaluated.startAt, endAt: evaluated.endAt, nights: evaluated.nights, adults: input.adults, children: input.children, petsAllowed: propertyAllowsPets(propertyData ?? {}), includedCodes: [...includedAmenities.roomAmenities, ...includedAmenities.propertyAmenities, ...includedAmenities.rateInclusions].map(a => a.code) });
   customizations.push(...unlistedSnapshots(input.unlistedRequests, evaluated.startAt, evaluated.endAt));
   customizations = priceBookingExtras(customizations, offerings, rule, evaluated);
   const legacyTotals = extraTotals(totalPaise, payableNowPaise, paymentMode, customizations);
@@ -370,11 +373,11 @@ async function buildQuote(input: BookingInput, timing: QuoteTiming, staffUid?: s
     includedAmenities,
     breakfastIncluded: rateData.breakfastIncluded === true,
     cancellationPolicyId: rateData.cancellationPolicyId ?? null,
-    cancellationPolicy: policyData ? { name: policyData.name ?? "Cancellation policy", description: policyData.description ?? "", refundableUntilHours: asNumber(policyData.refundableUntilHours), cancellationFeePercent: asNumber(policyData.cancellationFeePercent) } : null,
+    cancellationPolicy,
     quotedAt: new Date().toISOString(),
     expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
     financeRevisions: [financePolicy.globalRevision, financePolicy.hotelRevision],
-    fingerprint: createHash("sha256").update(JSON.stringify({ input: { ...input, travelerPreferences: [] }, evaluated, paymentPolicySnapshot, financeRevisions: [financePolicy.globalRevision, financePolicy.hotelRevision], totals, includedAmenities, customizations: agreedRequests(customizations), extraTaxes: customizations.map(r => [r.gstClassification, r.addOnTaxRule, r.taxSnapshot]), policy: policyData ? { name: policyData.name ?? "Cancellation policy", description: policyData.description ?? "", refundableUntilHours: asNumber(policyData.refundableUntilHours), cancellationFeePercent: asNumber(policyData.cancellationFeePercent) } : null, breakfastIncluded: rateData.breakfastIncluded === true })).digest("hex"),
+    fingerprint: createHash("sha256").update(JSON.stringify({ input: { ...input, travelerPreferences: [] }, evaluated, paymentPolicySnapshot, financeRevisions: [financePolicy.globalRevision, financePolicy.hotelRevision], totals, includedAmenities, customizations: agreedRequests(customizations), extraTaxes: customizations.map(r => [r.gstClassification, r.addOnTaxRule, r.taxSnapshot]), policy: cancellationPolicy, breakfastIncluded: rateData.breakfastIncluded === true })).digest("hex"),
   };
 }
 
@@ -405,10 +408,11 @@ async function holdInventoryAndCreateBooking(uid: string, input: CreateBookingIn
     const [propertySnap, roomSnap, rateSnap] = await Promise.all([tx.get(propertyRef), tx.get(roomRef), tx.get(rateRef)]);
     const property = propertySnap.data() ?? {}, room = roomSnap.data() ?? {}, rate = rateSnap.data() ?? {};
     if ((!manual && (property.status !== "active" || property.approvalStatus !== "approved" || !property.isBookable || property.marketplaceOwnerPaused === true)) || room.status !== "active" || room.propertyId !== propertyRef.id || rate.status !== "active" || rate.propertyId !== propertyRef.id || rate.roomTypeId !== roomRef.id) throw new Error("RATE_NOT_AVAILABLE");
+    if ((rate.cancellationPolicyId ?? null) !== quoteData.cancellationPolicyId) throw new Error("QUOTE_CHANGED");
     if (rate.cancellationPolicyId) {
       const policy = (await tx.get(adminDb.collection("cancellationPolicies").doc(rate.cancellationPolicyId))).data();
       if (!policy || policy.propertyId !== propertyRef.id || policy.status !== "active") throw new Error("RATE_NOT_AVAILABLE");
-      const snapshot = { name: policy.name ?? "Cancellation policy", description: policy.description ?? "", refundableUntilHours: asNumber(policy.refundableUntilHours), cancellationFeePercent: asNumber(policy.cancellationFeePercent) };
+      const snapshot = policySnapshot(policy);
       if (JSON.stringify(snapshot) !== JSON.stringify(quoteData.cancellationPolicy)) throw new Error("QUOTE_CHANGED");
     }
     if ((rate.breakfastIncluded === true) !== quoteData.breakfastIncluded) throw new Error("QUOTE_CHANGED");
@@ -455,7 +459,7 @@ async function holdInventoryAndCreateBooking(uid: string, input: CreateBookingIn
     const assign = manual?.physicalUnitId ? await prepareCreationAssignment(tx, id, { ...current, propertyId: propertyRef.id, roomType: { id: roomRef.id } }, manual.physicalUnitId, manual.purpose === "walk_in") : undefined;
     const saveAgreement = await prepareBookingAgreement(tx, id, {
       ...quoteData, customizations, quantity: 1,
-      ...(manual ? { source: "manual_partner", reservationPurpose: manual.purpose || "reservation", totalPaise: manual.totalPaise, subtotalPaise: manual.subtotalPaise, taxPaise: manual.taxPaise, customerFeePaise: manual.customerFeePaise, payableNowPaise: 0 } : {}),
+      ...(manual ? { source: "manual_partner", reservationPurpose: manual.purpose || "reservation", totalPaise: manual.totalPaise, roomTotalPaise: manual.totalPaise, subtotalPaise: manual.subtotalPaise, taxPaise: manual.taxPaise, customerFeePaise: manual.customerFeePaise, payableNowPaise: 0 } : {}),
     }, property, offerings, authoritativePolicy);
     let assignment: Record<string, unknown> = {};
     if (quoteData.inventoryEngine === "interval_v1") {
@@ -517,7 +521,7 @@ async function holdInventoryAndCreateBooking(uid: string, input: CreateBookingIn
       propertyLedgerPaise: manual?.collectedPaise ?? 0,
       originalPropertyPaidAt: null,
       bookingStatus: input.paymentMethod === "pay_at_property" ? "confirmed" : "pending_payment",
-      ...(manual ? { source: "manual_partner", negotiatedPriceReason: manual.reason, publishedTotalPaise: quoteData.totalPaise, totalPaise: manual.totalPaise, subtotalPaise: manual.subtotalPaise, taxPaise: manual.taxPaise, customerFeePaise: manual.customerFeePaise, payableNowPaise: 0, balanceDuePaise: manual.totalPaise - manual.collectedPaise, paymentStatus: manual.collectedPaise > 0 ? manual.collectedPaise === manual.totalPaise ? "paid_at_property" : "partially_paid" : "pay_at_property", paidAt: manual.collectedPaise > 0 ? FieldValue.serverTimestamp() : null } : {}),
+      ...(manual ? { source: "manual_partner", negotiatedPriceReason: manual.reason, publishedTotalPaise: quoteData.totalPaise, totalPaise: manual.totalPaise, roomTotalPaise: manual.totalPaise, subtotalPaise: manual.subtotalPaise, taxPaise: manual.taxPaise, customerFeePaise: manual.customerFeePaise, payableNowPaise: 0, balanceDuePaise: manual.totalPaise - manual.collectedPaise, paymentStatus: manual.collectedPaise > 0 ? manual.collectedPaise === manual.totalPaise ? "paid_at_property" : "partially_paid" : "pay_at_property", paidAt: manual.collectedPaise > 0 ? FieldValue.serverTimestamp() : null } : {}),
       inventoryReleased: false,
       searchTokens: searchableTokens([confirmationCode, quoteData.propertyName, quoteData.roomType.name, input.adultGuestNames[0], input.leadEmail, input.leadPhone, ...(manual?.occupants || []).map(o => o.name), manual?.bookingContact?.name, manual?.bookingContact?.email, manual?.bookingContact?.phone]),
       expiresAt: input.paymentMethod === "pay_at_property" ? null : expiresAt,
@@ -544,8 +548,8 @@ async function holdInventoryAndCreateBooking(uid: string, input: CreateBookingIn
   throw new Error("BOOKING_REFERENCE_UNAVAILABLE");
 }
 
-export async function releaseBookingHold(bookingId: string, actorId: string, nextStatus: "cancelled" | "expired" | "payment_failed" | "no_show", reason: string, options: { expectedEligibilityVersion?: string; idempotencyKey?: string } = {}) {
-  options = z.object({ expectedEligibilityVersion: z.string().min(1).max(256).optional(), idempotencyKey: z.string().min(1).max(180).optional() }).strict().parse(options);
+export async function releaseBookingHold(bookingId: string, actorId: string, nextStatus: "cancelled" | "expired" | "payment_failed" | "no_show", reason: string, options: { expectedEligibilityVersion?: string; idempotencyKey?: string; cancellationPreviewToken?: string; requireCancellationPreview?: boolean } = {}) {
+  options = z.object({ expectedEligibilityVersion: z.string().min(1).max(256).optional(), idempotencyKey: z.string().min(1).max(180).optional(), cancellationPreviewToken: z.string().regex(/^[a-f0-9]{64}$/).optional(), requireCancellationPreview: z.boolean().optional() }).strict().parse(options);
   const result = await todayTransaction(async (tx, markTodayChanged) => {
     const ref = adminDb.collection("bookings").doc(bookingId);
     const snap = await tx.get(ref);
@@ -576,6 +580,13 @@ export async function releaseBookingHold(bookingId: string, actorId: string, nex
     if (nextStatus === "expired" && (data.backgroundAttention?.expiry || data.expiryRetryAt?.toMillis() > now || !(data.expiresAt instanceof Timestamp) || data.expiresAt.toMillis() > now || data.bookingStatus !== "pending_payment")) return false;
     if (reason === "CUSTOMER_CANCELLED" && data.startAt && Date.parse(data.startAt) <= now) throw new Error("BOOKING_NOT_CANCELLABLE");
     if (nextStatus === "no_show" && (!data.startAt || Date.parse(data.startAt) > now)) throw new Error("INVALID_BOOKING_TRANSITION");
+    const cancellation = ["cancelled", "no_show"].includes(nextStatus)
+      ? cancellationPreview(bookingId, data, now, reason)
+      : null;
+    if (reason === "CUSTOMER_CANCELLED" && (options.requireCancellationPreview || options.cancellationPreviewToken !== undefined || data.cancellationPolicy?.version === 2) &&
+        options.cancellationPreviewToken !== cancellation?.token) {
+      throw new CancellationPreviewChanged(cancellation!);
+    }
     const applyRefunds = await prepareCancellationReceipts(tx, bookingId, data);
     const amendment = data.activeAmendmentId ? (await tx.get(ref.collection("amendments").doc(data.activeAmendmentId))).data() : null;
     const releasePhysical = await readPhysicalRelease(tx, bookingId, data);
@@ -598,13 +609,14 @@ export async function releaseBookingHold(bookingId: string, actorId: string, nex
     }
     releasePhysical();
     if (amendment) releaseAttempt(tx, bookingId, amendment, data, "cancelled", "BOOKING_CLOSED");
-    const refundPaise = data.paymentMethod === "online" && ["cancelled", "no_show"].includes(nextStatus) ? remainingCancellationRefund({ ...data, paidPaise: Math.max(0, (data.paidPaise ?? 0) - (data.propertyLedgerPaise ?? 0)), refundedPaise: Math.max(0, (data.refundedPaise ?? 0) - (data.propertyRefundedPaise ?? 0)), checkIn: data.checkIn }, now, ["PARTNER_CANCELLED", "ADMIN_CANCELLED"].includes(reason)) : 0;
+    const refundPaise = cancellation?.onlineRefundPaise ?? 0;
     if (refundPaise > 0 && applyRefunds) applyRefunds(refundPaise, reason);
     if (refundPaise > 0 && !applyRefunds) tx.set(adminDb.collection("refunds").doc(`${bookingId}_cancellation`), { bookingId, propertyId: data.propertyId, paymentId: data.razorpayPaymentId, amountPaise: refundPaise, status: "pending", nextAttemptAt: Timestamp.now(), reason, updatedAt: FieldValue.serverTimestamp(), createdAt: FieldValue.serverTimestamp() });
-    tx.create(ref.collection("events").doc(receiptRef?.id || randomUUID()), { from: data.bookingStatus, to: nextStatus, reason, actorId, createdAt: FieldValue.serverTimestamp() });
+    tx.create(ref.collection("events").doc(receiptRef?.id || randomUUID()), { from: data.bookingStatus, to: nextStatus, reason, actorId, ...(cancellation ? { cancellationChargePaise: cancellation.chargePaise, cancellationRefundPaise: refundPaise } : {}), createdAt: FieldValue.serverTimestamp() });
     enqueueBookingNotification(tx, bookingId, data.propertyId, data.guestId, nextStatus);
     tx.update(ref, {
       bookingStatus: nextStatus,
+      balanceDuePaise: 0,
       paymentStatus: refundPaise > 0 ? "refund_pending" : data.paymentStatus,
       refundDuePaise: (data.refundDuePaise ?? 0) + refundPaise,
       stayPaymentReceipts: (data.stayPaymentReceipts ?? []).map((r: import("@/lib/stay/contracts").StayPaymentReceipt) => r.status === "paid" && (data.customizations ?? []).some((c: StayRequest)=>c.id===r.requestId && c.status!=="fulfilled") ? {...r,status:"refund_pending"} : r),
@@ -622,7 +634,7 @@ export async function releaseBookingHold(bookingId: string, actorId: string, nex
   return result;
 }
 
-export async function createBooking(uid: string, raw: unknown, idempotencyKey?: string) {
+export async function createBooking(uid: string, raw: unknown, idempotencyKey?: string, { legacyMobile = false } = {}) {
   const input = createBookingInput.parse(raw);
   const bookingTerms = { ...input };
   delete bookingTerms.quoteExpiresAt;
@@ -639,6 +651,10 @@ export async function createBooking(uid: string, raw: unknown, idempotencyKey?: 
   if (input.adultAadhaarLastFour && input.adultAadhaarLastFour.length !== input.adults) throw new Error("ADULT_AADHAAR_REQUIRED");
   if (input.quoteExpiresAt && Date.parse(input.quoteExpiresAt) <= Date.now()) throw new Error("QUOTE_CHANGED");
   const quoteData = await quote(input);
+  if (quoteData.cancellationPolicy && "version" in quoteData.cancellationPolicy) {
+    if (legacyMobile) throw new ApiException("TIERED_POLICY_WEB_REQUIRED", 409, "Review this rate’s cancellation tiers and book on the Helpkey website.");
+    if (!input.quoteFingerprint) throw new Error("QUOTE_CHANGED");
+  }
   if (input.expectedTotalPaise !== undefined && input.expectedTotalPaise !== quoteData.totalPaise) throw new Error("QUOTE_CHANGED");
   if (input.quoteFingerprint !== undefined && input.quoteFingerprint !== quoteData.fingerprint) throw new Error("QUOTE_CHANGED");
   if ((quoteData.ratePlan.paymentMode === "pay_at_property") !== (input.paymentMethod === "pay_at_property")) throw new Error("PAYMENT_METHOD_NOT_AVAILABLE");
@@ -795,12 +811,66 @@ export async function confirmPaidBooking(bookingId: string, input: { actorId: st
   return result;
 }
 
-export async function cancelBookingForUser(uid: string, bookingId: string) {
+function cancellationPreview(bookingId: string, data: FirebaseFirestore.DocumentData, now: number, reason: string) {
+  const partnerCaused = ["PARTNER_CANCELLED", "ADMIN_CANCELLED"].includes(reason);
+  const propertyPaidPaise = Math.max(0, (data.propertyLedgerPaise ?? 0) - (data.propertyRefundedPaise ?? 0));
+  const onlinePaidPaise = Math.max(0, (data.paidPaise ?? 0) - (data.propertyLedgerPaise ?? 0));
+  const onlineRefundedPaise = Math.max(0, (data.refundedPaise ?? 0) - (data.propertyRefundedPaise ?? 0));
+  const onlineRefundPendingPaise = data.refundDuePaise ?? 0;
+  const tiered = readTieredPolicy(data.cancellationPolicy);
+  const startAt = data.startAt ?? `${data.checkIn}T00:00:00Z`;
+  const startTimes: string[] = reason === "PARTNER_NO_SHOW" ? [startAt] : [...new Set<string>([...(data.cancellationStartTimes ?? []), startAt])];
+  const roomTotalPaise = data.roomTotalPaise ?? Math.max(0, (data.totalPaise ?? 0) - (data.extrasTotalPaise ?? 0));
+  const policyNow = reason === "PARTNER_NO_SHOW" ? Math.max(now, Date.parse(startAt) + 1) : now;
+  const tiers = tiered ? startTimes.map(start => cancellationTierIndex(tiered, start, policyNow)) : null;
+  const result = tiered && !partnerCaused ? tieredRoomRefund({
+    policy: tiered, startTimes, roomTotalPaise, onlinePaidPaise, onlineRefundedPaise, onlineRefundPendingPaise, now: policyNow,
+  }) : null;
+  const legacy = data.cancellationPolicy;
+  const legacyDeadline = Date.parse(startAt) - Math.max(0, legacy?.refundableUntilHours ?? 0) * 3600_000;
+  const savedDeadline = data.editPolicy?.cancellationDeadline;
+  const legacyEligible = !!legacy && now <= legacyDeadline &&
+    !data.editPolicy?.cancellationExpired && (!savedDeadline || now < Date.parse(savedDeadline));
+  const legacyBase = data.totalPaise ?? data.paidPaise ?? 0;
+  const legacyEligibleTotal = Math.max(0, legacyBase - (data.customizationCreditPaise ?? 0));
+  const chargePaise = partnerCaused ? 0 : result?.chargePaise ??
+    legacyEligibleTotal - remainingCancellationRefund({
+      ...data, checkIn: data.checkIn, paidPaise: legacyBase, refundedPaise: 0, refundDuePaise: 0,
+    }, now, false);
+  const onlineRefundPaise = data.paymentMethod !== "online" ? 0 : result?.refundPaise ??
+    remainingCancellationRefund({ ...data, checkIn: data.checkIn, paidPaise: onlinePaidPaise, refundedPaise: onlineRefundedPaise }, now, partnerCaused);
+  const separateExtrasRefundPaise = ((data.customizations ?? []) as StayRequest[])
+    .filter(hasCancellableQuotePayment)
+    .reduce((total, request) => total + request.quote.amountPaise, 0);
+  const preview = { chargePaise, onlineRefundPaise, separateExtrasRefundPaise, propertyPaidPaise, currency: String(data.currency ?? "INR") };
+  const token = createHash("sha256").update(JSON.stringify([
+    bookingId, data.bookingStatus, startTimes, tiers, legacyEligible, data.cancellationPolicyId,
+    data.reservationRevision, data.stayRevision, onlinePaidPaise, onlineRefundedPaise, onlineRefundPendingPaise, preview,
+  ])).digest("hex");
+  return { ...preview, token };
+}
+
+export class CancellationPreviewChanged extends Error {
+  constructor(public readonly preview: ReturnType<typeof cancellationPreview>) {
+    super("CANCELLATION_PREVIEW_CHANGED");
+  }
+}
+
+export async function previewBookingCancellation(uid: string, bookingId: string) {
+  const data = (await adminDb.collection("bookings").doc(bookingId).get()).data();
+  if (!data || !customerOwnsBooking(data, uid)) throw new Error("BOOKING_NOT_FOUND");
+  const now = Date.now();
+  if (!cancellableStatuses.has(data.bookingStatus) || data.inventoryReleased || (data.startAt && Date.parse(data.startAt) <= now)) throw new Error("BOOKING_NOT_CANCELLABLE");
+  if ((data.billingOpenCount ?? 0) > 0) throw new Error("BILLING_REVIEW_REQUIRED");
+  return cancellationPreview(bookingId, data, now, "CUSTOMER_CANCELLED");
+}
+
+export async function cancelBookingForUser(uid: string, bookingId: string, cancellationPreviewToken?: string, requireCancellationPreview = false) {
   const snap = await adminDb.collection("bookings").doc(bookingId).get();
   if (!snap.exists || !customerOwnsBooking(snap.data(), uid)) throw new Error("BOOKING_NOT_FOUND");
   if (snap.data()?.bookingStatus === "cancelled" && snap.data()?.inventoryReleased) return;
   if (!cancellableStatuses.has(String(snap.data()?.bookingStatus))) throw new Error("BOOKING_NOT_CANCELLABLE");
-  await releaseBookingHold(bookingId, uid, "cancelled", "CUSTOMER_CANCELLED");
+  await releaseBookingHold(bookingId, uid, "cancelled", "CUSTOMER_CANCELLED", { cancellationPreviewToken, requireCancellationPreview });
 }
 
 export async function adminCancelBooking(adminId: string, bookingId: string) {
@@ -855,6 +925,7 @@ export function serializeBooking(id: string, data: FirebaseFirestore.DocumentDat
     customerEditingAvailable: customerEditingAvailable(data),
     accommodationPricing: data.accommodationPricing ? { publishedTotalPaise: data.accommodationPricing.published.totalPaise, acceptedTotalPaise: data.accommodationPricing.accepted.totalPaise, retainedDifferencePaise: data.accommodationPricing.retainedDifferencePaise } : null,
     cancellationDeadline: data.editPolicy?.cancellationDeadline ?? null,
+    cancellationStartTimes: data.cancellationStartTimes ?? [],
     leadGuest: data.leadGuest ? {
       name: data.leadGuest.name ?? "Guest",
       email: data.leadGuest.email ?? "",

@@ -28,6 +28,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api/client";
+import { BankDetailsModal } from "@/components/payouts/bank-details-modal";
 import type {
   OwnerActivityRowDto,
   OwnerBookingRowDto,
@@ -161,6 +162,7 @@ export function OwnerFinancesWorkspace({
   const [bannerNotice, setBannerNotice] = useState("");
   const [showMoreFilters, setShowMoreFilters] = useState(false);
   const [showStatusFilters, setShowStatusFilters] = useState(false);
+  const [bankModalOpen, setBankModalOpen] = useState(false);
 
   const searchInput = searchDraft ?? qParam;
   const fromInput = fromDraft ?? fromParam;
@@ -694,15 +696,15 @@ export function OwnerFinancesWorkspace({
                 >
                   {overview.actionPanel.primaryAction.label}
                 </button>
-              ) : overview.actionPanel.primaryAction.kind === "bank_setup" &&
-                overview.actionPanel.primaryAction.href ? (
-                <Link
-                  href={overview.actionPanel.primaryAction.href}
+              ) : overview.actionPanel.primaryAction.kind === "bank_setup" ? (
+                <button
+                  type="button"
+                  onClick={() => setBankModalOpen(true)}
                   className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#061224] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0b1f3a] sm:text-sm"
                 >
                   {overview.actionPanel.primaryAction.label}
                   <ArrowUpRight className="h-4 w-4 text-[#c89b3c]" />
-                </Link>
+                </button>
               ) : overview.actionPanel.primaryAction.kind === "view_reports" ? (
                 <button
                   type="button"
@@ -760,12 +762,13 @@ export function OwnerFinancesWorkspace({
                 </p>
               )}
             </div>
-            <Link
-              href={overview.bankReadiness.href}
+            <button
+              type="button"
+              onClick={() => setBankModalOpen(true)}
               className="shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#061224] hover:bg-slate-50"
             >
               Bank details
-            </Link>
+            </button>
           </div>
           <p className="mt-2 text-[11px] leading-4 text-slate-500">{overview.bankReadiness.advisoryNote}</p>
         </aside>
@@ -1615,6 +1618,13 @@ export function OwnerFinancesWorkspace({
           updateUrl({ tab: "reports", reportId, action: null });
           void refreshAll();
         }}
+      />
+
+      <BankDetailsModal
+        open={bankModalOpen}
+        onClose={() => setBankModalOpen(false)}
+        propertyId={propertyId}
+        onSaved={() => void refreshAll()}
       />
     </section>
   );

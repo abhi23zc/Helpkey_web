@@ -2,6 +2,8 @@
 
 This is the complete local/container runtime for Helpkey. It runs the Next.js app, Redis, the Firestore outbox dispatcher, two media workers, and hourly cleanup. It does not require PM2, Caddy, a VPS, or a host Redis installation.
 
+Room video publication requires `ffmpeg` and `ffprobe` with H.264 and AAC encoding. The runtime image installs FFmpeg; non-container worker deployments must install it separately. Each media worker can transcode up to `MEDIA_WORKER_CONCURRENCY` jobs at once (default 1), so provision temporary disk space and CPU accordingly. Inputs are limited to 100 MB and each processing command times out after 30 minutes; there is no video duration limit. The private and public R2 buckets, public media base URL, and Cloudflare purge credentials used for photo publication are also required for room videos. Roll out the updated worker and dispatcher before the updated web application so the queue understands room video jobs.
+
 ## First run
 
 Install Docker Engine with the Docker Compose plugin. Add these two values to your ignored `.env.local`:

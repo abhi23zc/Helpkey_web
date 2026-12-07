@@ -1,9 +1,9 @@
 import { amenityLabel, canonicalAmenityKey } from "@/lib/customer/amenities";
 
 export const ROOM_AMENITY_CATEGORIES = [
-  "Comfort", "Bathroom", "Entertainment & connectivity", "Storage & workspace", "Other",
+  "Comfort", "Bathroom", "Entertainment & connectivity", "Storage & workspace", "Food & drink", "Other",
 ] as const;
-export type RoomAmenityCategory = typeof ROOM_AMENITY_CATEGORIES[number];
+export type RoomAmenityCategory = string;
 export type RoomAmenityOption = {
   id: string;
   code: string;
@@ -26,6 +26,15 @@ const definitions: [string, string, RoomAmenityCategory][] = [
   ["safe", "Safe", "Storage & workspace"],
   ["hair_dryer", "Hair dryer", "Bathroom"],
   ["bathtub", "Bathtub", "Bathroom"],
+  ["fan", "Fan", "Comfort"],
+  ["heating", "Heating", "Comfort"],
+  ["toiletries", "Toiletries", "Bathroom"],
+  ["towels", "Towels", "Bathroom"],
+  ["streaming_access", "Streaming access", "Entertainment & connectivity"],
+  ["luggage_rack", "Luggage rack", "Storage & workspace"],
+  ["electric_kettle", "Electric kettle", "Food & drink"],
+  ["tea_coffee", "Tea and coffee", "Food & drink"],
+  ["minibar", "Minibar", "Food & drink"],
 ];
 
 export const BUILTIN_ROOM_AMENITIES: RoomAmenityOption[] = definitions.map(([code, label, category]) => ({
@@ -45,7 +54,7 @@ export function buildRoomAmenityOptions(catalog: CatalogAmenity[]): RoomAmenityO
     if (!code || ["breakfast", "breakfast_included", "free_breakfast"].includes(code)) continue;
     const existing = byCode.get(code);
     const label = typeof entry.name === "string" && entry.name.trim() ? entry.name.trim() : existing?.label ?? amenityLabel(code);
-    const category = ROOM_AMENITY_CATEGORIES.includes(entry.category as RoomAmenityCategory)
+    const category = (ROOM_AMENITY_CATEGORIES as readonly string[]).includes(entry.category as string)
       ? entry.category as RoomAmenityCategory : existing?.category ?? "Other";
     const aliases = [...new Set([...(existing?.aliases ?? []), entry.id, entry.code, label, code])];
     if (!catalogCodes.has(code)) byCode.set(code, { id: entry.id, code, label, category, aliases });
@@ -66,17 +75,26 @@ export function normalizeRoomAmenities(values: readonly string[], options: reado
   return [...new Set(values.map(value => roomAmenityOption(value, options)?.id ?? value))];
 }
 
-export function validateCustomRoomAmenities(values: readonly string[], selected: readonly string[], options: readonly RoomAmenityOption[]) {
+export function validateCustomRoomAmenities(values: readonly string[], selected: readonly string[], options: readonly RoomAmenityOption[], existing: readonly string[] = []) {
   if (values.length + selected.length > 50) throw new Error("Select no more than 50 room amenities in total.");
   const seen = new Set<string>();
   return values.map(value => {
     const label = value.trim().replace(/\s+/g, " ");
     const key = label.toLocaleLowerCase();
     if (label.length < 2 || label.length > 80 || /[\u0000-\u001f\u007f]/.test(label)) throw new Error("Custom amenity names must be between 2 and 80 characters.");
-    if (seen.has(key) || roomAmenityOption(label, options)) throw new Error("This amenity is already available or has been added.");
+    if (seen.has(key) || (roomAmenityOption(label, options) && !existing.some(item => item.toLocaleLowerCase() === key))) throw new Error("This amenity is already available or has been added.");
     seen.add(key);
     return label;
   });
+}
+
+/** Only supported category labels may be stored against custom amenities. */
+export function customRoomAmenityCategories(categories: Record<string, string>, names: readonly string[]) {
+  return Object.fromEntries(names.map(name => {
+    const category = categories[name] ?? "Other";
+    if (!(ROOM_AMENITY_CATEGORIES as readonly string[]).includes(category)) throw new Error("Choose a valid custom amenity category.");
+    return [name, category];
+  }));
 }
 
 /** Unknown values can only survive on the room where they were already saved. */

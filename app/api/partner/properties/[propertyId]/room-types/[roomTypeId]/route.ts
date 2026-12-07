@@ -1,5 +1,5 @@
 import { loadRoomAmenityOptions } from "@/lib/partner/room-amenities-server";
-import { validateCustomRoomAmenities, validateRoomAmenities } from "@/lib/partner/room-amenities";
+import { customRoomAmenityCategories, validateCustomRoomAmenities, validateRoomAmenities } from "@/lib/partner/room-amenities";
 import { withApiHandler } from "@/lib/api/handler";
 import { getAuthenticatedUser } from "@/lib/auth/session";
 import { propertyOwner, roomTypePatchSchema } from "@/lib/partner/service";
@@ -36,7 +36,7 @@ const rawPATCH = async function PATCH(
       }
     }
 
-    const amenityOptions = input.amenityIds !== undefined || input.customAmenities !== undefined ? await loadRoomAmenityOptions() : [];
+    const amenityOptions = input.amenityIds !== undefined || input.customAmenities !== undefined || input.customAmenityCategories !== undefined ? await loadRoomAmenityOptions() : [];
     const update: Record<string, unknown> = { ...input, updatedAt: FieldValue.serverTimestamp(), updatedBy: user.uid };
     // Keep denormalized maxOccupancy consistent when adult/child limits change.
     if (input.maxAdults !== undefined || input.maxChildren !== undefined || input.maxInfants !== undefined) {
@@ -66,10 +66,13 @@ const rawPATCH = async function PATCH(
         input.amenityIds = validateRoomAmenities(input.amenityIds, Array.isArray(current.amenityIds) ? current.amenityIds : [], amenityOptions);
         update.amenityIds = input.amenityIds;
       }
-      if (input.amenityIds !== undefined || input.customAmenities !== undefined) {
+      if (input.amenityIds !== undefined || input.customAmenities !== undefined || input.customAmenityCategories !== undefined) {
         const selected = input.amenityIds ?? (Array.isArray(current.amenityIds) ? current.amenityIds : []);
         const custom = input.customAmenities ?? (Array.isArray(current.customAmenities) ? current.customAmenities : []);
-        update.customAmenities = validateCustomRoomAmenities(custom, selected, amenityOptions);
+        const validated = validateCustomRoomAmenities(custom, selected, amenityOptions, Array.isArray(current.customAmenities) ? current.customAmenities : []);
+        update.customAmenities = validated;
+        const categories = input.customAmenityCategories ?? current.customAmenityCategories ?? {};
+        update.customAmenityCategories = customRoomAmenityCategories(categories, validated);
       }
       tx.update(ref, update);
     });
@@ -94,6 +97,7 @@ const rawPATCH = async function PATCH(
         bathroomType: input.bathroomType ?? data?.bathroomType ?? "private",
         amenityIds: input.amenityIds ?? data?.amenityIds ?? [],
         customAmenities: update.customAmenities ?? data?.customAmenities ?? [],
+        customAmenityCategories: update.customAmenityCategories ?? data?.customAmenityCategories ?? {},
         mediaIds: input.mediaIds ?? data?.mediaIds ?? [],
         coverMediaId: input.coverMediaId !== undefined ? input.coverMediaId : (data?.coverMediaId ?? null),
         status: input.status ?? data?.status ?? "active",

@@ -45,10 +45,9 @@ export function BookingGstSummary({ data, owner, busy, onEdit }: {
             </p>
           </div>
         </div>
-        {owner && hotel && taxTerms && (
-          <p className="rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600">
-            {taxTerms.source === "hotel" ? "Set by Helpkey for this hotel" : "Set by Helpkey globally"}
-            {taxTerms.publishedAt ? ` · Published ${new Date(taxTerms.publishedAt).toLocaleDateString("en-IN")}` : ""}
+        {owner && hotel && taxTerms?.source === "hotel" && (
+          <p className="rounded-lg border border-[#e9ddc1] bg-[#fbf5e8] px-2.5 py-1 text-xs font-semibold text-[#805b18]">
+            Hotel-specific terms
           </p>
         )}
         {!owner && <button type="button" className={button} disabled={busy} onClick={() => onEdit(null)}

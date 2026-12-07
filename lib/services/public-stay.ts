@@ -1,3 +1,4 @@
+import { cancellationPolicyText } from "@/lib/booking/cancellation-policy";
 import { datePriceId } from "@/lib/booking/date-prices";
 import { configuredHourlyPrices, HOURLY_ARRIVAL_STEP_MINUTES } from "@/lib/customer/hourly-options";
 import { eligiblePricing, startingPrice } from "@/lib/booking/duration-pricing";
@@ -11,8 +12,11 @@ import { normalizedStay } from "@/lib/customer/stay-search";
 import { publicPropertySource, publicRoomSources, publicRateSources } from "@/lib/services/public-property-source";
 import { adminDb } from "@/lib/firebase/admin";
 import { resolvePublicImage } from "@/lib/media-resolver";
+import { publicRoomVideoUrl } from "@/lib/r2";
 import { amenityCodeMap } from "@/lib/customer/catalog";
 import { accommodationAmenityCodes, resolveAmenityCodes } from "@/lib/customer/amenities";
+import { roomAmenityOption } from "@/lib/partner/room-amenities";
+import { loadRoomAmenityOptions } from "@/lib/partner/room-amenities-server";
 import type { z } from "zod";
 import type { staySearchSchema } from "@/lib/customer/stay-search";
 
@@ -29,11 +33,12 @@ async function evaluateBookableProperty(slug: string, stay: Stay, configurationD
   const property = await publicPropertySource(slug);
   if (!property || property.data()?.status !== "active" || property.data()?.approvalStatus !== "approved" || property.data()?.isBookable !== true) return null;
 
-  const [roomsSnapshot, ratesSnapshot, policiesSnapshot, amenityCodesById] = await Promise.all([
+  const [roomsSnapshot, ratesSnapshot, policiesSnapshot, amenityCodesById, amenityOptions] = await Promise.all([
     publicRoomSources(property.id),
     publicRateSources(property.id),
     adminDb.collection("cancellationPolicies").where("propertyId", "==", property.id).where("status", "==", "active").limit(50).get(),
     amenityCodeMap(),
+    loadRoomAmenityOptions(),
   ]);
   const rooms = roomsSnapshot.docs.filter((room) => {
     const data = room.data();
@@ -44,7 +49,8 @@ async function evaluateBookableProperty(slug: string, stay: Stay, configurationD
       && stay.adults + stay.children <= Number(data.maxOccupancy ?? Number(data.maxAdults ?? 1) + Number(data.maxChildren ?? 0));
   });
   const coverIds = [...new Set(rooms.map((room) => room.data().coverMediaId).filter((id): id is string => typeof id === "string" && Boolean(id)))];
-  const coversPromise = getAllBounded(coverIds.map((id) => adminDb.collection("mediaAssets").doc(id)));
+  const videoIds = [...new Set(rooms.map(room => room.data().videoId).filter((id): id is string => typeof id === "string" && Boolean(id)))];
+  const coversPromise = getAllBounded([...new Set([...coverIds, ...videoIds])].map((id) => adminDb.collection("mediaAssets").doc(id)));
   const policies = new Map(policiesSnapshot.docs.map((doc) => [doc.id, doc.data()]));
   let inventoryDocumentsRead = 0;
   const [coverDocuments, offers] = await Promise.all([coversPromise, stay.checkIn ? availableOffers(adminDb, property, { ...stay, checkIn: stay.checkIn }, {
@@ -69,6 +75,17 @@ async function evaluateBookableProperty(slug: string, stay: Stay, configurationD
       : [];
     const coverAssignedToRoom = coverData?.roomTypeId === room.id || Boolean(cover && roomMediaIds.includes(cover.id));
     const image = cover && coverData?.propertyId === property.id && coverAssignedToRoom ? await resolvePublicImage(cover.id, coverData, typeof coverData.altText === "string" ? coverData.altText : "") : null;
+    const videoDoc = typeof data.videoId === "string" ? coverById.get(data.videoId) : null;
+    const videoData = videoDoc?.data();
+    let video: { url: string; posterUrl: string } | null = null;
+    if (videoDoc && videoData?.kind === "room_video" && videoData.propertyId === property.id && videoData.roomTypeId === room.id && !videoData.deletedAt && videoData.moderationStatus === "approved" && videoData.publication?.status === "published") {
+      const checksum = videoData.publication?.sourceChecksum, requestId = videoData.publication?.requestId;
+      const prefix = `room-videos/${videoDoc.id}/${checksum}/${requestId}/`;
+      try {
+        const videoKey = videoData.publication?.variants?.video?.objectKey, posterKey = videoData.publication?.variants?.poster?.objectKey;
+        if (videoKey === `${prefix}video.mp4` && posterKey === `${prefix}poster.jpg` && checksum === videoData.checksum) video = { url: publicRoomVideoUrl(videoKey), posterUrl: publicRoomVideoUrl(posterKey) };
+      } catch { /* An invalid or incomplete publication is never exposed. */ }
+    }
     const rates = (await Promise.all(ratesSnapshot.docs.map(async (rate) => {
       const item = rate.data();
       if (!eligiblePricing(item) || item.roomTypeId !== room.id || (item.bookingMode ?? "overnight") !== (stay.bookingMode ?? "overnight")) return [];
@@ -77,10 +94,14 @@ async function evaluateBookableProperty(slug: string, stay: Stay, configurationD
       if (stay.checkIn && !evaluated) return [];
       const cancellation = policies.get(item.cancellationPolicyId);
       const terms = cancellationTerms(cancellation, evaluated?.startAt ?? "");
-      return [{ breakfastIncluded: item.breakfastIncluded === true, cancellationTerms: terms, id: rate.id, name: item.name ?? "Standard rate", code: item.code ?? null, bookingMode: item.bookingMode ?? "overnight", pricingModel: item.pricingModel ?? "nightly", subtotalPaise: evaluated?.subtotalPaise ?? null, taxPaise: evaluated?.taxPaise ?? null, payableNowPaise: evaluated?.payableNowPaise ?? null, balanceDuePaise: evaluated?.balanceDuePaise ?? null, nights: evaluated?.nights ?? null, validUntil: evaluated?.validUntil ?? null, durationMinutes: evaluated?.durationMinutes ?? item.durationMinutes ?? null, totalPaise: evaluated?.totalPaise ?? null, startAt: evaluated?.startAt ?? null, endAt: evaluated?.endAt ?? null, durationPrices: item.durationPrices ?? [], basePricePaise: item.basePricePaise ?? 0, paymentMode: item.paymentMode ?? "full", taxBasisPoints: evaluated?.taxBasisPoints ?? 0, customerFeePaise: item.customerFeePaise ?? 0, cancellation: cancellation ? { name: cancellation.name ?? "Cancellation policy", description: cancellation.description ?? "" } : null }];
+      return [{ breakfastIncluded: item.breakfastIncluded === true, cancellationTerms: terms, id: rate.id, name: item.name ?? "Standard rate", code: item.code ?? null, bookingMode: item.bookingMode ?? "overnight", pricingModel: item.pricingModel ?? "nightly", subtotalPaise: evaluated?.subtotalPaise ?? null, taxPaise: evaluated?.taxPaise ?? null, payableNowPaise: evaluated?.payableNowPaise ?? null, balanceDuePaise: evaluated?.balanceDuePaise ?? null, nights: evaluated?.nights ?? null, validUntil: evaluated?.validUntil ?? null, durationMinutes: evaluated?.durationMinutes ?? item.durationMinutes ?? null, totalPaise: evaluated?.totalPaise ?? null, startAt: evaluated?.startAt ?? null, endAt: evaluated?.endAt ?? null, durationPrices: item.durationPrices ?? [], basePricePaise: item.basePricePaise ?? 0, paymentMode: item.paymentMode ?? "full", taxBasisPoints: evaluated?.taxBasisPoints ?? 0, customerFeePaise: item.customerFeePaise ?? 0, cancellation: cancellation ? { name: cancellation.name ?? "Cancellation policy", description: cancellationPolicyText(cancellation, property.get("currency") ?? "INR", evaluated?.startAt, evaluated?.timezone ?? property.get("timezone")) } : null }];
     }))).flat();
     if (!rates.length) return null;
-    return { id: room.id, name: data.name ?? "Room", description: data.description ?? "", totalInventory: data.totalInventory ?? 0, maxAdults: data.maxAdults ?? 1, maxChildren: data.maxChildren ?? 0, maxInfants: data.maxInfants ?? 10, maxOccupancy: data.maxOccupancy ?? Number(data.maxAdults ?? 1) + Number(data.maxChildren ?? 0), roomSizeSqFt: data.roomSizeSqFt ?? null, bedConfigurations: data.bedConfigurations ?? [], amenityCodes: accommodationAmenityCodes(resolveAmenityCodes(data.amenityIds, amenityCodesById)), customAmenities: Array.isArray(data.customAmenities) ? data.customAmenities.filter((item: unknown): item is string => typeof item === "string") : [], imageUrl: image?.imageUrl ?? null, imageSrcSet: image?.imageSrcSet ?? "", imageWidth: image?.width ?? 1, imageHeight: image?.height ?? 1, rates };
+    const customAmenities = Array.isArray(data.customAmenities) ? data.customAmenities.filter((item: unknown): item is string => typeof item === "string") : [];
+    const customAmenityCategories = Object.fromEntries(customAmenities.map((name: string) => [name, typeof data.customAmenityCategories?.[name] === "string" && data.customAmenityCategories[name].trim() ? data.customAmenityCategories[name] : "Other"]));
+    const amenityCodes = accommodationAmenityCodes(resolveAmenityCodes(data.amenityIds, amenityCodesById));
+    const amenityCategories = Object.fromEntries(amenityCodes.map(code => [code, roomAmenityOption(code, amenityOptions)?.category ?? "Other"]));
+    return { id: room.id, name: data.name ?? "Room", description: data.description ?? "", totalInventory: data.totalInventory ?? 0, maxAdults: data.maxAdults ?? 1, maxChildren: data.maxChildren ?? 0, maxInfants: data.maxInfants ?? 10, maxOccupancy: data.maxOccupancy ?? Number(data.maxAdults ?? 1) + Number(data.maxChildren ?? 0), roomSizeSqFt: data.roomSizeSqFt ?? null, bedConfigurations: data.bedConfigurations ?? [], amenityCodes, amenityCategories, customAmenities, customAmenityCategories, imageUrl: image?.imageUrl ?? null, imageSrcSet: image?.imageSrcSet ?? "", imageWidth: image?.width ?? 1, imageHeight: image?.height ?? 1, video, rates };
   }));
   // Keep configured choices available even when the requested duration has no matching offer.
   const pricingDate = stay.checkIn ?? configurationDate;
@@ -93,7 +114,7 @@ async function evaluateBookableProperty(slug: string, stay: Stay, configurationD
     const prices = configuredHourlyPrices(property.data(), room?.data(), override?.durationPrices ? { ...data, durationPrices: override.durationPrices } : data);
     return prices.length ? [{ roomTypeId: data.roomTypeId as string, ratePlanId: rate.id, prices }] : [];
   });
-  console.info(JSON.stringify({ event: "hotel.availability", durationMs: Date.now() - evaluatedAt, sourceReadCalls: 4 + Math.ceil(coverDocuments.length / 300) + Math.ceil(inventoryDocumentsRead / 300) + Math.ceil(overrides.length / 300), sourceDocuments: 1 + roomsSnapshot.size + ratesSnapshot.size + policiesSnapshot.size + coverDocuments.length + inventoryDocumentsRead + overrides.length, inventoryDocumentsRead, evaluatedRates: ratesSnapshot.size, availableRates: offers.length }));
+  console.info(JSON.stringify({ event: "hotel.availability", durationMs: Date.now() - evaluatedAt, sourceReadCalls: 5 + Math.ceil(coverDocuments.length / 300) + Math.ceil(inventoryDocumentsRead / 300) + Math.ceil(overrides.length / 300), sourceDocuments: 1 + roomsSnapshot.size + ratesSnapshot.size + policiesSnapshot.size + coverDocuments.length + inventoryDocumentsRead + overrides.length, inventoryDocumentsRead, evaluatedRates: ratesSnapshot.size, availableRates: offers.length }));
   // Public rate identity only: lets old links distinguish a different stay
   // type from an offer that genuinely disappeared within the current type.
   const ratePlanModes = Object.fromEntries(ratesSnapshot.docs.filter(rate => eligiblePricing(rate.data())).map(rate => [rate.id, rate.get("bookingMode") ?? "overnight"]));

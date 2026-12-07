@@ -9,6 +9,13 @@ const media = [{ id: "outside", category: "exterior" }, ...rooms.flatMap(room =>
 const docs = ["pan", "government_id_front", "government_id_back"].map(documentType => ({ documentType, status: "approved" }));
 
 describe("admin onboarding approval evidence", () => {
+  it("blocks preliminary submissions until the owner submits the dashboard listing", () => {
+    const preliminary = approvalReadiness({ ...property, reviewStage: "preliminary" }, media, rooms, docs);
+    expect(preliminary.ready).toBe(false);
+    expect(preliminary.blockers).toContain("Waiting for the owner to submit the completed listing for final review");
+    expect(approvalReadiness({ ...property, reviewStage: "final" }, media, rooms, docs).ready).toBe(true);
+    expect(approvalReadiness(property, media, rooms, docs).ready).toBe(true);
+  });
   it("accepts three approved hotel photos and an approved cover without categories or room assignments", () => {
     const general = media.slice(0, 3).map(asset => ({ ...asset, category: "additional", roomTypeId: undefined }));
     expect(approvalReadiness(property, general, [], docs).ready).toBe(true);

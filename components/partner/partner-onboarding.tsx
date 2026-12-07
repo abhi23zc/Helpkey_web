@@ -5,6 +5,7 @@ import {
   ArrowRight,
   BarChart3,
   BedDouble,
+  Building2,
   Check,
   ChevronDown,
   ClipboardList,
@@ -45,17 +46,18 @@ export type OnboardingProperty = {
   onboarding?: { currentStep: number; completedSteps?: number[] };
 };
 
-const STEP_COUNT = 7;
+const SETUP_STEP_META = [
+  { id: 1, label: "Property type" },
+  { id: 2, label: "Location" },
+  { id: 3, label: "Details" },
+  { id: 5, label: "Facilities" },
+  { id: 6, label: "Photos" },
+  { id: 7, label: "Verification" },
+  { id: 8, label: "Review" },
+] as const;
 
-const setupSteps = [
-  "Property type",
-  "Location",
-  "Details",
-  "Facilities",
-  "Photos",
-  "Verification",
-  "Review",
-];
+const STEP_COUNT = SETUP_STEP_META.length;
+const setupSteps = SETUP_STEP_META.map((s) => s.label);
 
 const propertyTypeOptions: Array<[string, string]> = [
   ["hotel", "Hotel"],
@@ -72,19 +74,42 @@ const isDraft = (property: OnboardingProperty) =>
   property.status === "draft" &&
   !["approved", "pending"].includes(property.approvalStatus);
 
+function completedStepIds(property: OnboardingProperty): Set<number> {
+  if (property.onboarding?.completedSteps?.length) {
+    return new Set(
+      property.onboarding.completedSteps.filter((step) =>
+        SETUP_STEP_META.some((m) => m.id === step),
+      ),
+    );
+  }
+  const current = property.onboarding?.currentStep ?? 1;
+  return new Set(
+    SETUP_STEP_META.filter((m) => m.id < current).map((m) => m.id),
+  );
+}
+
 function completedStepCount(property: OnboardingProperty) {
+  return completedStepIds(property).size;
+}
+
+function nextSetupStepMeta(property: OnboardingProperty) {
+  const done = completedStepIds(property);
+  const current = property.onboarding?.currentStep ?? 1;
   return (
-    property.onboarding?.completedSteps ? new Set(property.onboarding.completedSteps.filter((step) => [1, 2, 3, 5, 6, 7, 8].includes(step))).size :
-    Math.min(STEP_COUNT, Math.max(0, (property.onboarding?.currentStep ?? 1) - 1 - ((property.onboarding?.currentStep ?? 1) > 4 ? 1 : 0)))
+    SETUP_STEP_META.find((m) => m.id >= current && !done.has(m.id)) ??
+    SETUP_STEP_META.find((m) => !done.has(m.id)) ??
+    SETUP_STEP_META[SETUP_STEP_META.length - 1]
   );
 }
 
 function statusDetails(property: OnboardingProperty) {
   if (isDraft(property)) {
     const complete = completedStepCount(property);
+    const nextStep = nextSetupStepMeta(property);
     return {
       label: `Draft · ${complete} of ${STEP_COUNT} complete`,
-      action: "Resume setup",
+      action:
+        complete > 0 && nextStep ? `Continue to ${nextStep.label}` : "Resume setup",
       href: `/partner/onboarding?propertyId=${property.id}`,
       tone: "bg-amber-50 text-amber-800 border border-amber-200/70",
       complete,
@@ -166,7 +191,9 @@ export function validateOnboardingField(name: string, value: string): string {
     return "";
   }
   if (name === "propertyType") {
-    return trimmed ? "" : "Choose the property type that best describes your place.";
+    return trimmed
+      ? ""
+      : "Choose the property type that best describes your place.";
   }
   return "";
 }
@@ -299,103 +326,93 @@ export function PartnerOnboarding() {
   const featuredDraft = drafts[0];
   const shouldShowSetupCard =
     !loadingListings && (!featuredDraft || showNewProperty);
+  const isReturningHub = Boolean(!loadingListings && featuredDraft && !showNewProperty);
 
   return (
     <main className="min-h-screen bg-[var(--hk-background-warm)] text-[var(--hk-ink)]">
       <SiteHeader variant="partner" />
 
-      <div className="mx-auto grid max-w-[1200px] gap-4 px-3 py-5 sm:px-4 lg:grid-cols-[minmax(0,1fr)_300px] lg:gap-5 lg:px-5 xl:grid-cols-[minmax(0,1fr)_320px] xl:px-0">
-        <div className="min-w-0 space-y-4">
-          {!loadingListings && !featuredDraft ? (
-            <MobileChecklistBanner />
-          ) : null}
-
-          {loadingListings ? <ListingHubSkeleton /> : null}
-
-          {!loadingListings && listingsError ? (
-            <LoadListingsError onRetry={retryListings} />
-          ) : null}
-
-          {!loadingListings && featuredDraft ? (
-            <ResumeStrip property={featuredDraft} />
-          ) : null}
-
-          {shouldShowSetupCard ? (
-            <SetupCard
-              error={submitError}
-              onSubmit={submit}
-              saving={saving}
-              hasDraft={Boolean(featuredDraft)}
-              focusOnMount={focusNewForm}
-              onCancel={
-                featuredDraft
-                  ? () => {
-                      setShowNewProperty(false);
-                      setFocusNewForm(false);
-                      setSubmitError("");
-                    }
-                  : undefined
-              }
-            />
-          ) : null}
-
-          {!loadingListings && featuredDraft && !showNewProperty ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--hk-border)] bg-white p-4 shadow-[var(--hk-shadow-soft)]">
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-[var(--hk-ink)]">
-                  Hosting another hotel or stay?
-                </p>
-                <p className="mt-0.5 text-xs text-[var(--hk-muted)]">
-                  Start a separate draft without affecting your current setup.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowNewProperty(true);
-                  setFocusNewForm(true);
-                }}
-                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[var(--hk-primary)] bg-white px-4 text-sm font-bold text-[var(--hk-primary)] transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--hk-primary)] sm:w-auto"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Add another property</span>
-              </button>
-            </div>
-          ) : null}
-        </div>
-
-        <PartnerGuidance />
-
-        <section className="min-w-0 lg:col-span-2">
-          <div className="mb-3 flex items-end justify-between gap-4">
-            <h2 className="text-base font-bold text-[var(--hk-ink)]">
-              Why partner with Helpkey
-            </h2>
-            <p className="hidden text-xs font-medium text-[var(--hk-muted)] sm:block">
-              More than hotels, we grow together.
+      <div className="mx-auto max-w-[1200px] space-y-6 px-3 py-5 sm:px-4 sm:py-6 lg:px-5 xl:px-0">
+        {isReturningHub ? (
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--hk-gold-strong)]">
+              Helpkey Partners
+            </p>
+            <h1 className="mt-1 text-2xl font-bold tracking-tight text-[var(--hk-ink)] sm:text-3xl">
+              Continue your listing
+            </h1>
+            <p className="mt-1 text-sm text-[var(--hk-muted)]">
+              Pick up right where you left off, or start a separate property
+              draft.
             </p>
           </div>
-          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-            <Benefit
-              icon={<UsersRound className="h-5 w-5" />}
-              title="Reach ready-to-book guests"
-              text="Get your property in front of travelers looking for overnight and hourly stays."
-            />
-            <Benefit
-              icon={<BarChart3 className="h-5 w-5" />}
-              title="Manage bookings easily"
-              text="Update availability, room rates, and policies from one simple dashboard."
-            />
-            <Benefit
-              icon={<CreditCard className="h-5 w-5" />}
-              title="Secure, predictable payouts"
-              text="Get paid on time with transparent settlement statements and GST invoices."
-            />
+        ) : null}
+
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="min-w-0 space-y-4">
+            {!loadingListings && !featuredDraft ? (
+              <MobileChecklistBanner />
+            ) : null}
+
+            {loadingListings ? <ListingHubSkeleton /> : null}
+
+            {!loadingListings && listingsError ? (
+              <LoadListingsError onRetry={retryListings} />
+            ) : null}
+
+            {!loadingListings && featuredDraft ? (
+              <ResumeStrip property={featuredDraft} />
+            ) : null}
+
+            {shouldShowSetupCard ? (
+              <SetupCard
+                error={submitError}
+                onSubmit={submit}
+                saving={saving}
+                hasDraft={Boolean(featuredDraft)}
+                focusOnMount={focusNewForm}
+                onCancel={
+                  featuredDraft
+                    ? () => {
+                        setShowNewProperty(false);
+                        setFocusNewForm(false);
+                        setSubmitError("");
+                      }
+                    : undefined
+                }
+              />
+            ) : null}
+
+            {isReturningHub ? (
+              <div className="flex flex-col gap-3 rounded-2xl border border-[var(--hk-border)] bg-white p-4 shadow-[var(--hk-shadow-soft)] sm:flex-row sm:items-center sm:justify-between sm:p-5">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-[var(--hk-ink)]">
+                    Hosting another hotel or stay?
+                  </p>
+                  <p className="mt-0.5 text-xs text-[var(--hk-muted)]">
+                    Start a separate draft without affecting your current setup.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowNewProperty(true);
+                    setFocusNewForm(true);
+                  }}
+                  className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-[var(--hk-primary)] bg-white px-4 text-sm font-bold text-[var(--hk-primary)] transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--hk-primary)] sm:w-auto"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Add another property</span>
+                </button>
+              </div>
+            ) : null}
           </div>
-        </section>
+
+          <PartnerGuidance featuredDraft={isReturningHub ? featuredDraft : undefined} />
+        </div>
 
         {(drafts.length > 1 || managed.length > 0) && (
-          <section className="min-w-0 rounded-2xl border border-[var(--hk-border)] bg-white p-4 shadow-[var(--hk-shadow-soft)] sm:p-5 lg:col-span-2">
+          <section className="min-w-0 rounded-2xl border border-[var(--hk-border)] bg-white p-4 shadow-[var(--hk-shadow-soft)] sm:p-5">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-[.2em] text-[var(--hk-gold-strong)]">
@@ -405,12 +422,14 @@ export function PartnerOnboarding() {
                   Your properties
                 </h2>
               </div>
-              {managed.length > 0 && <Link
-                href="/partner/dashboard"
-                className="inline-flex min-h-10 items-center gap-1.5 text-xs font-semibold text-[var(--hk-primary)] hover:text-[var(--hk-gold-strong)]"
-              >
-                View dashboard <ArrowRight className="h-3.5 w-3.5" />
-              </Link>}
+              {managed.length > 0 ? (
+                <Link
+                  href="/partner/dashboard"
+                  className="inline-flex min-h-10 items-center gap-1.5 text-xs font-semibold text-[var(--hk-primary)] hover:text-[var(--hk-gold-strong)]"
+                >
+                  View dashboard <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              ) : null}
             </div>
 
             {drafts.length > 1 ? (
@@ -418,7 +437,7 @@ export function PartnerOnboarding() {
                 <h3 className="mt-4 text-xs font-bold uppercase tracking-wide text-[var(--hk-muted)]">
                   More drafts
                 </h3>
-                <div className="mt-2 grid gap-3 md:grid-cols-2">
+                <div className="mt-2.5 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
                   {drafts.slice(1).map((property) => (
                     <ListingRow key={property.id} property={property} />
                   ))}
@@ -431,7 +450,7 @@ export function PartnerOnboarding() {
                 <h3 className="mt-5 text-xs font-bold uppercase tracking-wide text-[var(--hk-muted)]">
                   Live &amp; under review
                 </h3>
-                <div className="mt-2 grid gap-3 md:grid-cols-2">
+                <div className="mt-2.5 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
                   {managed.map((property) => (
                     <ListingRow key={property.id} property={property} />
                   ))}
@@ -441,7 +460,37 @@ export function PartnerOnboarding() {
           </section>
         )}
 
-        <footer className="mt-2 flex flex-col gap-3 border-t border-[var(--hk-border)] pt-5 text-xs text-[var(--hk-muted)] sm:flex-row sm:items-center sm:justify-between lg:col-span-2">
+        {!featuredDraft && managed.length === 0 ? (
+          <section className="min-w-0">
+            <div className="mb-3 flex items-end justify-between gap-4">
+              <h2 className="text-base font-bold text-[var(--hk-ink)]">
+                Why partner with Helpkey
+              </h2>
+              <p className="hidden text-xs font-medium text-[var(--hk-muted)] sm:block">
+                More than hotels, we grow together.
+              </p>
+            </div>
+            <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+              <Benefit
+                icon={<UsersRound className="h-5 w-5" />}
+                title="Reach ready-to-book guests"
+                text="Get your property in front of travelers looking for overnight and hourly stays."
+              />
+              <Benefit
+                icon={<BarChart3 className="h-5 w-5" />}
+                title="Manage bookings easily"
+                text="Update availability, room rates, and policies from one simple dashboard."
+              />
+              <Benefit
+                icon={<CreditCard className="h-5 w-5" />}
+                title="Secure, predictable payouts"
+                text="Get paid on time with transparent settlement statements and GST invoices."
+              />
+            </div>
+          </section>
+        ) : null}
+
+        <footer className="flex flex-col gap-3 border-t border-[var(--hk-border)] pt-5 text-xs text-[var(--hk-muted)] sm:flex-row sm:items-center sm:justify-between">
           <p>
             Your draft stays private until you submit all required details for
             Helpkey review.
@@ -493,7 +542,7 @@ function MobileChecklistBanner() {
             />
             <GuideItem
               icon={<BedDouble className="h-3.5 w-3.5 text-[var(--hk-muted)]" />}
-              text="Room types, rates & cancellation policy"
+              text="Room types & nightly/hourly prices"
             />
             <GuideItem
               icon={<ImageIcon className="h-3.5 w-3.5 text-[var(--hk-muted)]" />}
@@ -505,7 +554,7 @@ function MobileChecklistBanner() {
             />
             <GuideItem
               icon={<ShieldCheck className="h-3.5 w-3.5 text-[var(--hk-muted)]" />}
-              text="Optional verification documents"
+              text="Verification documents"
             />
           </ul>
         </div>
@@ -516,13 +565,15 @@ function MobileChecklistBanner() {
 
 function ResumeStrip({ property }: { property: OnboardingProperty }) {
   const status = statusDetails(property);
+  const doneSet = completedStepIds(property);
+  const nextStep = nextSetupStepMeta(property);
   const progressPct = Math.round((status.complete / STEP_COUNT) * 100);
 
   return (
-    <article className="flex flex-col gap-4 rounded-2xl border border-[var(--hk-border)] bg-white p-4 shadow-[var(--hk-shadow-soft)] sm:p-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <article className="space-y-4 rounded-2xl border border-[var(--hk-border)] bg-white p-4 shadow-[var(--hk-shadow-soft)] sm:p-5">
+      <div className="flex flex-col gap-3.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-3.5">
-          <div className="h-14 w-16 shrink-0 overflow-hidden rounded-xl border border-[var(--hk-border)] bg-[var(--hk-primary)]">
+          <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl border border-[var(--hk-border)] bg-[#FBF3DF] text-[var(--hk-primary)] sm:h-15 sm:w-16">
             {property.coverImageUrl ? (
               /* eslint-disable-next-line @next/next/no-img-element */
               <img
@@ -531,7 +582,7 @@ function ResumeStrip({ property }: { property: OnboardingProperty }) {
                 className="h-full w-full object-cover"
               />
             ) : (
-              <div className="h-full w-full bg-[linear-gradient(140deg,#0c2c4b_0%,#0c2c4b_38%,#e0a63b_39%,#e0a63b_44%,#193b61_45%,#193b61_100%)] opacity-95" />
+              <Building2 className="h-6 w-6 text-[var(--hk-gold-strong)]" />
             )}
           </div>
           <div className="min-w-0 flex-1">
@@ -545,7 +596,7 @@ function ResumeStrip({ property }: { property: OnboardingProperty }) {
                 {savedLabel(property.updatedAt)}
               </span>
             </div>
-            <h2 className="mt-1 truncate text-base font-bold text-[var(--hk-ink)]">
+            <h2 className="mt-1 truncate text-lg font-bold text-[var(--hk-ink)]">
               {property.name}
             </h2>
             <p className="mt-0.5 truncate text-xs text-[var(--hk-muted)]">
@@ -556,23 +607,100 @@ function ResumeStrip({ property }: { property: OnboardingProperty }) {
 
         <Link
           href={status.href}
-          className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-[var(--hk-primary)] px-4 text-sm font-bold text-white transition hover:bg-[var(--hk-primary-dark)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--hk-primary)] sm:w-auto"
+          className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-[var(--hk-primary)] px-4 text-sm font-bold text-white shadow-xs transition hover:bg-[var(--hk-primary-dark)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--hk-primary)] sm:w-auto"
         >
           <span>{status.action}</span>
-          <ArrowRight className="h-4 w-4" />
+          <ArrowRight className="h-4 w-4 text-[#FED88B]" />
         </Link>
       </div>
 
+      {/* Progress Meter */}
       <div className="flex items-center gap-3">
-        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+        <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
           <div
-            className="h-full rounded-full bg-[var(--hk-primary)] transition-all"
+            className="h-full rounded-full bg-[var(--hk-primary)] transition-all duration-300"
             style={{ width: `${Math.max(8, progressPct)}%` }}
           />
         </div>
-        <span className="shrink-0 text-[11px] font-semibold text-[var(--hk-muted)]">
+        <span className="shrink-0 text-xs font-bold text-[var(--hk-primary)]">
           {progressPct}%
         </span>
+      </div>
+
+      {/* Clean Step Roadmap (connected horizontal on md+, compact summary on mobile) */}
+      <div className="border-t border-slate-100 pt-3.5">
+        <p className="text-xs font-semibold text-[var(--hk-muted)] md:hidden">
+          Next step:{" "}
+          <span className="font-bold text-[var(--hk-primary)]">
+            {nextStep.label}
+          </span>
+        </p>
+
+        <ol
+          aria-label="Draft step progress"
+          className="hidden grid-cols-7 gap-1 md:grid"
+        >
+          {SETUP_STEP_META.map((step, index) => {
+            const isDone = doneSet.has(step.id);
+            const isNext = step.id === nextStep.id && !isDone;
+            const clickable = isDone || isNext;
+            const stepHref = `/partner/onboarding?propertyId=${property.id}&step=${step.id}`;
+
+            const inner = (
+              <>
+                <span
+                  className={`relative z-10 grid h-6 w-6 place-items-center rounded-full text-[11px] font-bold transition-colors ${
+                    isDone
+                      ? "bg-emerald-600 text-white"
+                      : isNext
+                        ? "bg-[var(--hk-primary)] text-white ring-4 ring-[#FBF3DF]"
+                        : "bg-slate-100 text-slate-500"
+                  }`}
+                >
+                  {isDone ? <Check className="h-3.5 w-3.5 stroke-[2.5]" /> : index + 1}
+                </span>
+                <span
+                  className={`truncate text-[11px] ${
+                    isDone
+                      ? "font-semibold text-emerald-700"
+                      : isNext
+                        ? "font-bold text-[var(--hk-primary)]"
+                        : "font-medium text-slate-400"
+                  }`}
+                >
+                  {step.label}
+                </span>
+              </>
+            );
+
+            return (
+              <li
+                key={step.id}
+                className="relative flex min-w-0 flex-col items-center gap-1.5 text-center"
+              >
+                {index < SETUP_STEP_META.length - 1 ? (
+                  <span
+                    className={`absolute left-1/2 top-3 h-px w-full ${
+                      isDone ? "bg-emerald-300" : "bg-slate-200"
+                    }`}
+                  />
+                ) : null}
+                {clickable ? (
+                  <Link
+                    href={stepHref}
+                    className="relative z-10 flex w-full flex-col items-center gap-1.5 rounded-lg px-1 py-0.5 transition hover:opacity-80"
+                  >
+                    {inner}
+                  </Link>
+                ) : (
+                  <div className="relative z-10 flex w-full flex-col items-center gap-1.5 px-1 py-0.5">
+                    {inner}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
       </div>
     </article>
   );
@@ -620,8 +748,6 @@ function SetupCard({
   };
 
   const handleBlur = (name: "name" | "propertyType", value: string) => {
-    // Only show blur error if the user entered something or previously triggered an error,
-    // so simply tabbing/clicking out of a blank field doesn't flash red prematurely.
     if (!value.trim() && !touched[name]) return;
     setTouched((current) => ({ ...current, [name]: true }));
     setFieldErrors((current) => ({
@@ -635,7 +761,10 @@ function SetupCard({
     const form = new FormData(event.currentTarget);
     const nextErrors: Record<string, string> = {};
     for (const field of ["name", "propertyType"] as const) {
-      const message = validateOnboardingField(field, String(form.get(field) ?? ""));
+      const message = validateOnboardingField(
+        field,
+        String(form.get(field) ?? ""),
+      );
       if (message) nextErrors[field] = message;
     }
 
@@ -657,14 +786,16 @@ function SetupCard({
       onSubmit={handleSubmit}
       className="overflow-hidden rounded-2xl border border-[var(--hk-border)] bg-white shadow-[var(--hk-shadow-card)]"
     >
-      <div className="border-b border-[var(--hk-border)] bg-[linear-gradient(120deg,#071633_0%,#0b2c4f_68%,#173f67_100%)] px-4 py-5 text-white sm:px-7 sm:py-7">
+      <div className="border-b border-[var(--hk-border)] bg-[#071633] bg-[linear-gradient(120deg,#071633_0%,#0b2c4f_68%,#173f67_100%)] px-4 py-5 text-white sm:px-7 sm:py-7">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-[11px] font-bold uppercase tracking-[.2em] text-[var(--hk-gold-light)]">
               Helpkey Partners
             </p>
             <h1 className="mt-2 text-2xl font-bold leading-snug tracking-tight sm:text-3xl">
-              {hasDraft ? "Add another property" : "Let\u2019s create your property listing"}
+              {hasDraft
+                ? "Add another property"
+                : "Let\u2019s create your property listing"}
             </h1>
             <p className="mt-2 max-w-xl text-sm leading-relaxed text-white/80">
               Start with a few basic details. Each completed step saves when you
@@ -860,12 +991,12 @@ function Stepper() {
           </p>
         </div>
         <div className="h-2 w-24 shrink-0 overflow-hidden rounded-full bg-slate-200">
-          <div className="h-full w-1/8 rounded-full bg-[var(--hk-primary)]" />
+          <div className="h-full w-[14%] rounded-full bg-[var(--hk-primary)]" />
         </div>
       </div>
 
-      {/* Full horizontal stepper on desktop */}
-      <ol className="hidden grid-cols-8 gap-1 lg:grid">
+      {/* Full 7-step horizontal stepper on desktop */}
+      <ol className="hidden grid-cols-7 gap-1 lg:grid">
         {setupSteps.map((step, index) => {
           const active = index === 0;
           return (
@@ -903,7 +1034,53 @@ function Stepper() {
   );
 }
 
-function PartnerGuidance() {
+function PartnerGuidance({
+  featuredDraft,
+}: {
+  featuredDraft?: OnboardingProperty;
+}) {
+  if (featuredDraft) {
+    return (
+      <aside className="grid gap-3.5 sm:grid-cols-2 lg:block lg:space-y-3.5">
+        <InfoPanel className="py-3.5">
+          <div className="flex items-center gap-3.5">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[var(--hk-primary)] text-white">
+              <Check className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-[var(--hk-ink)]">
+                Reviewed before going live
+              </h2>
+              <p className="mt-0.5 text-xs leading-relaxed text-[var(--hk-muted)]">
+                Helpkey verifies listings for accuracy and guest trust.
+              </p>
+            </div>
+          </div>
+        </InfoPanel>
+
+        <InfoPanel className="overflow-hidden p-0">
+          <Link
+            href="/help"
+            className="flex min-h-14 items-center gap-3.5 p-3.5 transition-colors hover:bg-[#fdfaf3] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--hk-primary)]"
+          >
+            <Headphones className="h-8 w-8 shrink-0 text-[var(--hk-gold-strong)]" />
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm font-bold text-[var(--hk-ink)]">
+                Need help getting listed?
+              </h2>
+              <p className="mt-0.5 text-xs text-[var(--hk-muted)]">
+                Partner support is available to guide you.
+              </p>
+              <span className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--hk-gold-strong)]">
+                Contact partner support <ArrowRight className="h-3.5 w-3.5" />
+              </span>
+            </div>
+          </Link>
+        </InfoPanel>
+      </aside>
+    );
+  }
+
   return (
     <aside className="grid gap-3.5 sm:grid-cols-2 lg:block lg:space-y-3.5">
       <InfoPanel className="sm:col-span-2 lg:col-span-1">
@@ -936,7 +1113,7 @@ function PartnerGuidance() {
               />
               <GuideItem
                 icon={<ShieldCheck className="h-4 w-4 text-slate-400" />}
-                text="Optional verification documents"
+                text="Verification documents"
               />
             </ul>
           </div>
@@ -1051,35 +1228,45 @@ function ListingRow({ property }: { property: OnboardingProperty }) {
   const status = statusDetails(property);
 
   return (
-    <article className="flex flex-col gap-3 rounded-xl border border-slate-200 p-3.5 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex min-w-0 flex-1 items-center gap-3">
-        <div className="h-12 w-16 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={property.coverImageUrl || "/balmoral_hotel.png"}
-            alt={`${property.name} property cover`}
-            className="h-full w-full object-cover"
-          />
+    <article className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200/90 bg-[#FCFBF8]/60 p-3.5 transition hover:border-slate-300">
+      <div className="flex min-w-0 items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <div className="grid h-12 w-14 shrink-0 place-items-center overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+            {property.coverImageUrl ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={property.coverImageUrl}
+                alt={`${property.name} property cover`}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <Building2 className="h-5 w-5 text-slate-400" />
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <h4 className="truncate text-sm font-bold text-[var(--hk-ink)]">
+              {property.name}
+            </h4>
+            <p className="mt-0.5 truncate text-xs text-[var(--hk-muted)]">
+              {locationLabel(property)}
+            </p>
+          </div>
         </div>
-        <div className="min-w-0 flex-1">
-          <h4 className="truncate text-sm font-bold text-[var(--hk-ink)]">
-            {property.name}
-          </h4>
-          <p className="mt-0.5 truncate text-xs text-[var(--hk-muted)]">
-            {locationLabel(property)}
-          </p>
-        </div>
-      </div>
 
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 sm:justify-end">
         <span
-          className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${status.tone}`}
+          className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${status.tone}`}
         >
           {status.label}
         </span>
+      </div>
+
+      <div className="flex items-center justify-between gap-2 border-t border-slate-200/70 pt-2.5">
+        <span className="text-[11px] font-medium text-[var(--hk-muted)]">
+          {savedLabel(property.updatedAt)}
+        </span>
         <Link
           href={status.href}
-          className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-[var(--hk-primary)] hover:text-[var(--hk-gold-strong)]"
+          className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-xs font-bold text-[var(--hk-primary)] transition hover:text-[var(--hk-gold-strong)]"
         >
           <span>{status.action}</span>
           <ArrowRight className="h-3.5 w-3.5" />
@@ -1091,11 +1278,7 @@ function ListingRow({ property }: { property: OnboardingProperty }) {
 
 function ListingHubSkeleton() {
   return (
-    <div
-      aria-busy="true"
-      aria-live="polite"
-      className="space-y-4"
-    >
+    <div aria-busy="true" aria-live="polite" className="space-y-4">
       <span className="sr-only">Loading your listings</span>
       <div className="rounded-2xl border border-[var(--hk-border)] bg-white p-4 shadow-[var(--hk-shadow-soft)]">
         <div className="h-4 w-40 animate-pulse rounded bg-slate-200" />

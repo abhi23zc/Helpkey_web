@@ -115,6 +115,13 @@ const coreAdminNav = [
     disabled: false,
   },
   {
+    href: "/admin/cancellation-templates",
+    label: "Cancellation Policy",
+    icon: CalendarDays,
+    exact: false,
+    disabled: false,
+  },
+  {
     href: "/admin/users",
     label: "Users",
     icon: Users,

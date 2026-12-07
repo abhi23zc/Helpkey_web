@@ -9,7 +9,7 @@ import { publicMediaUrl } from "@/lib/r2";
 export type ImageVariantName = "thumb" | "card" | "large";
 export type ImageVariant = { objectKey: string; width: number; height: number; byteSize: number; mimeType: "image/webp" };
 export type PublicImageDto = { id: string; imageUrl: string; imageSrcSet: string; width: number; height: number; altText: string };
-export type MediaPublicationInput = { operation: "publish" | "unpublish"; assetType: "property_image" | "review_photo"; assetId: string; sourceCollection: "mediaAssets" | "reviewPhotos"; sourceObjectKey: string; sourceChecksum: string };
+export type MediaPublicationInput = { operation: "publish" | "unpublish"; assetType: "property_image" | "room_video" | "review_photo"; assetId: string; sourceCollection: "mediaAssets" | "reviewPhotos"; sourceObjectKey: string; sourceChecksum: string };
 
 const variantNames: ImageVariantName[] = ["thumb", "card", "large"];
 

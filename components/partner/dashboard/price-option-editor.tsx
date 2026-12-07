@@ -1,5 +1,6 @@
 "use client";
 
+import { CancellationPolicyEditor } from "@/components/booking/cancellation-policy-editor";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronDown, Clock3, Edit3, Info, Moon, Plus } from "lucide-react";
 import { DurationPriceEditor } from "@/components/partner/duration-price-editor";
@@ -27,6 +28,7 @@ export function PriceOptionEditor({
   selectedRate: rate,
   selection,
   hourlyEnabled,
+  canAddPrices,
   onPricingReload,
   selectRate,
   saving,
@@ -38,6 +40,7 @@ export function PriceOptionEditor({
 }: {
   selection: string;
   hourlyEnabled: boolean;
+  canAddPrices: boolean;
   onPricingReload: () => void;
   propertyId: string;
   roomTypeId: string;
@@ -78,15 +81,7 @@ export function PriceOptionEditor({
   }));
   const [localPolicies, setLocalPolicies] = useState(policies);
   const [creatingPolicy, setCreatingPolicy] = useState(false);
-  const [savingPolicy, setSavingPolicy] = useState(false);
-  const policyBusy = useRef(false);
-  const [policyDraft, setPolicyDraft] = useState({
-    name: "",
-    description: "",
-    refundableUntilHours: "24",
-    cancellationFeePercent: "100",
-  });
-  const [policyError, setPolicyError] = useState("");
+
   const [enableHourly, setEnableHourly] = useState(false);
   const [baseline, setBaseline] = useState(JSON.stringify(form));
   const dirty = JSON.stringify(form) !== baseline;
@@ -431,18 +426,18 @@ export function PriceOptionEditor({
                 ) : (
                   <div className="flex flex-col gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-3.5">
                     <p className="text-xs text-slate-500 leading-relaxed">
-                      {isHourlyCard
+                      {!canAddPrices ? "You can add room prices after Helpkey approves your hotel." : isHourlyCard
                         ? "Offer 2h, 4h, or 6h daytime stays to capture transit and day-use guests."
                         : "Set a base nightly rate, stay limits, and cancellation policy."}
                     </p>
-                    <button
+                    {canAddPrices && <button
                       type="button"
                       className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-xl bg-[#061224] px-4 text-xs font-bold text-white shadow-xs hover:bg-[#0c1f3b] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c] transition-all cursor-pointer"
                       onClick={() => switchOption(`new-${mode}`)}
                     >
                       <Plus className="h-3.5 w-3.5 text-[#c89b3c]" />
                       Set up {mode} stays
-                    </button>
+                    </button>}
                   </div>
                 )}
               </section>
@@ -590,99 +585,23 @@ export function PriceOptionEditor({
               <button
                 type="button"
                 className="text-sm underline"
-                disabled={savingPolicy}
                 onClick={() => setCreatingPolicy(!creatingPolicy)}
               >
                 Create a cancellation policy
               </button>
               {creatingPolicy && (
-                <div className="space-y-3 rounded-xl bg-slate-50 p-3">
-                  {(
-                    [
-                      ["name", "Policy name"],
-                      ["description", "Describe the cancellation terms"],
-                      [
-                        "refundableUntilHours",
-                        "Free cancellation until (hours before check-in)",
-                      ],
-                      [
-                        "cancellationFeePercent",
-                        "Cancellation fee after that (%)",
-                      ],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <label key={key} className="block text-xs font-semibold">
-                      {label}
-                      <input
-                        className={inputClass}
-                        type={
-                          key === "refundableUntilHours" ||
-                          key === "cancellationFeePercent"
-                            ? "number"
-                            : "text"
-                        }
-                        disabled={savingPolicy}
-                        value={policyDraft[key]}
-                        onChange={(e) =>
-                          setPolicyDraft((current) => ({
-                            ...current,
-                            [key]: e.target.value,
-                          }))
-                        }
-                      />
-                    </label>
-                  ))}
-                  {policyError && (
-                    <p role="alert" className="text-xs text-rose-700">
-                      {policyError}
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    className="rounded-lg bg-[#092442] px-3 py-2 text-xs font-semibold text-white disabled:cursor-wait disabled:opacity-60"
-                    disabled={savingPolicy}
-                    aria-busy={savingPolicy}
-                    onClick={async () => {
-                      if (policyBusy.current) return;
-                      policyBusy.current = true;
-                      setSavingPolicy(true);
-                      try {
-                        setPolicyError("");
-                        const result = await requestJson<{
-                          policy: ListingResponse["policies"][number];
-                        }>(
-                          `/api/partner/properties/${propertyId}/cancellation-policies`,
-                          {
-                            ...policyDraft,
-                            refundableUntilHours: Number(
-                              policyDraft.refundableUntilHours,
-                            ),
-                            cancellationFeePercent: Number(
-                              policyDraft.cancellationFeePercent,
-                            ),
-                          },
-                          "POST",
-                        );
-                        setLocalPolicies((current) => [
-                          ...current,
-                          result.policy,
-                        ]);
-                        update("policy", result.policy.id);
-                        setCreatingPolicy(false);
-                        onPricingReload();
-                      } catch {
-                        setPolicyError(
-                          "Check the policy name, description (at least 10 characters), hours and fee, then try again.",
-                        );
-                      } finally {
-                        policyBusy.current = false;
-                        setSavingPolicy(false);
-                      }
-                    }}
-                  >
-                    {savingPolicy ? "Saving policy…" : "Save policy"}
-                  </button>
-                </div>
+                <CancellationPolicyEditor
+                  templateUrl={`/api/partner/properties/${propertyId}/cancellation-policies`}
+                  onSave={async (input) => {
+                    const result = await requestJson<{ policy: ListingResponse["policies"][number] }>(
+                      `/api/partner/properties/${propertyId}/cancellation-policies`, input, "POST",
+                    );
+                    setLocalPolicies(current => [...current, result.policy]);
+                    update("policy", result.policy.id);
+                    setCreatingPolicy(false);
+                    onPricingReload();
+                  }}
+                />
               )}
               <label className="block text-xs font-semibold text-slate-600">
                 When the guest pays

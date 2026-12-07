@@ -30,7 +30,7 @@ const rate = {
   durationPrices: [],
   cancellationPolicyId: "policy-one",
 };
-async function fixture(page: Page, hourly = false) {
+async function fixture(page: Page, hourly = false, approvalStatus = "approved") {
   let housekeepingStatus = "dirty",
     price = 20000;
   await page.route("**/api/**", async (route) => {
@@ -46,7 +46,7 @@ async function fixture(page: Page, hourly = false) {
             id: "hotel-one",
             name: "First Hotel",
             status: "active",
-            approvalStatus: "approved",
+            approvalStatus,
             isBookable: true,
             timezone: "Asia/Kolkata",
           },
@@ -115,7 +115,7 @@ async function fixture(page: Page, hourly = false) {
           inventoryEngine: "interval_v1",
           bookingModes: ["overnight", "hourly"],
           status: "active",
-          approvalStatus: "approved",
+          approvalStatus,
           currency: "INR",
           amenityIds: [],
           cancellationPolicyIds: [],
@@ -155,6 +155,17 @@ async function fixture(page: Page, hourly = false) {
     await route.fulfill({ json: body });
   });
 }
+test("unapproved hotels can edit existing prices but cannot add another", async ({ page }) => {
+  await fixture(page, false, "pending");
+  await page.goto("/partner/rooms?propertyId=hotel-one&section=types");
+  await page.getByRole("button", { name: "Manage prices", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("You can add room prices after Helpkey approves your hotel.")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Set up hourly stays" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(dialog.getByLabel("Price per room, per night (₹)")).toBeVisible();
+});
+
 for (const width of [390, 768, 1366])
   test(`room calendar and housekeeping at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -630,7 +641,7 @@ for (const width of [390, 768, 1366]) test(`room amenities stay independent and 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await dialog.getByRole("button", { name: "Save amenities", exact: true }).click();
   await expect(dialog.getByRole("status")).toContainText("Room amenities saved.");
-  expect(state.patches.at(-1)).toEqual({ id: "normal", body: { amenityIds: ["catalog-wifi", "Legacy lamp", "bathtub"], customAmenities: [] } });
+  expect(state.patches.at(-1)).toEqual({ id: "normal", body: { amenityIds: ["catalog-wifi", "Legacy lamp", "bathtub"], customAmenities: [], customAmenityCategories: {} } });
   expect(state.rooms.find(item => item.id === "standard")?.amenityIds).toEqual([]);
   await dialog.getByRole("button", { name: "Close panel" }).click();
   await page.reload();
@@ -782,6 +793,22 @@ test("custom room amenities can be added, saved and removed", async ({ page }) =
   await page.getByRole("button", { name: "Amenities for Standard", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Edit Standard", exact: true });
   const input = dialog.getByLabel("Custom amenity name");
+  const category = dialog.getByRole("combobox", { name: "Category", exact: true });
+  await category.click();
+  await expect(dialog.getByRole("listbox", { name: "Categories" })).toBeInViewport();
+  await expect.poll(() => dialog.getByRole("listbox", { name: "Categories" }).evaluate(element => {
+    const menu = element.parentElement!.getBoundingClientRect();
+    return menu.top >= 0 && menu.bottom <= window.innerHeight;
+  })).toBe(true);
+  await category.fill("no matching category");
+  await expect(dialog.getByRole("option", { name: "Create category “no matching category”" })).toBeVisible();
+  await category.fill("comf");
+  await expect(dialog.getByRole("listbox", { name: "Categories" }).getByRole("option")).toHaveCount(2);
+  await category.press("Enter");
+  await expect(category).toHaveValue("Comfort");
+  await category.click();
+  await category.press("Escape");
+  await expect(category).toHaveValue("Comfort");
   await input.fill("  Window seat  ");
   await input.press("Enter");
   await expect(dialog.getByRole("list", { name: "Custom amenities" })).toContainText("Window seat");
@@ -790,10 +817,23 @@ test("custom room amenities can be added, saved and removed", async ({ page }) =
   await expect(dialog.getByRole("alert")).toContainText("already");
   await dialog.getByRole("button", { name: "Save amenities" }).click();
   await expect(dialog.getByRole("status").filter({ hasText: "Room amenities saved." })).toBeVisible();
-  expect(state.patches.at(-1)?.body).toMatchObject({ amenityIds: [], customAmenities: ["Window seat"] });
+  expect(state.patches.at(-1)?.body).toMatchObject({ amenityIds: [], customAmenities: ["Window seat"], customAmenityCategories: { "Window seat": "Comfort" } });
   await dialog.getByRole("button", { name: "Close panel" }).click();
   await page.getByRole("button", { name: "Amenities for Standard", exact: true }).click();
   await expect(dialog.getByRole("list", { name: "Custom amenities" })).toContainText("Window seat");
+  await expect(dialog.getByLabel("Category for Window seat")).toHaveValue("Comfort");
+  await category.click();
+  await category.fill("Wellness");
+  await category.press("Enter");
+  await expect(category).toHaveValue("Wellness");
+  await input.fill("Yoga mat");
+  await dialog.getByRole("button", { name: "Add amenity" }).click();
+  await dialog.getByRole("button", { name: "Save amenities" }).click();
+  expect(state.patches.at(-1)?.body).toMatchObject({ customAmenityCategories: { "Window seat": "Comfort", "Yoga mat": "Wellness" } });
+  await dialog.getByRole("button", { name: "Close panel" }).click();
+  await page.getByRole("button", { name: "Amenities for Standard", exact: true }).click();
+  await expect(dialog.getByLabel("Category for Yoga mat")).toHaveValue("Wellness");
+  await dialog.getByRole("button", { name: "Remove Yoga mat" }).click();
   await dialog.getByRole("button", { name: "Remove Window seat" }).click();
   await dialog.getByRole("button", { name: "Save amenities" }).click();
   expect(state.patches.at(-1)?.body).toMatchObject({ customAmenities: [] });
@@ -803,6 +843,8 @@ test("upload room and bathroom photos from the room editor", async ({ page }) =>
   await page.setViewportSize({ width: 390, height: 900 });
   await amenitiesFixture(page);
   const uploads: Array<{ category: string; roomTypeId: string }> = [];
+  let finishFirstPhoto!: () => void;
+  const firstPhotoGate = new Promise<void>(resolve => { finishFirstPhoto = resolve; });
   await page.route("**/api/partner/properties/hotel-one/media/upload-url", async route => {
     const body = route.request().postDataJSON();
     uploads.push(body);
@@ -810,6 +852,7 @@ test("upload room and bathroom photos from the room editor", async ({ page }) =>
   });
   await page.route("**/mock-storage", route => route.fulfill({ status: 200, body: "" }));
   await page.route("**/api/partner/properties/hotel-one/media/finalize", async route => {
+    if (uploads.length === 1) await firstPhotoGate;
     const id = `photo-${uploads.length}`;
     await route.fulfill({ json: { mediaId: id, media: { id, kind: "property_image", category: uploads.at(-1)?.category, roomTypeId: "standard", fileName: "room.jpg", altText: "", moderationStatus: "pending", isCover: false, imageUrl: "/photo.jpg" } } });
   });
@@ -820,22 +863,41 @@ test("upload room and bathroom photos from the room editor", async ({ page }) =>
   await expect(dialog.getByRole("alert")).toContainText("Choose a JPG, PNG, or WebP");
   expect(uploads).toHaveLength(0);
   await dialog.getByLabel("Choose room photos").setInputFiles({ name: "bedroom.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
+  await expect(dialog.getByRole("status").filter({ hasText: "Saving photo" })).toBeVisible();
+  await expect(dialog.getByLabel("Choose room photos")).toBeDisabled();
+  finishFirstPhoto();
   await expect(dialog.getByText(/photo uploaded and assigned/)).toBeVisible();
   expect(uploads[0]).toMatchObject({ category: "room", roomTypeId: "standard" });
   const bedrooms = dialog.getByRole("region", { name: "Room / bedroom" });
   await expect(bedrooms.getByRole("checkbox")).toBeChecked();
   await expect(bedrooms.getByText("Pending review")).toBeVisible();
-  await expect(bedrooms.getByText("Photo type assigned to Standard")).toBeVisible();
-  await expect(dialog.getByLabel("Photo type")).toHaveValue("bathroom");
-  await expect(dialog.getByLabel("Photo type").locator('option[value="room"]')).toHaveCount(0);
+  await expect(dialog.getByLabel("Photo type")).toHaveValue("room");
+  await expect(dialog.getByLabel("Photo type").locator('option[value="room"]')).toHaveCount(1);
+  await dialog.getByLabel("Photo type").selectOption("bathroom");
   await dialog.getByLabel("Choose room photos").setInputFiles({ name: "bathroom.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
   await expect.poll(() => uploads.length).toBe(2);
   await expect(dialog.getByText(/photo uploaded and assigned/)).toBeVisible();
   expect(uploads[1]).toMatchObject({ category: "bathroom", roomTypeId: "standard" });
   await expect(dialog.getByRole("checkbox")).toHaveCount(2);
   await expect(dialog.getByRole("region", { name: "Bathroom" }).getByRole("checkbox")).toBeChecked();
-  await expect(dialog.getByLabel("Photo type")).toHaveCount(0);
-  await expect(dialog.getByText(/Bedroom and bathroom photos have been uploaded/)).toBeVisible();
+  await expect(dialog.getByLabel("Photo type")).toBeVisible();
+  await dialog.getByLabel("Photo type").selectOption("room");
+  await dialog.getByLabel("Choose room photos").setInputFiles({ name: "bedroom-2.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
+  await expect.poll(() => uploads.length).toBe(3);
+  await expect(dialog.getByRole("checkbox")).toHaveCount(3);
+  const mutations: Array<{ method: string; body: unknown }> = [];
+  await page.route("**/api/partner/properties/hotel-one/media/photo-1", async route => {
+    mutations.push({ method: route.request().method(), body: route.request().postDataJSON() });
+    await route.fulfill({ json: { ok: true, coverMediaId: null } });
+  });
+  await bedrooms.getByLabel("Category for room.jpg").first().selectOption("bathroom");
+  await expect(dialog.getByText("Photo category updated.")).toBeVisible();
+  expect(mutations[0]).toMatchObject({ method: "PATCH", body: { category: "bathroom" } });
+  page.once("dialog", confirmation => confirmation.accept());
+  await dialog.getByRole("region", { name: "Bathroom" }).getByRole("button", { name: "Delete photo" }).first().click();
+  await expect(dialog.getByText("Photo deleted.")).toBeVisible();
+  expect(mutations[1]?.method).toBe("DELETE");
+  await expect(dialog.getByRole("checkbox")).toHaveCount(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 

@@ -14,7 +14,7 @@ import {
   ImageIcon,
   Loader2,
   MapPin,
-  Sparkles,
+  RefreshCw,
   Upload,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api/client";
@@ -80,10 +80,11 @@ export function FirstActivation({
     "listing",
   );
 
-  const checks = marketplace.checks ?? [];
+  const approved = marketplace.approvalStatus === "approved";
+  const checks = (marketplace.checks ?? []).filter(check => approved || check.id !== "rates");
   const own = checks.filter((check) => !check.id.startsWith("photo:"));
   const photos = checks.filter((check) => check.id.startsWith("photo:"));
-  const approved = marketplace.approvalStatus === "approved";
+  const preliminary = listing.property?.reviewStage === "preliminary" && marketplace.approvalStatus === "pending";
   const needsChanges = ["changes_requested", "rejected"].includes(
     marketplace.approvalStatus ?? "",
   );
@@ -172,7 +173,7 @@ export function FirstActivation({
     : needsChanges
       ? marketplace.rejectionReason ||
         "Review the requested updates and resubmit your listing."
-      : "Complete your mandatory setup below while Helpkey reviews your listing.";
+      : preliminary ? "Complete your listing, then submit it for final review." : "Complete your mandatory setup below while Helpkey reviews your listing.";
 
   const statusBadge = approved ? (
     <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700">
@@ -187,7 +188,7 @@ export function FirstActivation({
   ) : marketplace.approvalStatus === "pending" ? (
     <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-800">
       <Clock3 className="h-3.5 w-3.5" />
-      Waiting for review
+      {preliminary ? "Setup in progress" : "Waiting for review"}
     </span>
   ) : (
     <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700">
@@ -407,7 +408,7 @@ export function FirstActivation({
                   ? "Approved"
                   : needsChanges
                     ? "Changes requested"
-                    : marketplace.approvalStatus === "pending"
+                    : preliminary ? "Setup incomplete" : marketplace.approvalStatus === "pending"
                       ? "Waiting for review"
                       : "Not submitted"}
               </span>
@@ -432,7 +433,7 @@ export function FirstActivation({
                       : needsChanges
                         ? marketplace.rejectionReason ||
                           "Review your listing and resubmit it."
-                        : marketplace.approvalStatus === "pending"
+                        : preliminary ? "Complete your listing and submit it for final review" : marketplace.approvalStatus === "pending"
                           ? "Waiting for Helpkey review"
                           : "Submit your listing for Helpkey review"}
                   </p>
@@ -642,12 +643,12 @@ export function FirstActivation({
                     </p>
                   ) : (
                     <p className="text-xs font-semibold text-amber-700">
-                      Add rooms &amp; rates
+                      {approved ? "Add rooms & rates" : "Pricing available after approval"}
                     </p>
                   )}
                 </div>
 
-                {startingPrice === null &&
+                {approved && startingPrice === null &&
                 (status.permissions ?? []).includes("rooms.manage") ? (
                   <Link
                     href={roomsHref}
@@ -668,9 +669,9 @@ export function FirstActivation({
               </div>
 
               <p className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#C89B3C]" />
+                <RefreshCw className="h-3.5 w-3.5 shrink-0 text-[#C89B3C]" />
                 <span>
-                  This preview updates as you complete rooms, rates, and photos.
+                  This preview updates as you complete your listing.
                 </span>
               </p>
             </div>

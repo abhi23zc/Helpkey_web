@@ -111,11 +111,13 @@ export function OverviewTab({ data, busy, mutate }: { data: PropertyDetail; busy
       <Card title="Property" action={!editing && <Button onClick={() => setEditing(true)}>Edit details</Button>}>
         <Facts>
           <Fact label="Type">{label(String(property.propertyType ?? ""))}</Fact>
+          <Fact label="Review stage">{property.reviewStage === "preliminary" ? "Preliminary — owner is completing dashboard setup" : property.reviewStage === "final" ? "Ready for final review" : "Existing submission"}</Fact>
           <Fact label="Total rooms">{property.totalPhysicalRooms}</Fact>
+          <Fact label="Number of floors">{property.floors}</Fact>
           <Fact label="Check-in and check-out">{times}</Fact>
           <Fact label="Booking type">{bookingModesLabel(property.bookingModes)}</Fact>
-          <Fact label="Public phone">{textValue(property.publicPhone)}</Fact>
-          <Fact label="Public email">{textValue(property.publicEmail)}</Fact>
+          <Fact label="Guest-facing phone">{textValue(property.publicPhone)}</Fact>
+          <Fact label="Guest-facing email">{textValue(property.publicEmail)}</Fact>
         </Facts>
         <Description text={String(property.description ?? "")} />
         {editing && <EditListingForm key={String(property.updatedAt)} property={property} busy={busy} mutate={mutate} onDone={() => setEditing(false)} />}
@@ -123,8 +125,8 @@ export function OverviewTab({ data, busy, mutate }: { data: PropertyDetail; busy
 
       <Card title="Partner & business">
         <Facts>
-          <Fact label="Verification contact phone">{textValue(verificationContact?.verificationPhone)}</Fact>
-          <Fact label="Verification contact email">{textValue(verificationContact?.verificationEmail)}</Fact>
+          <Fact label="Private verification phone (owner or manager)">{textValue(verificationContact?.verificationPhone)}</Fact>
+          <Fact label="Private verification email (owner or manager)">{textValue(verificationContact?.verificationEmail)}</Fact>
           <Fact label="Owner name">{textValue(owner?.fullName)}</Fact>
           <Fact label="Owner phone">{textValue(owner?.phoneNumber)}</Fact>
           <Fact label="Owner email">{textValue(owner?.email)}</Fact>
@@ -183,7 +185,7 @@ function ReviewControls({ asset, type, busy, mutate }: { asset: AdminRecord; typ
   const status = asset.moderationStatus ?? asset.status;
   const publishing = ["queued", "processing", "unpublishing"].includes(asset.publicationStatus ?? "");
   const retry = type === "media" && asset.publicationStatus === "failed";
-  const noun = type === "media" ? "Photo" : "Document";
+  const noun = type === "media" ? asset.kind === "room_video" ? "Video" : "Photo" : "Document";
   const path = `/assets/${type}/${asset.id}/review`;
   const reasonId = `reject-reason-${asset.id}`;
 
@@ -274,9 +276,11 @@ export function PhotosTab({ data, urls, busy, mutate, filter, onFilter }: { data
   const [approvingAll, setApprovingAll] = useState(false);
   const roomNames = Object.fromEntries(data.roomTypes.map(room => [room.id, textValue(room.name) ?? "Room"]));
   const statusOf = (asset: AdminRecord) => asset.moderationStatus ?? asset.status;
-  const counts: Record<string, number> = { all: data.media.length, pending: 0, approved: 0, rejected: 0 };
-  data.media.forEach(asset => { const key = String(statusOf(asset)); if (key in counts) counts[key] += 1; });
-  const shown = data.media.filter(asset => filter === "all" || statusOf(asset) === filter);
+  const photos = data.media.filter(asset => asset.kind !== "room_video");
+  const videos = data.media.filter(asset => asset.kind === "room_video");
+  const counts: Record<string, number> = { all: photos.length, pending: 0, approved: 0, rejected: 0 };
+  photos.forEach(asset => { const key = String(statusOf(asset)); if (key in counts) counts[key] += 1; });
+  const shown = photos.filter(asset => filter === "all" || statusOf(asset) === filter);
 
   async function approveAll() {
     if (approvingAll || counts.pending === 0) return;
@@ -325,10 +329,11 @@ export function PhotosTab({ data, urls, busy, mutate, filter, onFilter }: { data
           {shown.map(asset => <PhotoCard key={asset.id} asset={asset} url={urls[asset.id]} roomName={asset.roomTypeId ? roomNames[asset.roomTypeId] : undefined} isCover={data.property.coverMediaId === asset.id} busy={busy} mutate={mutate} />)}
         </div>
       ) : (
-        <EmptyState title={data.media.length ? "No photos in this view" : "No photos uploaded yet"}>
-          {data.media.length ? "Pick another filter to see the rest." : "The partner hasn’t uploaded any photos. Request changes if the listing is waiting on review."}
+        <EmptyState title={photos.length ? "No photos in this view" : "No photos uploaded yet"}>
+          {photos.length ? "Pick another filter to see the rest." : "The partner hasn’t uploaded any photos. Request changes if the listing is waiting on review."}
         </EmptyState>
       )}
+      {videos.length > 0 && <section className="space-y-3"><h3 className="text-base font-bold">Room videos</h3><div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">{videos.map(asset => <article key={asset.id} className="overflow-hidden rounded-2xl border border-line bg-white"><div className="aspect-video bg-slate-100">{urls[asset.id] ? <video className="h-full w-full" controls preload="none" src={urls[asset.id]} /> : <p className="p-4 text-xs">Preview unavailable. Refresh preview links.</p>}</div><div className="p-4"><h4 className="font-semibold">{asset.roomTypeId ? roomNames[asset.roomTypeId] ?? "Room" : "Room"} video</h4>{urls[asset.id] && <a className="block py-2 text-xs underline" href={urls[asset.id]} target="_blank" rel="noreferrer">Open original video</a>}<StatusChip value={asset.moderationStatus ?? asset.status} /><RejectionNote asset={asset} /><PublishingNote asset={asset} /><div className="mt-3"><ReviewControls asset={asset} type="media" busy={busy} mutate={mutate} /></div></div></article>)}</div></section>}
     </div>
   );
 }

@@ -42,7 +42,6 @@ import {
   labels,
 } from "./fields";
 import { SummaryApplicability } from "./applicability";
-import { OwnerFinanceSummary } from "./owner-summary";
 
 const button =
   "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600 disabled:cursor-not-allowed disabled:opacity-50";
@@ -103,6 +102,17 @@ const sections = [
 function fieldInScope(key: Field, propertyId: string | null, owner: boolean) {
   if (key === "globalGstRules" || key === "globalGstEnabled") return !propertyId;
   if (key === "sellerTaxIdentity") return Boolean(propertyId) && !owner;
+  if (
+    owner &&
+    [
+      "commissionEnabled",
+      "paymentPolicyEnabled",
+      "duesEnforcementEnabled",
+      "settlementChargesEnabled",
+    ].includes(key)
+  ) {
+    return false;
+  }
   return Boolean(propertyId) || !["hotelGstEnabled", "duesEnforcementEnabled", "paymentPolicyEnabled"].includes(key);
 }
 const hints: Partial<Record<Field, string>> = {
@@ -1005,7 +1015,6 @@ function FinanceWorkspaceContent({
       {data && (
         <>
           <div inert={Boolean(editingSection)} aria-hidden={editingSection ? true : undefined} className="space-y-4">
-          {owner && <OwnerFinanceSummary data={data} />}
           {propertyId && !owner && (
             <p className="text-xs leading-5 text-slate-500">
               Inherited values follow future global updates. Hotel overrides
@@ -1031,11 +1040,30 @@ function FinanceWorkspaceContent({
               const commissionDisabledForOwner =
                 owner && section.id === "commission" && data.effective.commissionEnabled === false;
               const visible = commissionDisabledForOwner
-                ? (["commissionEnabled"] as Field[])
-                : section.fields.filter(
-                    (key) =>
-                      fieldInScope(key, propertyId, owner) && (activeField(key, values as Policy) || !!fieldErrors[key]),
-                  );
+                ? ([] as Field[])
+                : section.fields.filter((key) => {
+                    if (!fieldInScope(key, propertyId, owner)) return false;
+                    if (!activeField(key, values as Policy) && !fieldErrors[key]) return false;
+                    if (!owner) return true;
+                    if (
+                      key === "marketplaceCommission" ||
+                      key === "directCommission" ||
+                      key === "walkInCommission"
+                    ) {
+                      return data.effective[key] === true;
+                    }
+                    if (key === "duesLimit" || key === "duesGraceDays") {
+                      return data.effective.duesEnforcementEnabled === true;
+                    }
+                    if (key === "duesWarningPaise") return false;
+                    if (key === "statutoryRules") {
+                      return data.effective.statutoryRules !== undefined;
+                    }
+                    return true;
+                  });
+              const firstOwnerChannelField = owner && section.id === "commission"
+                ? visible.find((k) => k === "marketplaceCommission" || k === "directCommission" || k === "walkInCommission")
+                : undefined;
               return (
                 <article
                   className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs"
@@ -1061,10 +1089,9 @@ function FinanceWorkspaceContent({
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
-                      {owner && propertyId && terms && (
-                        <p className="rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600">
-                          {terms.source === "hotel" ? "Set by Helpkey for this hotel" : "Set by Helpkey globally"}
-                          {terms.publishedAt ? ` · Published ${new Date(terms.publishedAt).toLocaleDateString("en-IN")}` : ""}
+                      {owner && propertyId && terms?.source === "hotel" && (
+                        <p className="rounded-lg border border-[#e9ddc1] bg-[#fbf5e8] px-2.5 py-1 text-xs font-semibold text-[#805b18]">
+                          Hotel-specific terms
                         </p>
                       )}
                       {!owner && (
@@ -1111,9 +1138,9 @@ function FinanceWorkspaceContent({
                       return (
                         <Fragment key={key}>
                           {((section.id === "payouts" && (key === "payoutDelayDays" || key === "duesLimit")) ||
-                            (owner && section.id === "commission" && key === "marketplaceCommission")) && (
+                            (owner && section.id === "commission" && key === firstOwnerChannelField)) && (
                               <div className="bg-slate-50/80 px-5 py-2 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500 sm:px-6">
-                                {key === "marketplaceCommission" ? "By booking channel"
+                                {key === firstOwnerChannelField ? "By booking channel"
                                   : key === "duesLimit" ? "Hotel dues" : "Payout rules"}
                               </div>
                             )}
@@ -1130,21 +1157,25 @@ function FinanceWorkspaceContent({
                                 headingClassName={owner ? "text-sm font-medium text-slate-700" : "text-sm font-semibold text-[#061224]"}
                                 owner={owner}
                               />
-                              {propertyId && (!owner || (source !== "unconfigured" && (!isBooleanField(key) || source === "overridden"))) && (
+                              {propertyId && (!owner ? (
                                 <div>
                                   {source === "overridden" ? (
                                     <span className="inline-flex items-center rounded-md border border-[#e9ddc1] bg-[#fbf5e8] px-2 py-0.5 text-[11px] font-semibold text-[#805b18]">
-                                      {owner ? "Hotel-specific term" : "Hotel override"}
+                                      Hotel override
                                     </span>
                                   ) : (
                                     <p className="text-xs text-slate-500">
-                                      {source === "inherited"
-                                        ? owner ? "Standard Helpkey term" : "Using global settings"
-                                        : "Not configured"}
+                                      {source === "inherited" ? "Using global settings" : "Not configured"}
                                     </p>
                                   )}
                                 </div>
-                              )}
+                              ) : source === "overridden" ? (
+                                <div>
+                                  <span className="inline-flex items-center rounded-md border border-[#e9ddc1] bg-[#fbf5e8] px-2 py-0.5 text-[11px] font-semibold text-[#805b18]">
+                                    Hotel-specific term
+                                  </span>
+                                </div>
+                              ) : null)}
                               {!activeField(key, values as Policy) && (
                                 <p className="text-xs text-amber-800">
                                   Inactive — complete or remove this draft setting
@@ -1181,39 +1212,53 @@ function FinanceWorkspaceContent({
                                   ))}
                                 </ul>
                               ) : settlementRules ? (
-                                <ul className="grid gap-2.5 sm:grid-cols-3">
-                                  {Object.entries(settlementRules).map(([ruleKey, rule]) => {
-                                    const ruleLabel =
-                                      ruleKey === "commissionTax"
-                                        ? "Commission tax"
-                                        : ruleKey === "gatewayFees"
-                                          ? "Gateway fees"
-                                          : "Other adjustments";
-                                    const c = rule.calculation;
-                                    const baseLabels = {
-                                      commission: "calculated commission",
-                                      eligible_pre_tax: "eligible hotel charges before tax",
-                                      online_collections: "verified online collections",
-                                    };
-                                    const summary =
-                                      c.type === "not_applicable"
-                                        ? "Does not apply"
-                                        : c.type === "manual_review"
-                                          ? "Needs Helpkey review"
-                                          : c.type === "fixed"
-                                            ? `₹${c.amountPaise / 100} per booking`
-                                            : `${c.basisPoints / 100}% of ${baseLabels[c.base]}`;
+                                (() => {
+                                  const activeRules = Object.entries(settlementRules).filter(
+                                    ([, rule]) => rule.calculation.type !== "not_applicable",
+                                  );
+                                  if (activeRules.length === 0) {
                                     return (
-                                      <li
-                                        key={ruleKey}
-                                        className="rounded-xl border border-slate-200/80 bg-slate-50/60 px-3.5 py-2.5"
-                                      >
-                                        <p className="text-xs font-semibold text-[#061224]">{ruleLabel}</p>
-                                        <p className="mt-0.5 text-xs text-slate-600">{summary}</p>
-                                      </li>
+                                      <p className="text-sm text-slate-500">
+                                        No settlement deductions apply.
+                                      </p>
                                     );
-                                  })}
-                                </ul>
+                                  }
+                                  return (
+                                    <ul className="grid gap-2.5 sm:grid-cols-2">
+                                      {activeRules.map(([ruleKey, rule]) => {
+                                        const ruleLabel =
+                                          ruleKey === "commissionTax"
+                                            ? "Commission tax"
+                                            : ruleKey === "gatewayFees"
+                                              ? "Gateway fees"
+                                              : "Other adjustments";
+                                        const c = rule.calculation;
+                                        const baseLabels = {
+                                          commission: "calculated commission",
+                                          eligible_pre_tax: "eligible hotel charges before tax",
+                                          online_collections: "verified online collections",
+                                        };
+                                        const summary =
+                                          c.type === "not_applicable"
+                                            ? "Does not apply"
+                                            : c.type === "manual_review"
+                                              ? "Needs Helpkey review"
+                                              : c.type === "fixed"
+                                                ? `₹${c.amountPaise / 100} per booking`
+                                                : `${c.basisPoints / 100}% of ${baseLabels[c.base]}`;
+                                        return (
+                                          <li
+                                            key={ruleKey}
+                                            className="rounded-xl border border-slate-200/80 bg-slate-50/60 px-3.5 py-2.5"
+                                          >
+                                            <p className="text-xs font-semibold text-[#061224]">{ruleLabel}</p>
+                                            <p className="mt-0.5 text-xs text-slate-600">{summary}</p>
+                                          </li>
+                                        );
+                                      })}
+                                    </ul>
+                                  );
+                                })()
                               ) : (
                                 <p
                                   className={`break-words text-sm tabular-nums ${
@@ -1568,61 +1613,58 @@ function FinanceWorkspaceContent({
               </div>
             </div>
           )}
-          <details className="rounded-2xl border border-slate-200/80 bg-white px-5 py-4 shadow-2xs">
-            <summary className={disclosure}>
-              <span className="flex items-center gap-2 text-[#061224]">
-                <Info className="size-4 text-[#c89b3c]" aria-hidden="true" />
-                How these settings work
-              </span>
-              <ChevronDown className="size-4 text-slate-400" aria-hidden="true" />
-            </summary>
-            <div className="mt-4 space-y-3 text-sm leading-6 text-slate-600">
-              <p>
-                Commission applies to eligible charges before guest taxes.
-                Commission tax, statutory deductions, and payment fees are
-                reviewed in the payout workflow.
-              </p>
-              <p>
-                Guest payment enforcement applies to new marketplace bookings
-                and uses the configured hotel advance; existing bookings retain
-                their saved terms.
-              </p>
-              {!owner && (
+          {owner ? (
+            <p className="px-1 text-xs text-slate-500">
+              If any term in your commercial agreement looks incorrect,{" "}
+              <Link
+                href="/help"
+                className="font-semibold text-[#061224] underline decoration-[#c89b3c] underline-offset-2 hover:text-[#805b18]"
+              >
+                contact Helpkey support
+              </Link>
+              .
+            </p>
+          ) : (
+            <details className="rounded-2xl border border-slate-200/80 bg-white px-5 py-4 shadow-2xs">
+              <summary className={disclosure}>
+                <span className="flex items-center gap-2 text-[#061224]">
+                  <Info className="size-4 text-[#c89b3c]" aria-hidden="true" />
+                  How these settings work
+                </span>
+                <ChevronDown className="size-4 text-slate-400" aria-hidden="true" />
+              </summary>
+              <div className="mt-4 space-y-3 text-sm leading-6 text-slate-600">
+                <p>
+                  Commission applies to eligible charges before guest taxes.
+                  Commission tax, statutory deductions, and payment fees are
+                  reviewed in the payout workflow.
+                </p>
+                <p>
+                  Guest payment enforcement applies to new marketplace bookings
+                  and uses the configured hotel advance; existing bookings retain
+                  their saved terms.
+                </p>
                 <p>
                   Settings stay unconfigured unless explicitly saved. Inactive
                   dependent values are retained and have no effect until their
                   controlling option is enabled.
                 </p>
-              )}
-              {!owner && inactiveStored.length > 0 && (
-                <details>
-                  <summary className="cursor-pointer text-xs font-semibold">
-                    Stored inactive settings · {inactiveStored.length}
-                  </summary>
-                  <div className="mt-2 space-y-2 text-xs">
-                    {inactiveStored.map((key) => (
-                      <p key={key}>
-                        {labels[key]}: {displayValue(key, values[key])} ·
-                        Inactive
-                      </p>
-                    ))}
-                  </div>
-                </details>
-              )}
-              {owner ? (
-                <p className="text-xs text-slate-500">
-                  If any term in your commercial agreement looks incorrect,{" "}
-                  <Link
-                    href="/help"
-                    className="font-semibold text-[#061224] underline decoration-[#c89b3c] underline-offset-2 hover:text-[#805b18]"
-                  >
-                    contact Helpkey support
-                  </Link>
-                  .
-                </p>
-              ) : (
-                <>
-                  <p className="text-xs">
+                {inactiveStored.length > 0 && (
+                  <details>
+                    <summary className="cursor-pointer text-xs font-semibold">
+                      Stored inactive settings · {inactiveStored.length}
+                    </summary>
+                    <div className="mt-2 space-y-2 text-xs">
+                      {inactiveStored.map((key) => (
+                        <p key={key}>
+                          {labels[key]}: {displayValue(key, values[key])} ·
+                          Inactive
+                        </p>
+                      ))}
+                    </div>
+                  </details>
+                )}
+                <p className="text-xs">
                     Limits: money ₹0–₹1 crore; whole days 0–365; commission 0–100%;
                     percentage advance 1–100%; fixed advance at least ₹0.01. Money
                     and percentages support two decimal places.
@@ -1631,10 +1673,9 @@ function FinanceWorkspaceContent({
                     Saved revision {data.revision} · Global revision{" "}
                     {data.globalRevision}
                   </p>
-                </>
-              )}
-            </div>
-          </details>
+              </div>
+            </details>
+          )}
           {!owner && (
             <details
               className="rounded-xl border border-slate-200 bg-white px-5 py-4"

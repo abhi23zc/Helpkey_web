@@ -1,5 +1,6 @@
 "use client";
 
+import { cancellationPolicyText } from "@/lib/booking/cancellation-policy";
 import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
@@ -745,8 +746,7 @@ function Receipt({
                   Cancellation policy: {booking.cancellationPolicy.name}
                 </h3>
                 <p className="mt-1 leading-relaxed text-stone-600">
-                  {booking.cancellationPolicy.description ||
-                    `Cancellation fee: ${booking.cancellationPolicy.cancellationFeePercent}%.`}
+                  {cancellationPolicyText(booking.cancellationPolicy, booking.currency)}
                 </p>
               </section>
             )}

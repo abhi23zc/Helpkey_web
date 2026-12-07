@@ -37,6 +37,7 @@ import {
 import { QRCodeSVG } from "qrcode.react";
 import { apiFetch } from "@/lib/api/client";
 import { queryKeys } from "@/lib/query/keys";
+import { cancellationPolicyText } from "@/lib/booking/cancellation-policy";
 import { formatMoney, cancellationTerms, cancellationLabel } from "@/lib/customer/offer";
 import { EditBooking } from "./edit-booking";
 import { BookingReceiptModal, type BookingReceiptData } from "./booking-receipt-modal";
@@ -45,6 +46,8 @@ import { SiteHeader } from "@/components/shared/site-header";
 
 const HOTEL_FALLBACK =
   "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80";
+
+type CancellationPreview = { token: string; chargePaise: number; onlineRefundPaise: number; propertyPaidPaise: number; separateExtrasRefundPaise: number; currency: string };
 
 type CancellationPolicy = {
   name: string;
@@ -66,6 +69,7 @@ export type CustomerBooking = BookingReceiptData & Partial<StayBookingData> & {
   endAt: string | null;
   timezone: string;
   cancellationPolicy: CancellationPolicy;
+  cancellationStartTimes?: string[];
   bookingStatus: string;
   paymentStatus: string;
   specialRequest?: string | null;
@@ -170,11 +174,11 @@ const statusDetails = (booking: CustomerBooking) => {
       tone: "stone",
     } as const;
   }
-  if (["cancelled", "no_show", "expired"].includes(booking.bookingStatus) && (booking.paymentStatus === "refund_pending" || booking.paymentStatus === "refunded")) {
+  if (["cancelled", "no_show", "expired"].includes(booking.bookingStatus) && booking.paymentStatus === "refund_pending") {
     return {
       title: "Refund in progress",
       badge: "Refund Processing",
-      detail: "The amount is being returned to your original payment method. Typically takes 3–5 working days.",
+      detail: "Your online refund has been requested. Check the payment summary for updates.",
       tone: "stone",
     } as const;
   }
@@ -308,10 +312,12 @@ function getWhatsAppUrl(booking: CustomerBooking) {
 }
 
 export function BookingItineraryPage({ initialBooking }: { initialBooking: CustomerBooking }) {
+  const [nowMs] = useState(() => Date.now());
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [codeCopied, setCodeCopied] = useState(false);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [preview, setPreview] = useState<CancellationPreview | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [calendarMenuOpen, setCalendarMenuOpen] = useState(false);
@@ -360,7 +366,7 @@ export function BookingItineraryPage({ initialBooking }: { initialBooking: Custo
     : null;
 
   const cancellationTermsData =
-    booking.cancellationPolicy && booking.startAt
+    booking.cancellationPolicy && booking.startAt && (booking.cancellationStartTimes?.length ?? 0) <= 1
       ? cancellationTerms(booking.cancellationPolicy as Record<string, unknown>, booking.startAt, undefined, booking.cancellationDeadline)
       : null;
   const freeCancellationBadge = cancellationTermsData
@@ -368,7 +374,8 @@ export function BookingItineraryPage({ initialBooking }: { initialBooking: Custo
     : null;
 
   const isCancellable =
-    ["confirmed", "pending_payment"].includes(booking.bookingStatus);
+    ["confirmed", "pending_payment"].includes(booking.bookingStatus) &&
+    (!booking.startAt || Date.parse(booking.startAt) > nowMs);
 
   const triggerToast = (msg: string) => {
     setToastMessage(msg);
@@ -429,19 +436,36 @@ export function BookingItineraryPage({ initialBooking }: { initialBooking: Custo
     }
   };
 
+  const cancellationUrl = `/api/bookings/${encodeURIComponent(booking.id)}/cancel`;
+  const openCancellation = async () => {
+    setPreview(null);
+    setCancelError(null);
+    setCancelModalOpen(true);
+    try {
+      const result = await apiFetch<{ preview: CancellationPreview }>(cancellationUrl, { cache: "no-store" });
+      setPreview(result.preview);
+    } catch (err) {
+      setCancelError(err instanceof Error ? err.message : "Could not load the cancellation estimate.");
+    }
+  };
+
   const handleConfirmCancel = async () => {
+    if (!preview) return;
     setCancelling(true);
     setCancelError(null);
     try {
-      const res = await fetch(`/api/bookings/${encodeURIComponent(booking.id)}/cancel`, {
+      const res = await fetch(cancellationUrl, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: preview.token }),
       });
-      const data = (await res.json()) as { ok?: boolean; error?: string };
+      const data = (await res.json()) as { ok?: boolean; error?: string; preview?: CancellationPreview };
+      if (res.status === 409 && data.preview) setPreview(data.preview);
       if (!res.ok) {
         throw new Error(data.error || "Unable to cancel booking.");
       }
       setCancelModalOpen(false);
-      triggerToast("Your reservation has been cancelled.");
+      triggerToast(preview.onlineRefundPaise + preview.separateExtrasRefundPaise > 0 ? "Reservation cancelled. Your refund is pending." : "Your reservation has been cancelled.");
       await bookingQuery.refetch();
     } catch (err) {
       setCancelError(err instanceof Error ? err.message : "Cancellation failed. Please contact Helpkey support.");
@@ -1124,8 +1148,8 @@ export function BookingItineraryPage({ initialBooking }: { initialBooking: Custo
             </section>
 
             {/* CANCELLATION POLICY & ACTIONS */}
-            {booking.cancellationPolicy && (
-              <section className="rounded-2xl border border-[#e7e4dc] bg-white p-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+            {(booking.cancellationPolicy || isCancellable) && (
+              <section id="cancellation" className="rounded-2xl border border-[#e7e4dc] bg-white p-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
                 <div className="flex items-center justify-between">
                   <h3 className="font-extrabold text-[#0f172a]">Cancellation Policy</h3>
                   {freeCancellationBadge && (
@@ -1135,7 +1159,7 @@ export function BookingItineraryPage({ initialBooking }: { initialBooking: Custo
                   )}
                 </div>
 
-                <p className="mt-2 text-xs font-bold text-stone-800">{booking.cancellationPolicy.name}</p>
+                <p className="mt-2 text-xs font-bold text-stone-800">{booking.cancellationPolicy?.name ?? "Non-refundable booking"}</p>
 
                 {freeCancellationBadge ? (
                   <p className="mt-1 text-xs text-[#785d1c] leading-relaxed font-semibold">
@@ -1144,15 +1168,15 @@ export function BookingItineraryPage({ initialBooking }: { initialBooking: Custo
                 ) : null}
 
                 <p className="mt-1.5 text-xs text-stone-600 leading-relaxed">
-                  {booking.cancellationPolicy.description ||
-                    `Cancellation fee: ${booking.cancellationPolicy.cancellationFeePercent}%`}
+                  {cancellationPolicyText(booking.cancellationPolicy, booking.currency, booking.startAt, booking.timezone, booking.cancellationDeadline, Boolean(booking.cancellationDeadline))}
                 </p>
 
+                {(booking.cancellationStartTimes?.length ?? 0) > 1 && <p className="mt-2 text-xs text-stone-600">Your dates changed. The highest applicable charge across your saved stay dates applies. Review your cancellation estimate for the current amount.</p>}
                 {isCancellable && (
                   <div className="mt-4 border-t border-stone-100 pt-3">
                     <button
                       type="button"
-                      onClick={() => setCancelModalOpen(true)}
+                      onClick={() => void openCancellation()}
                       className="text-xs font-semibold text-stone-500 transition hover:text-stone-900 underline"
                     >
                       Need to cancel this reservation?
@@ -1216,15 +1240,14 @@ export function BookingItineraryPage({ initialBooking }: { initialBooking: Custo
                 <span>{booking.roomName}</span>
               </div>
               <div className="mt-2 border-t border-stone-200 pt-2 text-[11px] text-stone-600">
-                {freeCancellationBadge ? (
-                  <span className="font-bold text-[#785d1c]">
-                    ✓ Eligible for 100% refund of your paid amount.
-                  </span>
-                ) : (
-                  <span>
-                    Standard cancellation policy terms will apply based on the property rules.
-                  </span>
-                )}
+                {preview ? (
+                  <div className="space-y-1">
+                    <p>Policy charge before payment cap: {formatMoney(preview.chargePaise, preview.currency)}</p>
+                    <p className="font-bold">Estimated online refund: {formatMoney(preview.onlineRefundPaise, preview.currency)}</p>
+                    {preview.separateExtrasRefundPaise > 0 && <p>Estimated refund for separately paid extras: {formatMoney(preview.separateExtrasRefundPaise, preview.currency)}</p>}
+                    {preview.propertyPaidPaise > 0 && <p>Paid at the property: {formatMoney(preview.propertyPaidPaise, preview.currency)}. Contact the property about this payment.</p>}
+                  </div>
+                ) : !cancelError && <p>Calculating your refund…</p>}
               </div>
             </div>
 
@@ -1246,7 +1269,7 @@ export function BookingItineraryPage({ initialBooking }: { initialBooking: Custo
               <button
                 type="button"
                 onClick={handleConfirmCancel}
-                disabled={cancelling}
+                disabled={cancelling || !preview}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-black disabled:opacity-60"
               >
                 {cancelling ? (

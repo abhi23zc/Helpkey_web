@@ -590,6 +590,7 @@ export async function prepareProposal(
       ? fixed.patch.breakfastIncluded
       : rate.breakfastIncluded === true,
     customizations,
+    ...(b.cancellationPolicy?.version === 2 ? { cancellationStartTimes: [...new Set([...(b.cancellationStartTimes ?? []), b.startAt, evaluated.startAt])] } : {}),
     cancellationPolicy: b.cancellationPolicy ?? null,
     cancellationPolicyId: b.cancellationPolicyId ?? null,
     editPolicy: { ...policy, ...terms, accepted: price.accepted },

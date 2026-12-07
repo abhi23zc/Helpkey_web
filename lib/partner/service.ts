@@ -1,7 +1,7 @@
 import { gstPriceTreatmentSchema } from "@/lib/finance-settings/booking-tax";
 import { guestPolicyFields } from "@/lib/partner/guest-policies";
 import { eligiblePricing, validDurationPrices } from "@/lib/booking/duration-pricing";
-import { listingPhotoRequirements } from "@/lib/partner/photo-requirements";
+import { listingPhotoRequirements, photoRequirements } from "@/lib/partner/photo-requirements";
 import "server-only";
 
 import { FieldValue, GeoPoint, Timestamp } from "firebase-admin/firestore";
@@ -41,7 +41,7 @@ export const propertyPatchSchema = z.object({ verificationPhone: verificationCon
 export const roomTypeSchema = z.object({ ...bookingSettings, name: z.string().min(2), description: z.string().min(10).max(3000), totalInventory: z.number().int().min(1).max(500), maxAdults: z.number().int().min(1).max(20), maxChildren: z.number().int().min(0).max(20), maxInfants: z.number().int().min(0).max(10), bedConfigurations: z.array(z.object({ bedType: z.string().min(1), count: z.number().int().min(1) })).min(1), amenityIds: z.array(z.string()).max(50).optional() }).strict();
 export const ratePlanSchema = z.object({ enableHourly: z.boolean().optional(), ...rateTiming, gstPriceTreatment: gstPriceTreatmentSchema.default("extra"), breakfastIncluded: z.boolean().default(false), roomTypeId: z.string().min(1), name: z.string().min(2), code: z.string().regex(/^[A-Z0-9_-]{2,32}$/).optional(), basePricePaise: z.number().int().min(1).optional(), cancellationPolicyId: z.string().min(1), paymentMode: z.enum(["full", "deposit", "pay_at_property"]).default("full"), customerFeePaise: z.number().int().min(0).default(0), depositBasisPoints: z.number().int().min(0).max(10000).default(2500), minimumNights: z.number().int().min(1).max(365).default(1), maximumNights: z.number().int().min(1).max(365).nullable().default(null) }).strict().refine(eligiblePricing, { message: "Enter a valid hourly duration price list or nightly rate.", path: ["durationPrices"] }).refine(value => value.bookingMode === "hourly" || (value.basePricePaise ?? 0) > 0, { message: "Enter a nightly price.", path: ["basePricePaise"] }).refine((value) => value.maximumNights === null || value.maximumNights >= value.minimumNights, { message: "MAXIMUM_NIGHTS_TOO_LOW" });
 const bedConfigurationSchema = z.object({ bedType: z.string().min(1).max(60), count: z.number().int().min(1).max(10) });
-export const roomTypePatchSchema = z.object({ customAmenities: z.array(z.string().trim().min(2).max(80)).max(50).optional(), ...bookingSettings, name: z.string().min(2).max(140).optional(), description: z.string().min(10).max(3000).optional(), totalInventory: z.number().int().min(1).max(500).optional(), maxAdults: z.number().int().min(1).max(20).optional(), maxChildren: z.number().int().min(0).max(20).optional(), maxInfants: z.number().int().min(0).max(10).optional(), bedConfigurations: z.array(bedConfigurationSchema).min(1).max(10).optional(), roomSizeSqFt: z.number().int().min(1).max(10000).nullable().optional(), bathroomType: z.enum(["private", "shared"]).optional(), amenityIds: z.array(z.string()).max(50).optional(), mediaIds: z.array(z.string().min(1)).max(50).optional(), coverMediaId: z.string().min(1).nullable().optional(), status: z.enum(["active", "paused"]).optional() }).strict().refine((value) => Object.keys(value).length > 0, { message: "NOTHING_TO_UPDATE" });
+export const roomTypePatchSchema = z.object({ customAmenityCategories: z.record(z.string().min(2).max(80), z.string().trim().min(2).max(80).regex(/^[^\u0000-\u001f\u007f]+$/)).optional(), customAmenities: z.array(z.string().trim().min(2).max(80)).max(50).optional(), ...bookingSettings, name: z.string().min(2).max(140).optional(), description: z.string().min(10).max(3000).optional(), totalInventory: z.number().int().min(1).max(500).optional(), maxAdults: z.number().int().min(1).max(20).optional(), maxChildren: z.number().int().min(0).max(20).optional(), maxInfants: z.number().int().min(0).max(10).optional(), bedConfigurations: z.array(bedConfigurationSchema).min(1).max(10).optional(), roomSizeSqFt: z.number().int().min(1).max(10000).nullable().optional(), bathroomType: z.enum(["private", "shared"]).optional(), amenityIds: z.array(z.string()).max(50).optional(), mediaIds: z.array(z.string().min(1)).max(50).optional(), coverMediaId: z.string().min(1).nullable().optional(), status: z.enum(["active", "paused"]).optional() }).strict().refine((value) => Object.keys(value).length > 0, { message: "NOTHING_TO_UPDATE" });
 export const ratePlanPatchSchema = z.object({ ...rateTiming, gstPriceTreatment: gstPriceTreatmentSchema.optional(), breakfastIncluded: z.boolean().optional(), name: z.string().min(2).max(140).optional(), code: z.string().regex(/^[A-Z0-9_-]{2,32}$/).optional(), basePricePaise: z.number().int().min(1).optional(), paymentMode: z.enum(["full", "deposit", "pay_at_property"]).optional(), cancellationPolicyId: z.string().min(1).optional(), customerFeePaise: z.number().int().min(0).optional(), depositBasisPoints: z.number().int().min(0).max(10000).optional(), minimumNights: z.number().int().min(1).max(365).optional(), maximumNights: z.number().int().min(1).max(365).nullable().optional(), status: z.enum(["active", "paused"]).optional() }).strict().refine((value) => Object.keys(value).length > 0, { message: "NOTHING_TO_UPDATE" }).refine((value) => !value.minimumNights || value.maximumNights === undefined || value.maximumNights === null || value.maximumNights >= value.minimumNights, { message: "MAXIMUM_NIGHTS_TOO_LOW" });
 export const cancellationPolicySchema = z.object({ name: z.string().min(2).max(100), description: z.string().min(10).max(2000), refundableUntilHours: z.number().int().min(0).max(8760), cancellationFeePercent: z.number().int().min(0).max(100) }).strict();
 export const stepSchema = z.object({ step: z.number().int().min(1).max(8), completed: z.boolean().default(true) }).strict();
@@ -79,7 +79,7 @@ export async function startPropertyDraft(uid: string, name: string, rawOptions: 
   await Promise.all([invalidateUserSessions(uid), withRedis((redis) => redis.del(cacheKey("membership", uid, propertyRef.id)))]);
   return { propertyId: propertyRef.id };
 }
-export async function submit(uid: string, propertyId: string) { const ref = await propertyOwner(uid, propertyId); const [p, media] = await Promise.all([ref.get(), adminDb.collection("mediaAssets").where("propertyId", "==", propertyId).get()]); const data = p.data(); const contact = (await adminDb.collection("propertyVerificationContacts").doc(propertyId).get()).data();
+export async function submit(uid: string, propertyId: string, stage: "preliminary" | "final" = "final") { const ref = await propertyOwner(uid, propertyId); const [p, media] = await Promise.all([ref.get(), adminDb.collection("mediaAssets").where("propertyId", "==", propertyId).get()]); const data = p.data(); const contact = (await adminDb.collection("propertyVerificationContacts").doc(propertyId).get()).data();
   const photoCheck = listingPhotoRequirements(media.docs.map(doc => ({ id: doc.id, ...doc.data() })), data?.coverMediaId);
   const missing = [
     !data?.name || !data?.description || !data?.checkInTime || !data?.checkOutTime ? "property details and check-in and check-out times" : null,
@@ -90,18 +90,36 @@ export async function submit(uid: string, propertyId: string) { const ref = awai
   ].filter(Boolean);
   if (data?.status === "active") throw new Error("This property is already listed.");
   if (missing.length) throw new Error(`Before submitting, complete: ${missing.join(", ")}.`);
-  if (data?.approvalStatus === "pending") return;
 
   // Atomic transition: re-read the property inside the transaction to guard
   // against races, then update the property + partner profile and write the
   // audit event in a single commit.
   const partnerRef = adminDb.collection("partnerProfiles").doc(uid);
-  await adminDb.runTransaction(async (tx) => {
+  const submitted = await adminDb.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     const current = snap.data();
     if (!current) throw new Error("PROPERTY_NOT_FOUND");
     if (current.status === "active") throw new Error("This property is already listed.");
-    if (current.approvalStatus === "pending") return;
+    if (current.approvalStatus === "pending" && (stage === "preliminary" || current.reviewStage !== "preliminary")) return false;
+    if (stage === "final") {
+      const [photos, rooms, verification] = await Promise.all([
+        tx.get(adminDb.collection("mediaAssets").where("propertyId", "==", propertyId)),
+        tx.get(adminDb.collection("roomTypes").where("propertyId", "==", propertyId)),
+        tx.get(adminDb.collection("propertyVerificationContacts").doc(propertyId)),
+      ]);
+      const roomData = rooms.docs.map(doc => ({ ...doc.data(), id: doc.id, name: String(doc.get("name") ?? "Room") }));
+      const photoCheck = photoRequirements(photos.docs.map(doc => ({ id: doc.id, ...doc.data() })), roomData, current.coverMediaId);
+      const missingFinal = [
+        !current.name || !current.description || current.description.trim().length < 20 || !current.publicPhone || !current.publicEmail || !current.checkInTime || !current.checkOutTime ? "basic details and guest contact" : null,
+        !verificationContactSchema.safeParse(verification.data()).success ? "verification contact" : null,
+        !current.address?.city || !current.googlePlaceId ? "confirmed location" : null,
+        !current.amenityIds?.length ? "facilities" : null,
+        ...photoCheck.missing,
+        !roomData.length ? "at least one room type" : null,
+        !current.cancellationPolicyIds?.length ? "a cancellation policy" : null,
+      ].filter(Boolean);
+      if (missingFinal.length) throw new Error(`Before submitting, complete: ${missingFinal.join(", ")}.`);
+    }
 
     const fromApprovalStatus = String(current.approvalStatus ?? "not_submitted");
     const fromStatus = String(current.status ?? "draft");
@@ -114,7 +132,7 @@ export async function submit(uid: string, propertyId: string) { const ref = awai
     const now = FieldValue.serverTimestamp();
 
     tx.create(adminDb.collection("bookingNotificationOutbox").doc(`property_submission_${propertyId}_${submissionCount}`), {
-      channel: "property_submission_whatsapp", propertyId, attempt: submissionCount,
+      channel: "property_submission_whatsapp", propertyId, attempt: submissionCount, reviewStage: stage,
       propertyName: String(current.name || "Not provided"), propertyType: String(current.propertyType || "Not provided"),
       city: String(current.address?.city || ""), state: String(current.address?.state || ""),
       ownerName: String(owner?.get("fullName") || "Not provided"),
@@ -128,6 +146,7 @@ export async function submit(uid: string, propertyId: string) { const ref = awai
       marketplaceActivationRequired: true,
       isBookable: false,
       approvalStatus: "pending",
+      reviewStage: stage,
       rejectionReason: null,
       // First submission stamps `submittedAt`; every submission bumps the rest.
       ...(current.submittedAt ? {} : { submittedAt: now }),
@@ -153,9 +172,11 @@ export async function submit(uid: string, propertyId: string) { const ref = awai
       fromStatus,
       toStatus: "pending_review",
       submissionAttempt: submissionCount,
+      reason: stage === "preliminary" ? "Preliminary submission; dashboard setup pending." : "Dashboard listing submitted for final review.",
     });
     enqueueProjection(tx, "property_search", propertyId);
+    return true;
   });
 
-  return { propertyId, propertyName: typeof data?.name === "string" ? data.name : "Your property" };
+  return submitted ? { propertyId, propertyName: typeof data?.name === "string" ? data.name : "Your property", stage } : null;
 }

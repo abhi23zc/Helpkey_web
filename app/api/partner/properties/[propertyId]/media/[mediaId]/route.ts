@@ -8,6 +8,7 @@ import { propertyOwner } from "@/lib/partner/service";
 import { deletePrivateObject } from "@/lib/r2";
 import { photoCategoryValues, isRoomPhoto } from "@/lib/partner/photo-requirements";
 import { invalidatePublic } from "@/lib/api/cache";
+import { enqueuePublicationInTransaction } from "@/lib/media-publication";
 
 const schema = z
   .object({
@@ -53,7 +54,9 @@ const rawPATCH = async function PATCH(
         const roomTypeId = isRoomPhoto(category) ? selected : null;
         if (roomTypeId && !rooms.docs.some(room => room.id === roomTypeId && room.get("status") !== "archived")) throw new Error("ROOM_TYPE_NOT_FOUND");
         Object.assign(update, { category, roomTypeId: roomTypeId ?? null });
-        for (const room of rooms.docs) {
+        // Changing between room photo categories must not alter shared assignments.
+        const preserveAssignments = input.roomTypeId === undefined && isRoomPhoto(media.get("category")) && isRoomPhoto(category);
+        for (const room of preserveAssignments ? [] : rooms.docs) {
           const previous: string[] = room.get("mediaIds") ?? [];
           const mediaIds = previous.filter(id => id !== mediaId);
           if (room.id === roomTypeId) mediaIds.push(mediaId);
@@ -89,46 +92,36 @@ const rawDELETE = async function DELETE(
   try {
     const { propertyId, mediaId } = await params;
     const propertyRef = await propertyOwner(user.uid, propertyId);
-    const [property, media, rooms] = await Promise.all([
-      propertyRef.get(),
-      adminDb.collection("mediaAssets").doc(mediaId).get(),
-      adminDb.collection("roomTypes").where("propertyId", "==", propertyId).get(),
-    ]);
-    const propertyData = property.data();
-    if (!propertyData || propertyData.status !== "draft" || propertyData.approvalStatus !== "not_submitted") {
-      throw new Error("Photos can only be removed while this listing is a draft.");
-    }
-    const mediaData = media.data();
-    if (!media.exists || mediaData?.propertyId !== propertyId || mediaData.kind !== "property_image") {
-      throw new Error("MEDIA_NOT_FOUND");
-    }
-
-    const remaining = (Array.isArray(propertyData.mediaIds) ? propertyData.mediaIds : [])
-      .filter((id: unknown): id is string => typeof id === "string" && id !== mediaId);
-    const fallbackCoverId = propertyData.coverMediaId === mediaId ? remaining[0] ?? null : propertyData.coverMediaId ?? null;
-    const batch = adminDb.batch();
-    batch.delete(media.ref);
-    batch.update(propertyRef, {
-      mediaIds: remaining,
-      coverMediaId: fallbackCoverId,
-      updatedAt: FieldValue.serverTimestamp(),
-      updatedBy: user.uid,
-    });
-    rooms.docs.forEach((room) => {
-      const data = room.data();
-      const mediaIds = (Array.isArray(data.mediaIds) ? data.mediaIds : []).filter((id: unknown) => id !== mediaId);
-      if (mediaIds.length !== (data.mediaIds ?? []).length || data.coverMediaId === mediaId) {
-        batch.update(room.ref, {
-          mediaIds,
-          coverMediaId: data.coverMediaId === mediaId ? mediaIds[0] ?? null : data.coverMediaId ?? null,
-          updatedAt: FieldValue.serverTimestamp(),
-          updatedBy: user.uid,
-        });
+    const mediaRef = adminDb.collection("mediaAssets").doc(mediaId);
+    const { fallbackCoverId, objectKey } = await adminDb.runTransaction(async tx => {
+      const [property, media, rooms, membership] = await Promise.all([
+        tx.get(propertyRef), tx.get(mediaRef),
+        tx.get(adminDb.collection("roomTypes").where("propertyId", "==", propertyId)),
+        tx.get(adminDb.collection("propertyMemberships").doc(`${propertyId}_${user.uid}`)),
+      ]);
+      if (!property.exists || membership.get("status") !== "active" || membership.get("role") !== "owner") throw new Error("FORBIDDEN");
+      const propertyData = property.data()!;
+      const mediaData = media.data();
+      if (!mediaData || mediaData.propertyId !== propertyId || mediaData.kind !== "property_image") throw new Error("MEDIA_NOT_FOUND");
+      const remaining = (Array.isArray(propertyData.mediaIds) ? propertyData.mediaIds : []).filter((id: unknown): id is string => typeof id === "string" && id !== mediaId);
+      const fallbackCoverId = propertyData.coverMediaId === mediaId ? remaining[0] ?? null : propertyData.coverMediaId ?? null;
+      tx.update(propertyRef, { mediaIds: remaining, coverMediaId: fallbackCoverId, updatedAt: FieldValue.serverTimestamp(), updatedBy: user.uid });
+      for (const room of rooms.docs) {
+        const data = room.data();
+        const ids = Array.isArray(data.mediaIds) ? data.mediaIds : [];
+        const mediaIds = ids.filter((id: unknown) => id !== mediaId);
+        if (mediaIds.length !== ids.length || data.coverMediaId === mediaId) tx.update(room.ref, { mediaIds, coverMediaId: data.coverMediaId === mediaId ? mediaIds[0] ?? null : data.coverMediaId ?? null, updatedAt: FieldValue.serverTimestamp(), updatedBy: user.uid });
       }
+      // Keep a detached record until the publication worker has removed any public variants.
+      if (typeof mediaData.r2ObjectKey === "string" && typeof mediaData.checksum === "string") {
+        tx.update(mediaRef, { propertyId: null, roomTypeId: null, moderationStatus: "rejected", deletedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), updatedBy: user.uid });
+        enqueuePublicationInTransaction(tx, { operation: "unpublish", assetType: "property_image", assetId: mediaId, sourceCollection: "mediaAssets", sourceObjectKey: mediaData.r2ObjectKey, sourceChecksum: mediaData.checksum });
+      } else tx.delete(mediaRef);
+      enqueueProjection(tx, "property_search", propertyId, 1, { components: ["cover"] });
+      return { fallbackCoverId, objectKey: mediaData.r2ObjectKey as string | undefined };
     });
-    enqueueProjection(batch, "property_search", propertyId, 1, { components: ["cover"] });
-    await batch.commit();
-    await deletePrivateObject(mediaData.r2ObjectKey).catch(() => {});
+    if (objectKey) await deletePrivateObject(objectKey).catch(() => {});
+    await invalidatePublic("property:*", "home", "search:*", "bookable:*");
     return Response.json({ ok: true, mediaId, coverMediaId: fallbackCoverId });
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : "Unable to remove photo." }, { status: 422 });

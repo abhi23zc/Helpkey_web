@@ -11,12 +11,15 @@ export type BookableRoom = {
   maxOccupancy: number;
   roomSizeSqFt: number | null;
   amenityCodes: string[];
+  amenityCategories?: Record<string, string>;
   customAmenities?: string[];
+  customAmenityCategories?: Record<string, string>;
   bedConfigurations?: Array<{ bedType: string; count: number }>;
   imageUrl: string | null;
   imageSrcSet?: string;
   imageWidth?: number;
   imageHeight?: number;
+  video?: { url: string; posterUrl: string } | null;
   rates: Array<{
     id: string;
     name: string;

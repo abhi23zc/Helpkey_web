@@ -123,7 +123,7 @@ export function snapshotPolicy(
   const hours = property.customerEditing?.cutoffHours ?? 0;
   if (!Number.isInteger(hours) || hours < 0 || hours > 8760)
     throw new Error("INVALID_EDIT_POLICY");
-  const cancellationDeadline = b.cancellationPolicy
+  const cancellationDeadline = b.cancellationPolicy && b.cancellationPolicy.version !== 2
     ? new Date(
         Date.parse(b.startAt) -
           Number(b.cancellationPolicy.refundableUntilHours ?? 0) * 3600000,
@@ -234,7 +234,7 @@ export function cancellationDeadline(
   cancellation: RecordData | null,
   now: number,
 ) {
-  const proposed = cancellation
+  const proposed = cancellation && cancellation.version !== 2
     ? Date.parse(startAt) -
       Number(cancellation.refundableUntilHours ?? 0) * 3600000
     : null;

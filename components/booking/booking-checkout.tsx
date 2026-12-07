@@ -1,5 +1,6 @@
 "use client";
 
+import { cancellationPolicyText } from "@/lib/booking/cancellation-policy";
 import {
   CheckoutProgress,
   CheckoutReview,
@@ -152,24 +153,7 @@ const checkAadhaarValidity = (val: string) => {
   return /^\d{12}$/.test(digits);
 };
 
-const cancellationDeadline = (quote: Quote) => {
-  if (
-    !quote.cancellationPolicy ||
-    quote.cancellationPolicy.refundableUntilHours <= 0
-  )
-    return null;
-  const deadline = new Date(
-    Date.parse(quote.startAt) -
-      quote.cancellationPolicy.refundableUntilHours * 60 * 60 * 1000,
-  );
-  return new Intl.DateTimeFormat("en-IN", {
-    day: "numeric",
-    month: "short",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: quote.timezone,
-  }).format(deadline);
-};
+
 
 async function loadRazorpay() {
   if (window.Razorpay) return;
@@ -1789,7 +1773,7 @@ export function BookingCheckout({
                   ].map((a) => a.label)}
                   cancellation={
                     quote?.cancellationPolicy
-                      ? `${quote.cancellationPolicy.name}: ${quote.cancellationPolicy.description}${cancellationDeadline(quote) ? ` Cancellation deadline: ${cancellationDeadline(quote)} (${quote.timezone}).` : ""}`
+                      ? `${quote.cancellationPolicy.name}: ${cancellationPolicyText(quote.cancellationPolicy, quote.currency, quote.startAt, quote.timezone)}`
                       : "This booking and its paid extras are non-refundable on customer cancellation."
                   }
                   rules={
@@ -2278,10 +2262,7 @@ function BookingSummary({
                   {quote.cancellationPolicy.name} cancellation
                 </summary>
                 <p className="mt-1 leading-5">
-                  {quote.cancellationPolicy.description}
-                  {cancellationDeadline(quote)
-                    ? ` Deadline: ${cancellationDeadline(quote)} (${quote.timezone}).`
-                    : ""}
+                  {cancellationPolicyText(quote.cancellationPolicy, quote.currency, quote.startAt, quote.timezone)}
                 </p>
               </details>
             )}

@@ -33,7 +33,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("booking transactions (Fir
         for (const collection of ["refunds", "paymentAttempts", "propertyPayments", "bookingPaymentOrdersV1"]) { const related = await db.collection(collection).where("bookingId", "==", row.id).get(); for (const doc of related.docs) await doc.ref.delete(); }
         await row.ref.delete();
       }
-      for (const collection of ["roomTypes", "ratePlans", "inventoryCalendars", "inventoryHolds", "bookingNotificationOutbox", "roomNightInventory", "propertyMemberships", "inventoryBlocks"]) {
+      for (const collection of ["roomTypes", "ratePlans", "cancellationPolicies", "inventoryCalendars", "inventoryHolds", "bookingNotificationOutbox", "roomNightInventory", "propertyMemberships", "inventoryBlocks"]) {
         const rows = await db.collection(collection).where("propertyId", "==", propertyId).get();
         for (const row of rows.docs) await row.ref.delete();
       }
@@ -260,6 +260,35 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("booking transactions (Fir
     await Promise.all([bookings.cancelBookingForUser("guest", first.bookingId), bookings.cancelBookingForUser("guest", first.bookingId)]);
     const calendars = await db.collection("inventoryCalendars").where("propertyId", "==", propertyId).get();
     expect(calendars.docs.every((doc) => Object.values(doc.data().reserved).every((value) => value === 0))).toBe(true);
+  }, 30000);
+  it("snapshots tiers and requires reconfirmation when a payment changes the cancellation refund", async () => {
+    const { input, propertyId } = await fixture(true);
+    const policy = db.collection("cancellationPolicies").doc();
+    await policy.set({ propertyId, status: "active", version: 2, name: "Test tiers", boundariesHours: [24], charges: [{ type: "fixed", value: 25000 }, { type: "percent", value: 100 }] });
+    await db.collection("ratePlans").doc(input.ratePlanId).update({ cancellationPolicyId: policy.id });
+    const quote = await bookings.quote(input);
+    expect(quote.cancellationPolicy).toMatchObject({ version: 2, boundariesHours: [24] });
+    await expect(bookings.createBooking("guest", { ...input, quoteFingerprint: quote.fingerprint }, "legacy-mobile", { legacyMobile: true }))
+      .rejects.toMatchObject({ code: "TIERED_POLICY_WEB_REQUIRED" });
+    providerFetch.mockResolvedValueOnce(Response.json({ id: "order_cancel_tiers" }));
+    const booking = await bookings.createBooking("guest", { ...input, quoteFingerprint: quote.fingerprint }, "cancel-tiers");
+    const old = await bookings.previewBookingCancellation("guest", booking.bookingId);
+    expect(old).toMatchObject({ chargePaise: 25000, onlineRefundPaise: 0 });
+    await expect(bookings.cancelBookingForUser("guest", booking.bookingId)).rejects.toThrow("CANCELLATION_PREVIEW_CHANGED");
+    await policy.update({ charges: [{ type: "percent", value: 100 }, { type: "percent", value: 100 }] });
+    providerFetch.mockResolvedValueOnce(Response.json({ id: "pay_cancel_tiers", order_id: "order_cancel_tiers", amount: 120000, currency: "INR", status: "captured", captured: true }));
+    await bookings.confirmPaidBooking(booking.bookingId, { actorId: "guest", orderId: "order_cancel_tiers", paymentId: "pay_cancel_tiers", source: "reconciliation" });
+    await expect(bookings.cancelBookingForUser("guest", booking.bookingId, old.token, true))
+      .rejects.toMatchObject({ message: "CANCELLATION_PREVIEW_CHANGED", preview: { chargePaise: 25000, onlineRefundPaise: 95000 } });
+    const latest = await bookings.previewBookingCancellation("guest", booking.bookingId);
+    await Promise.all([
+      bookings.cancelBookingForUser("guest", booking.bookingId, latest.token, true),
+      bookings.cancelBookingForUser("guest", booking.bookingId, latest.token, true),
+    ]);
+    const refunds = await db.collection("refunds").where("bookingId", "==", booking.bookingId).get();
+    expect(refunds.docs.map(refund => refund.get("amountPaise"))).toEqual([95000]);
+    expect((await db.collection("bookings").doc(booking.bookingId).get()).data())
+      .toMatchObject({ bookingStatus: "cancelled", balanceDuePaise: 0, refundDuePaise: 95000 });
   }, 30000);
   it("rejects unowned, authorized-only and mismatched payments", async () => {
     const { input } = await fixture(true);

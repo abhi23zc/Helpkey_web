@@ -193,29 +193,6 @@ export function MyBookingsPage() {
     });
   }, [bookings, tab, clockNow]);
 
-  const cancel = async (bookingId: string) => {
-    if (!window.confirm("Are you sure you want to cancel this booking?")) {
-      return;
-    }
-    setBusy(bookingId);
-    setError("");
-    try {
-      const response = await fetch(`/api/bookings/${bookingId}/cancel`, {
-        method: "POST",
-      });
-      const body = (await response.json()) as { error?: string };
-      if (!response.ok)
-        throw new Error(body.error ?? "Unable to cancel booking.");
-      await load();
-    } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Unable to cancel booking."
-      );
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const resumePayment = async (bookingId: string) => {
     setBusy(bookingId);
     setError("");
@@ -535,22 +512,15 @@ export function MyBookingsPage() {
                       </Link>
 
                       {booking.customerEditingAvailable && ["pending_payment", "confirmed"].includes(booking.bookingStatus) && <EditBooking bookingId={booking.id} />}
-                      {/* Cancellation stays separate from editing. */}
-                      {["pending_payment", "confirmed"].includes(
-                        booking.bookingStatus
-                      ) && (
-                        <button
-                          type="button"
-                          disabled={busy === booking.id}
-                          onClick={() => void cancel(booking.id)}
-                          className="px-5 py-2.5 rounded-xl border border-[#0b1f3a] text-[#0b1f3a] font-semibold text-sm hover:bg-[#0b1f3a] hover:text-white transition-colors flex items-center gap-2 disabled:opacity-50"
-                        >
-                          <XCircle className="h-4 w-4" />
-                          {busy === booking.id
-                            ? "Processing..."
-                            : "Cancel booking"}
-                        </button>
-                      )}
+                      {["confirmed", "pending_payment"].includes(booking.bookingStatus) &&
+                        (!booking.startAt || Date.parse(booking.startAt) > clockNow) && (
+                          <Link
+                            href={`/trips/${booking.id}#cancellation`}
+                            className="rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+                          >
+                            Review cancellation
+                          </Link>
+                        )}
 
                       {/* Continue Payment */}
                       {booking.bookingStatus === "pending_payment" && (

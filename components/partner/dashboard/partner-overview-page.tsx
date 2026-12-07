@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api/client";
-import { MarketplaceAvailability } from "./marketplace-availability";
 import { PartnerOverviewView } from "./partner-overview-view";
 import { PartnerShell } from "./partner-shell";
 import { FirstActivation } from "./first-activation";
@@ -102,19 +101,16 @@ function Overview({
     );
   }
   return (
-    <>
-      <MarketplaceAvailability propertyId={id} />
-      <PartnerOverviewView
-        key={id}
-        selectedProperty={data.selectedProperty}
-        propertyName={data.selectedProperty?.name ?? "Selected property"}
-        businessName={data.businessName ?? "Partner"}
-        isLive={data.counts.isLive}
-        health={data.counts.health}
-        reportingDate={data.reportingDate}
-        onInitialLoadingChange={onLoading}
-      />
-    </>
+    <PartnerOverviewView
+      key={id}
+      selectedProperty={data.selectedProperty}
+      propertyName={data.selectedProperty?.name ?? "Selected property"}
+      businessName={data.businessName ?? "Partner"}
+      isLive={data.counts.isLive}
+      health={data.counts.health}
+      reportingDate={data.reportingDate}
+      onInitialLoadingChange={onLoading}
+    />
   );
 }
 

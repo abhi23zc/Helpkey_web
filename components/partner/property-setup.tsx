@@ -1,5 +1,7 @@
 "use client";
 
+import { CancellationPolicyEditor } from "@/components/booking/cancellation-policy-editor";
+import { cancellationPolicyText } from "@/lib/booking/cancellation-policy";
 import { GuestPolicyFields } from "@/components/partner/guest-policy-fields";
 import { publicGuestPolicies } from "@/lib/partner/guest-policies";
 /* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
@@ -15,7 +17,6 @@ import {
   BedDouble,
   Building,
   Building2,
-  CalendarClock,
   Car,
   Check,
   CheckCircle2,
@@ -68,10 +69,8 @@ const steps = [
   "Property details",
   "Facilities",
   "Photos",
-  "Verification",
-  "Review",
 ];
-const stepIds = [1, 2, 3, 5, 6, 7, 8];
+const stepIds = [1, 2, 3, 5, 6];
 const nextSetupStep = (step: number) => step === 3 ? 5 : Math.min(step + 1, 8);
 const displayStep = (step: number) => stepIds.indexOf(step === 4 ? 5 : step) + 1;
 const input =
@@ -353,7 +352,7 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
         listing={listing}
         onFix={goToStep}
         onSubmit={async () => {
-          await request(`/api/partner/properties/${propertyId}/submit`);
+          await request(`/api/partner/properties/${propertyId}/submit`, { stage: "preliminary" });
           router.replace("/partner/dashboard");
         }}
       />
@@ -362,10 +361,11 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
 
   const completedStepsCount =
     listing.property.onboarding?.completedSteps ? new Set<number>(listing.property.onboarding.completedSteps.filter((id: number) => stepIds.includes(id))).size :
-    Math.max(0, displayStep(step) - 1);
+    step > 6 ? steps.length : Math.max(0, displayStep(step) - 1);
   const progressPercent = Math.round(
     (completedStepsCount / steps.length) * 100,
   );
+  const stageLabel = step === 7 ? "Verification" : step === 8 ? "Review" : `Step ${displayStep(step)} of ${steps.length} · ${steps[displayStep(step) - 1]}`;
 
   return (
     <main className="flex min-h-screen flex-col bg-[#f8f6f0] text-[#071633]">
@@ -428,7 +428,7 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
             {/* Step Count Badge */}
             <div className="flex items-center gap-1.5 rounded-xl border border-amber-200/70 bg-amber-50/70 px-3 py-1.5 text-xs font-extrabold text-[#092442]">
               <span className="text-[#bb8525]">
-                Step {displayStep(step)} of {steps.length}
+                {step > 6 ? stageLabel : `Step ${displayStep(step)} of ${steps.length}`}
               </span>
             </div>
 
@@ -455,7 +455,7 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
         aria-label="Listing setup steps"
         className="border-b border-[#ded8cf] bg-white"
       >
-        <ol className="mx-auto hidden max-w-[1240px] grid-cols-7 gap-1 px-4 py-4 sm:px-6 lg:grid lg:px-8">
+        <ol className="mx-auto hidden max-w-[1240px] grid-cols-5 gap-1 px-4 py-4 sm:px-6 lg:grid lg:px-8">
           {steps.map((label, index) => {
             const number = stepIds[index];
             const complete = Boolean(
@@ -500,7 +500,7 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
         <div className="mx-auto flex max-w-[1240px] items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:hidden">
           <div>
             <p className="text-sm font-extrabold text-[#092442]">
-              Step {displayStep(step)} of {steps.length} · {steps[displayStep(step) - 1]}
+              {stageLabel}
             </p>
             <p className="mt-0.5 text-xs text-slate-500">
               {completedStepsCount} steps complete
@@ -520,7 +520,7 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
         <div className="mb-4 flex items-center gap-2">
           <span className="h-2 w-2 rounded-full bg-[#bb8525]" />
           <p className="text-[11px] font-extrabold uppercase tracking-[.22em] text-[#bb8525]">
-            Step {displayStep(step)} — {steps[displayStep(step) - 1]}
+            {step > 6 ? stageLabel : `Step ${displayStep(step)} — ${steps[displayStep(step) - 1]}`}
           </p>
         </div>
 
@@ -557,7 +557,7 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
             <div>
               <p className="text-3xl font-black text-[#092442]">
                 {completedStepsCount}
-                <span className="text-lg font-bold text-slate-400">/8</span>
+                <span className="text-lg font-bold text-slate-400">/{steps.length}</span>
               </p>
               <p className="mt-0.5 text-xs font-semibold text-slate-500">
                 steps complete
@@ -633,7 +633,7 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
                   </>
                 ) : (
                   <>
-                    <span>Submit for review</span>
+                    <span>Continue</span>
                     <ArrowRight className="h-4 w-4" />
                   </>
                 )}
@@ -1486,6 +1486,8 @@ function DetailsStep({
     const phoneDigits = formValue(formData, "phone").replace(/\D/g, "");
     const verificationPhone = phoneDigits ? `+91${phoneDigits}` : "";
     const verificationEmail = formValue(formData, "email");
+    const publicPhoneDigits = formValue(formData, "publicPhone").replace(/\D/g, "");
+    const publicEmail = formValue(formData, "publicEmail");
     const checkInTime = formValue(formData, "checkin");
     const checkOutTime = formValue(formData, "checkout");
     const floors = Number(formData.get("floors") ?? 0);
@@ -1507,6 +1509,14 @@ function DetailsStep({
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(verificationEmail)) {
       setMessage("Enter a valid email address for verification.");
+      return;
+    }
+    if (!/^\d{10}$/.test(publicPhoneDigits)) {
+      setMessage("Enter a 10-digit public phone number for guests.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(publicEmail)) {
+      setMessage("Enter a valid public email address for guests.");
       return;
     }
     if (!checkInTime || !checkOutTime) {
@@ -1532,6 +1542,8 @@ function DetailsStep({
       description,
       verificationPhone,
       verificationEmail: verificationEmail.toLowerCase(),
+      publicPhone: `+91${publicPhoneDigits}`,
+      publicEmail: publicEmail.toLowerCase(),
       checkInTime,
       checkOutTime,
       floors,
@@ -1543,6 +1555,7 @@ function DetailsStep({
     <form
       id="setup-step-form"
       noValidate
+      onChange={() => setMessage("")}
       onSubmit={(event) => {
         event.preventDefault();
         void submit(new FormData(event.currentTarget));
@@ -1583,7 +1596,7 @@ function DetailsStep({
         <section aria-labelledby="property-contact-heading" className="space-y-4">
           <div>
             <h2 id="property-contact-heading" className="text-base font-bold text-[#071633]">Verification contact details</h2>
-            <p className="mt-1 text-sm text-slate-600">Used only by Helpkey to verify your property—not shown to guests.</p>
+            <p className="mt-1 text-sm text-slate-600">Owner or manager contact used by Helpkey to verify your property. These details are not shown to guests.</p>
           </div>
           <div className="grid gap-5 sm:grid-cols-2">
             <PhoneField value={property.verificationPhone} />
@@ -1594,6 +1607,17 @@ function DetailsStep({
               type="email"
               placeholder="reservations@example.com"
             />
+          </div>
+        </section>
+
+        <section aria-labelledby="public-contact-heading" className="space-y-4">
+          <div>
+            <h2 id="public-contact-heading" className="text-base font-bold text-[#071633]">Guest-facing contact details</h2>
+            <p className="mt-1 text-sm text-slate-600">These property contact details are shown to guests and may differ from your verification contact.</p>
+          </div>
+          <div className="grid gap-5 sm:grid-cols-2">
+            <PhoneField name="publicPhone" value={property.publicPhone} />
+            <Field name="publicEmail" label="Email address" value={property.publicEmail} type="email" placeholder="reservations@example.com" />
           </div>
         </section>
 
@@ -1707,7 +1731,7 @@ function Heading({ title, text }: { title: string; text: string }) {
   );
 }
 
-function PhoneField({ value }: { value?: any }) {
+function PhoneField({ value, name = "phone" }: { value?: any; name?: string }) {
   const rawDigits = String(value ?? "").replace(/\D/g, "");
   const digits = (rawDigits.length === 12 && rawDigits.startsWith("91")
     ? rawDigits.slice(2)
@@ -1721,7 +1745,7 @@ function PhoneField({ value }: { value?: any }) {
         </span>
         <input
           required
-          name="phone"
+          name={name}
           type="tel"
           inputMode="numeric"
           maxLength={10}
@@ -2389,15 +2413,7 @@ function RoomsRates({
           typeof result.roomTypeId === "string" ? result.roomTypeId : "";
       }
       if (kind === "policy")
-        await request(
-          `/api/partner/properties/${propertyId}/cancellation-policies`,
-          {
-            name: form.get("policyName"),
-            description: form.get("policyDescription"),
-            refundableUntilHours: Number(form.get("hours")),
-            cancellationFeePercent: Number(form.get("fee")),
-          },
-        );
+        await request(`/api/partner/properties/${propertyId}/cancellation-policies`, JSON.parse(String(form.get("policyInput"))));
       if (kind === "rate") {
         if (!policyId) throw new Error("Add a cancellation policy first.");
         const rateName = String(form.get("rateName") ?? "").trim() || "Standard rate";
@@ -2671,58 +2687,16 @@ function RoomsRates({
           enabled={hasRooms}
           onToggle={() => togglePanel("policy", hasRooms)}
         >
-          <form
+          <CancellationPolicyEditor
             key={`policy-${formNonce}`}
-            noValidate
-            onSubmit={(event) => {
-              event.preventDefault();
-              void add("policy", new FormData(event.currentTarget));
+            disabled={Boolean(busy) || !hasRooms}
+            templateUrl={`/api/partner/properties/${propertyId}/cancellation-policies`}
+            onSave={async (input) => {
+              const form = new FormData();
+              form.set("policyInput", JSON.stringify(input));
+              await add("policy", form);
             }}
-          >
-            <Field
-              name="policyName"
-              label="Policy name"
-              placeholder="Free cancellation"
-            />
-            <label className="mt-3 block text-xs font-bold uppercase tracking-wider text-slate-500">
-              Policy details
-              <textarea
-                required
-                minLength={10}
-                name="policyDescription"
-                placeholder="Free cancellation until 24 hours before check-in..."
-                className={input}
-              />
-            </label>
-            <div className="mt-3 grid grid-cols-2 gap-3">
-              <Field
-                name="hours"
-                label="Hours before check-in"
-                type="number"
-                placeholder="e.g. 24"
-              />
-              <Field
-                name="fee"
-                label="Cancellation fee (%)"
-                type="number"
-                placeholder="e.g. 0"
-              />
-            </div>
-            <button
-              disabled={Boolean(busy) || !hasRooms}
-              className={`mt-5 inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap ${button}`}
-            >
-              {busy === "policy" ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" /> Saving policy...
-                </>
-              ) : (
-                <>
-                  <Plus className="h-4 w-4" /> Save cancellation policy
-                </>
-              )}
-            </button>
-          </form>
+          />
         </AddPanel>
 
         <AddPanel
@@ -3267,10 +3241,6 @@ function PolicyDetailCard({
   deleting: boolean;
   onRemove: () => void;
 }) {
-  const feeLabel =
-    Number(policy.cancellationFeePercent) === 0
-      ? "No cancellation fee"
-      : `${policy.cancellationFeePercent}% cancellation fee`;
   return (
     <div className="rounded-2xl border border-slate-200 p-4">
       <div className="flex items-start justify-between gap-2">
@@ -3293,20 +3263,7 @@ function PolicyDetailCard({
           onClick={onRemove}
         />
       </div>
-      {policy.description && (
-        <p className="mt-1 line-clamp-2 text-sm text-slate-600">
-          {policy.description}
-        </p>
-      )}
-      <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold text-slate-600">
-        <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1">
-          <CalendarClock className="h-3.5 w-3.5 text-slate-400" /> Free until{" "}
-          {policy.refundableUntilHours}h before check-in
-        </span>
-        <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1">
-          {feeLabel}
-        </span>
-      </div>
+      <p className="mt-2 text-sm text-slate-600">{cancellationPolicyText(policy)}</p>
       {inUse && (
         <p className="mt-2 text-xs font-medium text-slate-400">
           In use by a rate — delete that rate first to remove this policy.
@@ -3606,6 +3563,8 @@ function PhotoStep({
   const [coverError, setCoverError] = useState("");
   const [removingId, setRemovingId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingPhotos = useRef<QueuedPhoto[]>([]);
+  const runningPhotos = useRef(0);
   const fetchedPreviewIds = useRef<Set<string>>(new Set());
   const photos = listing.media.filter(
     (asset) => asset.kind === "property_image",
@@ -3688,7 +3647,11 @@ function PhotoStep({
         null,
       );
       updateQueueItem(item.id, { status: "finalizing", progress: 100 });
-      await onChanged();
+      try {
+        await onChanged();
+      } catch {
+        setStatus("Your photo was uploaded, but the gallery could not refresh. Reload the page to see it.");
+      }
       URL.revokeObjectURL(item.previewUrl);
       setQueue((items) => items.filter((queued) => queued.id !== item.id));
     } catch (error) {
@@ -3701,21 +3664,28 @@ function PhotoStep({
   };
 
   const runQueue = (items: QueuedPhoto[]) => {
-    let cursor = 0;
+    pendingPhotos.current.push(...items);
     const worker = async () => {
-      while (cursor < items.length) {
-        const item = items[cursor++];
-        await uploadOne(item);
+      try {
+        while (pendingPhotos.current.length) {
+          const item = pendingPhotos.current.shift();
+          if (item) await uploadOne(item);
+        }
+      } finally {
+        runningPhotos.current -= 1;
       }
     };
-    void Promise.all(Array.from({ length: Math.min(3, items.length) }, worker));
+    while (runningPhotos.current < 3 && pendingPhotos.current.length > 0) {
+      runningPhotos.current += 1;
+      void worker();
+    }
   };
 
   const addFiles = (files: File[]) => {
     if (!files.length) return;
     const next = files.map(
-      (file, index): QueuedPhoto => ({
-        id: `${Date.now()}-${index}-${file.name}`,
+      (file): QueuedPhoto => ({
+        id: crypto.randomUUID(),
         file,
         previewUrl: URL.createObjectURL(file),
         status:
@@ -3736,9 +3706,7 @@ function PhotoStep({
     setQueue((items) => [...items, ...next]);
     const valid = next.filter((item) => item.status === "queued");
     if (valid.length) {
-      setStatus(
-        `Preparing ${valid.length} photo${valid.length === 1 ? "" : "s"} for upload.`,
-      );
+      setStatus("");
       runQueue(valid);
     }
   };
@@ -3811,7 +3779,7 @@ function PhotoStep({
               aria-label="Photo upload drop zone"
               onDragOver={(event) => {
                 event.preventDefault();
-                if (!activeUploads) setDragging(true);
+                setDragging(true);
               }}
               onDragLeave={(event) => {
                 if (
@@ -3824,12 +3792,6 @@ function PhotoStep({
               onDrop={(event) => {
                 event.preventDefault();
                 setDragging(false);
-                if (activeUploads) {
-                  setStatus(
-                    "Wait for the current upload to finish before adding more photos.",
-                  );
-                  return;
-                }
                 addFiles(Array.from(event.dataTransfer.files));
               }}
               className={`mt-4 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-5 py-8 text-center transition ${dragging ? "border-[#092442] bg-blue-50/60 shadow-[0_0_0_4px_rgba(9,36,66,.08)]" : "border-slate-200 bg-slate-50/70 hover:bg-slate-50"}`}
@@ -3839,22 +3801,14 @@ function PhotoStep({
                 Choose JPG, PNG, or WebP images
               </span>
               <span className="mt-1 text-xs text-slate-500">
-                Drag and drop files here, or browse. Up to 12 MB each.
+                Select multiple photos, or add more while uploads are in progress. Up to 12 MB each.
               </span>
               <button
                 type="button"
-                disabled={activeUploads > 0}
                 onClick={() => fileInputRef.current?.click()}
                 className="mt-4 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#092442] disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {activeUploads ? (
-                  <>
-                    <Loader2 className="mr-2 inline h-3.5 w-3.5 animate-spin" />
-                    Uploading {activeUploads}
-                  </>
-                ) : (
-                  "Select photos from computer"
-                )}
+                {photoCount || queue.length ? "Add more photos" : "Select photos from computer"}
               </button>
               <input
                 ref={fileInputRef}
@@ -3862,7 +3816,6 @@ function PhotoStep({
                 accept="image/jpeg,image/png,image/webp"
                 multiple
                 className="sr-only"
-                disabled={activeUploads > 0}
                 onChange={(event) => {
                   const selectedFiles = Array.from(
                     event.currentTarget.files ?? [],
@@ -3914,7 +3867,7 @@ function PhotoStep({
                               : (item.error ?? "Queued")}
                       </p>
                     </div>
-                    {item.status === "failed" && (
+                    {item.status === "failed" && allowedPropertyPhotoTypes.has(item.file.type) && item.file.size > 0 && item.file.size <= maxPropertyPhotoBytes && (
                       <button
                         type="button"
                         onClick={() => retry(item)}
@@ -4211,7 +4164,7 @@ function KycStep({
   return (
     <>
       <Heading
-        title="Verification documents (optional)"
+        title="Verification documents"
         text="You can upload these documents now or continue without them. JPG, PNG, or PDF · up to 10 MB each · stored privately."
       />
       <div className="space-y-3">
@@ -4261,9 +4214,11 @@ function KycStep({
                       </span>
                     )}
                   </p>
-                  <p className="text-sm text-slate-500">
-                    {item.required ? "Required for submission" : "Optional"}
-                  </p>
+                  {item.required ? (
+                    <p className="text-sm text-slate-500">
+                      Required for submission
+                    </p>
+                  ) : null}
                   {existing ? (
                     <p className="mt-1 truncate text-sm text-emerald-700">
                       Uploaded: {existing.fileName} ·{" "}
@@ -4434,8 +4389,8 @@ function Review({
   return (
     <>
       <Heading
-        title="Ready for review?"
-        text="The listing only goes live after all required items are reviewed and approved."
+        title="Continue to your dashboard"
+        text="We’ll notify Helpkey that you’ve started setup. Complete your listing in the dashboard and submit it for final review."
       />
       <div className="space-y-3">
         {rows.map(([label, isComplete, target]) => (
@@ -4484,7 +4439,7 @@ function Review({
             <Loader2 className="h-4 w-4 animate-spin" /> Submitting listing...
           </>
         ) : (
-          "Submit for review"
+          "Continue"
         )}
       </button>
     </>

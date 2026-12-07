@@ -47,6 +47,15 @@ it("clears amenities without changing room details", async () => {
   expect(response.status).toBe(200);
   expect(fixture.records.get("roomTypes/normal")).toMatchObject({ name: "Normal", amenityIds: [] });
 });
+it("persists categories and assigns legacy custom amenities to Other", async () => {
+  fixture.records.set("roomTypes/normal", { propertyId: "hotel", customAmenities: ["Window seat"], amenityIds: [] });
+  const first = await PATCH(request({ customAmenities: ["Window seat", "Reading nook"], customAmenityCategories: { "Reading nook": "Comfort" } }), context());
+  expect(first.status).toBe(200);
+  expect((await first.json()).roomType.customAmenityCategories).toEqual({ "Window seat": "Other", "Reading nook": "Comfort" });
+  expect((await PATCH(request({ customAmenities: ["Reading nook"], customAmenityCategories: { "Reading nook": "Bathroom" } }), context())).status).toBe(200);
+  expect(fixture.records.get("roomTypes/normal")?.customAmenityCategories).toEqual({ "Reading nook": "Bathroom" });
+  expect((await PATCH(request({ customAmenityCategories: { "Reading nook": "Unknown" } }), context())).status).toBe(422);
+});
 it("rejects unknown new amenities without writing", async () => {
   expect((await PATCH(request({ amenityIds: ["Invented facility"] }), context())).status).toBe(422);
   expect(fixture.writes).not.toHaveBeenCalled();

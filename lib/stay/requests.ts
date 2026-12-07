@@ -310,6 +310,12 @@ export function queueQuoteRefund(
     updatedAt: FieldValue.serverTimestamp(),
   });
 }
+export function hasCancellableQuotePayment(request: StayRequest): request is StayRequest & {
+  quote: NonNullable<StayRequest["quote"]> & { paymentId: string };
+} {
+  return request.quote?.paymentStatus === "paid" && !!request.quote.paymentId && request.status !== "fulfilled";
+}
+
 export function cancelQuotePayments(
   tx: FirebaseFirestore.Transaction,
   bookingId: string,
@@ -317,12 +323,7 @@ export function cancelQuotePayments(
   requests: StayRequest[],
 ) {
   return requests.map((r) => {
-    if (
-      r.quote?.paymentStatus !== "paid" ||
-      !r.quote.paymentId ||
-      r.status === "fulfilled"
-    )
-      return r;
+    if (!hasCancellableQuotePayment(r)) return r;
     queueQuoteRefund(
       tx,
       bookingId,

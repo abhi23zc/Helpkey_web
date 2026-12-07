@@ -1,4 +1,5 @@
 "use client";
+import { BUILTIN_ROOM_AMENITIES, ROOM_AMENITY_CATEGORIES, roomAmenityOption } from "@/lib/partner/room-amenities";
 import {
   formatMoney,
   cancellationLabel,
@@ -623,7 +624,9 @@ export function LiveHotelDetail({ slug }: { slug: string }) {
                           ].filter(Boolean) as string[]
                         }
                         amenities={accommodationAmenityCodes(room.amenityCodes)}
+                        amenityCategories={room.amenityCategories ?? {}}
                         customAmenities={room.customAmenities ?? []}
+                        customAmenityCategories={room.customAmenityCategories ?? {}}
                         price={pricesUnavailable ? null : cheapest.totalPaise ?? cheapest.basePricePaise}
                         checking={checking}
                         disabled={pricesUnavailable}
@@ -640,6 +643,7 @@ export function LiveHotelDetail({ slug }: { slug: string }) {
                         imageSrcSet={room.imageSrcSet}
                         imageWidth={room.imageWidth}
                         imageHeight={room.imageHeight}
+                        video={room.video}
                         selected={
                           !offerChanged &&
                           effectiveSelectedChoice.startsWith(`${room.id}:`)
@@ -999,13 +1003,16 @@ function RoomCard({
   description,
   tags,
   amenities,
+  amenityCategories = {},
   customAmenities = [],
+  customAmenityCategories = {},
   price,
   currency,
   image,
   imageSrcSet,
   imageWidth,
   imageHeight,
+  video,
   checking,
   disabled,
   selected,
@@ -1021,13 +1028,16 @@ function RoomCard({
   description: string;
   tags: string[];
   amenities: string[];
+  amenityCategories?: Record<string, string>;
   customAmenities?: string[];
+  customAmenityCategories?: Record<string, string>;
   price: number | null;
   currency: string;
   image: string | null;
   imageSrcSet?: string;
   imageWidth?: number;
   imageHeight?: number;
+  video?: { url: string; posterUrl: string } | null;
   checking: boolean;
   disabled: boolean;
   selected: boolean;
@@ -1039,6 +1049,8 @@ function RoomCard({
   priceLabel?: string;
   from?: boolean;
 }) {
+  const videoDialog = useRef<HTMLDialogElement>(null);
+  const [videoOpen, setVideoOpen] = useState(false);
   return (
     <article
       className={`relative flex cursor-pointer flex-col gap-5 rounded-2xl border p-5 transition-all md:flex-row ${
@@ -1072,7 +1084,9 @@ function RoomCard({
             </span>
           </div>
         )}
+        {video && <button type="button" onClick={() => { setVideoOpen(true); videoDialog.current?.showModal(); }} className="absolute bottom-2 left-2 rounded-lg bg-slate-950/90 px-3 py-2 text-xs font-bold text-white">Watch room video</button>}
       </div>
+      {video && <dialog ref={videoDialog} aria-label={`${title} room video`} onClose={() => setVideoOpen(false)} className="w-[min(92vw,800px)] rounded-2xl bg-white p-4 backdrop:bg-black/70"><div className="mb-3 flex items-center justify-between gap-4"><h2 className="font-bold">{title} room video</h2><button type="button" onClick={() => videoDialog.current?.close()} className="rounded-lg px-3 py-2 font-semibold">Close</button></div>{videoOpen && <video className="max-h-[70vh] w-full bg-black" controls preload="none" poster={video.posterUrl} src={video.url} />}</dialog>}
       <div className="flex flex-1 flex-col justify-between">
         <div>
           <div className="flex justify-between items-start gap-3">
@@ -1099,12 +1113,14 @@ function RoomCard({
           </div>
           {(amenities.length > 0 || customAmenities.length > 0) && <div className="mt-3 text-xs text-slate-600">
             <p className="font-semibold text-slate-700">Room amenities</p>
-            <div className="mt-2 flex flex-wrap gap-1.5">{amenities.slice(0, 4).map(code =>
-              <span key={code} className="rounded-lg bg-slate-100 px-2.5 py-1">{amenityLabel(code)}</span>)}{customAmenities.map(name => <span key={`custom-${name}`} className="rounded-lg bg-slate-100 px-2.5 py-1">{name}</span>)}</div>
-            {amenities.length > 4 && <details className="mt-2">
-              <summary className="cursor-pointer font-semibold">Show all {amenities.length} room amenities</summary>
-              <ul className="mt-2 grid grid-cols-2 gap-2">{amenities.map(code => <li key={code}>{amenityLabel(code)}</li>)}</ul>
-            </details>}
+            <div className="mt-2 flex flex-wrap gap-1.5">{[...amenities.map(amenityLabel), ...customAmenities].slice(0, 4).map((name, index) => <span key={`${name}-${index}`} className="rounded-lg bg-slate-100 px-2.5 py-1">{name}</span>)}</div>
+            <details className="mt-2">
+              <summary className="cursor-pointer font-semibold">Show all {amenities.length + customAmenities.length} room amenities</summary>
+              {[...new Set([...ROOM_AMENITY_CATEGORIES, ...Object.values(customAmenityCategories)])].map(category => {
+                const names = [...amenities.filter(code => (amenityCategories[code] ?? roomAmenityOption(code, BUILTIN_ROOM_AMENITIES)?.category ?? "Other") === category).map(amenityLabel), ...customAmenities.filter(name => (customAmenityCategories[name] ?? "Other") === category)];
+                return names.length ? <div key={category} className="mt-3"><p className="font-semibold text-slate-700">{category}</p><ul className="mt-1 grid grid-cols-2 gap-2">{names.map((name, index) => <li key={`${name}-${index}`}>{name}</li>)}</ul></div> : null;
+              })}
+            </details>
           </div>}
         </div>
 

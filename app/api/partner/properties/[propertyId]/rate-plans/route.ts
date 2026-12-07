@@ -34,6 +34,7 @@ const rawPOST = async function POST(request: Request, { params }: RouteContext<"
         tx.get(propertyRef),
         tx.get(adminDb.collection("ratePlans").where("propertyId", "==", propertyId).where("roomTypeId", "==", input.roomTypeId)),
       ]);
+      if (property.get("approvalStatus") !== "approved") throw new Error("PRICING_REQUIRES_APPROVAL");
       if (!room.exists || room.get("propertyId") !== propertyId) throw new Error("INVALID_ROOM_TYPE");
       if (existing.docs.some(doc => doc.get("status") !== "archived" && (doc.get("bookingMode") ?? "overnight") === (input.bookingMode ?? "overnight"))) throw new Error("DUPLICATE_STAY_TYPE");
       const hourlyDisabled = input.bookingMode === "hourly" && (!(property.get("bookingModes") ?? ["overnight"]).includes("hourly") || !(room.get("bookingModes") ?? ["overnight"]).includes("hourly"));

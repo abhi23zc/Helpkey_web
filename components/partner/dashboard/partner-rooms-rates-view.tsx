@@ -1,4 +1,5 @@
 "use client";
+import { RoomVideoEditor } from "./room-video-editor";
 
 import { BUILTIN_ROOM_AMENITIES, normalizeRoomAmenities, roomAmenitySelections, type RoomAmenityOption } from "@/lib/partner/room-amenities";
 import { RoomAmenitiesEditor } from "./room-amenities-editor";
@@ -147,6 +148,7 @@ function RoomEditor({
   propertyId,
   timezone,
   propertyHourlyEnabled,
+  canAddPrices,
   onPricingReload,
   room,
   initialTab,
@@ -155,6 +157,8 @@ function RoomEditor({
   rates,
   onRoomUpdated,
   onPhotoAdded,
+  onPhotoUpdated,
+  onPhotoRemoved,
   onRateAdded,
   onRateUpdated,
   onDirty,
@@ -165,6 +169,7 @@ function RoomEditor({
   propertyId: string;
   timezone: string;
   propertyHourlyEnabled: boolean;
+  canAddPrices: boolean;
   onPricingReload: () => void;
   room: ListingRoomType;
   initialTab: EditorTab;
@@ -173,6 +178,8 @@ function RoomEditor({
   rates: ListingRatePlan[];
   onRoomUpdated: (room: ListingRoomType) => void;
   onPhotoAdded: (photo: ListingMedia, coverMediaId?: string | null) => void;
+  onPhotoUpdated: (id: string, fields: Partial<ListingMedia>) => void;
+  onPhotoRemoved: (id: string, coverMediaId: string | null) => void;
   onRateAdded: (rate: ListingRatePlan) => void;
   onRateUpdated: (rate: ListingRatePlan) => void;
   onDirty: (dirty: boolean) => void;
@@ -232,8 +239,10 @@ function RoomEditor({
   const [status, setStatus] = useState<"active" | "paused">(room.status);
   const [amenities, setAmenities] = useState(() => normalizeRoomAmenities(room.amenityIds, amenityOptions));
   const [customAmenities, setCustomAmenities] = useState<string[]>(room.customAmenities ?? []);
+  const [customAmenityCategories, setCustomAmenityCategories] = useState(room.customAmenityCategories ?? {});
   const [mediaIds, setMediaIds] = useState(room.mediaIds);
   const savedRoomPhotos = useRef({ ids: [...room.mediaIds], cover: room.coverMediaId });
+  const [savedPhotoIds, setSavedPhotoIds] = useState<string[]>(() => [...room.mediaIds]);
   const [uploadCategory, setUploadCategory] = useState<"room" | "bathroom">("room");
   const [photoUpload, setPhotoUpload] = useState<{ name: string; progress: number; error?: string } | null>(null);
   const [coverMediaId, setCoverMediaId] = useState<string | null>(
@@ -248,11 +257,7 @@ function RoomEditor({
   const availablePhotos = media.filter(
     (asset) => asset.kind === "property_image",
   );
-  const remainingPhotoTypes = (["room", "bathroom"] as const).filter(category => !availablePhotos.some(photo =>
-    photo.category === category && ["pending", "approved"].includes(photo.moderationStatus) &&
-    (photo.roomTypeId ? photo.roomTypeId === room.id : savedRoomPhotos.current.ids.includes(photo.id)),
-  ));
-  const activeUploadCategory = remainingPhotoTypes.includes(uploadCategory) ? uploadCategory : remainingPhotoTypes[0];
+  const activeUploadCategory = uploadCategory;
   const photoGroups = [
     ...["room", "bathroom", "exterior", "reception", "facilities", "accessibility", "additional"].map(category => ({
       category,
@@ -315,6 +320,36 @@ function RoomEditor({
     };
   }, [propertyId, media]);
   const setNotice = (ok: boolean, text: string) => setMessage({ ok, text });
+  const changePhotoCategory = async (photo: ListingMedia, category: "room" | "bathroom") => {
+    if (photo.category === category) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      await requestJson(`/api/partner/properties/${propertyId}/media/${photo.id}`, { category }, "PATCH");
+      onPhotoUpdated(photo.id, { category });
+      setNotice(true, "Photo category updated.");
+    } catch (error) {
+      setNotice(false, error instanceof Error ? error.message : "Unable to update photo.");
+    } finally { setSaving(false); }
+  };
+  const deletePhoto = async (photo: ListingMedia) => {
+    if (!window.confirm("Delete this photo? It will be removed from the property and every room that uses it.")) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      const result = await requestJson<{ coverMediaId: string | null }>(`/api/partner/properties/${propertyId}/media/${photo.id}`, undefined, "DELETE");
+      onPhotoRemoved(photo.id, result.coverMediaId);
+      const saved = savedRoomPhotos.current;
+      saved.ids = saved.ids.filter(id => id !== photo.id);
+      if (saved.cover === photo.id) saved.cover = saved.ids[0] ?? null;
+      setSavedPhotoIds([...saved.ids]);
+      setMediaIds(current => current.filter(id => id !== photo.id));
+      setCoverMediaId(current => current === photo.id ? saved.cover : current);
+      setNotice(true, "Photo deleted.");
+    } catch (error) {
+      setNotice(false, error instanceof Error ? error.message : "Unable to delete photo.");
+    } finally { setSaving(false); }
+  };
   const uploadRoomPhotos = async (files: FileList | null) => {
     if (!files?.length || !activeUploadCategory) return;
     const items = Array.from(files);
@@ -340,6 +375,7 @@ function RoomEditor({
           const saved = savedRoomPhotos.current;
           saved.ids = [...new Set([...saved.ids, result.mediaId])];
           if (!saved.cover && activeUploadCategory === "room") saved.cover = result.mediaId;
+          setSavedPhotoIds([...saved.ids]);
           onRoomUpdated({ ...room, mediaIds: [...saved.ids], coverMediaId: saved.cover });
           setMediaIds(current => [...new Set([...current, result.mediaId])]);
           if (!coverMediaId && activeUploadCategory === "room") setCoverMediaId(current => current ?? result.mediaId);
@@ -371,7 +407,11 @@ function RoomEditor({
         throw new Error("The room update was not returned.");
       if (body.amenityIds !== undefined) setAmenities(normalizeRoomAmenities(response.roomType.amenityIds, amenityOptions));
       if (body.customAmenities !== undefined) setCustomAmenities(response.roomType.customAmenities ?? []);
-      if (body.mediaIds !== undefined) savedRoomPhotos.current = { ids: [...response.roomType.mediaIds], cover: response.roomType.coverMediaId };
+      if (body.customAmenityCategories !== undefined) setCustomAmenityCategories(response.roomType.customAmenityCategories ?? {});
+      if (body.mediaIds !== undefined) {
+        savedRoomPhotos.current = { ids: [...response.roomType.mediaIds], cover: response.roomType.coverMediaId };
+        setSavedPhotoIds([...response.roomType.mediaIds]);
+      }
       onRoomUpdated(response.roomType);
       markSaved();
       setNotice(true, success);
@@ -723,13 +763,14 @@ function RoomEditor({
         {tab === "amenities" && (
           <div className="space-y-4">
             <RoomAmenitiesEditor room={room} rooms={rooms} options={amenityOptions} value={amenities} customValue={customAmenities}
+              customCategories={customAmenityCategories} onCustomCategoriesChange={(next) => { setCustomAmenityCategories(next); markDirty(); setMessage(null); }}
               onChange={(next) => { setAmenities(next); markDirty(); setMessage(null); }} onCustomChange={(next) => { setCustomAmenities(next); markDirty(); setMessage(null); }} />
             <button
               type="button"
               disabled={saving}
               onClick={() =>
                 void saveRoom(
-                  { amenityIds: amenities, customAmenities },
+                  { amenityIds: amenities, customAmenities, customAmenityCategories },
                   "Room amenities saved.",
                   "photos",
                 )
@@ -748,26 +789,29 @@ function RoomEditor({
 
         {tab === "photos" && (
           <div className="space-y-4">
+            <RoomVideoEditor propertyId={propertyId} roomId={room.id} roomName={room.name} />
             <section className="rounded-2xl border border-slate-200 bg-slate-50 p-4" aria-labelledby="upload-room-photos-heading">
               <h3 id="upload-room-photos-heading" className="text-sm font-bold text-[#061224]">Upload photos for {room.name}</h3>
-              <p className="mt-1 text-xs leading-relaxed text-slate-600">Add bedroom and bathroom photos to this room. Photos are saved immediately and reviewed before guests can see them.</p>
-              {remainingPhotoTypes.length > 0 ? <>
+              <p className="mt-1 text-xs leading-relaxed text-slate-600">Add bedroom and bathroom photos. New photos are reviewed before guests can see them.</p>
+              <>
                 <label className="mt-3 block text-xs font-semibold text-slate-700">Photo type
-                  <select data-upload-control value={activeUploadCategory} onChange={event => setUploadCategory(event.target.value as "room" | "bathroom")} className="mt-1.5 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm">
-                    {remainingPhotoTypes.includes("room") && <option value="room">Bedroom / room</option>}{remainingPhotoTypes.includes("bathroom") && <option value="bathroom">Bathroom</option>}
+                  <select data-upload-control disabled={saving} value={activeUploadCategory} onChange={event => setUploadCategory(event.target.value as "room" | "bathroom")} className="mt-1.5 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm disabled:opacity-60">
+                    <option value="room">Bedroom / room</option><option value="bathroom">Bathroom</option>
                   </select>
                 </label>
-                <label className="mt-3 inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#092442] bg-white px-4 text-sm font-bold text-[#092442] hover:bg-slate-100 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#c89b3c]">
-                  <Camera className="h-4 w-4" aria-hidden="true" /> Choose photos
-                  <input data-upload-control type="file" accept="image/jpeg,image/png,image/webp" multiple className="sr-only" aria-label="Choose room photos" onChange={event => { const files = event.currentTarget.files; void uploadRoomPhotos(files); event.currentTarget.value = ""; }} />
+                <label className={`mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#092442] bg-white px-4 text-sm font-bold text-[#092442] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#c89b3c] ${saving ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-slate-100"}`}>
+                  {photoUpload && !photoUpload.error ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Uploading photos</> : <><Camera className="h-4 w-4" aria-hidden="true" /> Choose photos</>}
+                  <input data-upload-control type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={saving} className="sr-only" aria-label="Choose room photos" onChange={event => { const files = event.currentTarget.files; void uploadRoomPhotos(files); event.currentTarget.value = ""; }} />
                 </label>
-                <p className="mt-2 text-xs text-slate-500">JPG, PNG or WebP · up to 12 MB per photo</p>
-              </> : <p className="mt-3 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">Bedroom and bathroom photos have been uploaded. You can manage more photos from Property Listing.</p>}
-              {photoUpload && (photoUpload.error ? <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{photoUpload.error}</p> : <p role="status" className="mt-3 text-xs font-semibold text-slate-700">Uploading {photoUpload.name} · {photoUpload.progress}%</p>)}
+                <p className="mt-2 text-xs text-slate-500">JPG, PNG or WebP · up to 12 MB per photo · {mediaIds.length} of 50 photos selected</p>
+              </>
+              {photoUpload && (photoUpload.error ? <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{photoUpload.error}</p> : <div role="status" aria-live="polite" className="mt-3 rounded-xl bg-white p-3 text-xs text-slate-600">
+                <div className="flex items-center justify-between gap-3 font-semibold text-slate-700"><span className="truncate">{photoUpload.progress >= 100 ? "Saving photo…" : "Uploading photo…"}</span>{photoUpload.progress < 100 && <span>{photoUpload.progress}%</span>}</div>
+                <p className="mt-1 truncate">{photoUpload.name}</p>
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full bg-[#c89b3c] transition-all ${photoUpload.progress >= 100 ? "animate-pulse" : ""}`} style={{ width: `${photoUpload.progress}%` }} /></div>
+              </div>)}
             </section>
-            <p className="text-xs text-slate-500 font-medium">
-              Photos are grouped by their saved type. Select photos for this room and choose its cover; selecting a photo does not change its type. Save your selection below.
-            </p>
+            <p className="text-xs text-slate-500">Select photos for this room and choose a cover.</p>
             {availablePhotos.length ? (
               <div className="space-y-5">
                 {photoGroups.map(group => <section key={group.category} aria-label={group.label} className="space-y-2">
@@ -813,7 +857,15 @@ function RoomEditor({
                       </label>
                       <div className="space-y-1 bg-white px-2 py-2 text-[11px] leading-4 text-slate-600">
                         <p className="font-semibold text-slate-700">{photo.moderationStatus === "approved" ? "Approved" : photo.moderationStatus === "rejected" ? "Rejected" : "Pending review"}</p>
-                        <p>{photoRoom ? `Photo type assigned to ${photoRoom.name}` : photo.roomTypeId ? "Photo type assigned to another room" : group.category === "room" || group.category === "bathroom" ? "Not assigned to a room type" : "Property photo"}</p>
+                        {photo.roomTypeId && photo.roomTypeId !== room.id && <p>{photoRoom ? `Assigned to ${photoRoom.name}` : "Assigned to another room"}</p>}
+                        {savedPhotoIds.includes(photo.id) && <>
+                          {(photo.category === "room" || photo.category === "bathroom") && <label className="block pt-1">Category
+                            <select aria-label={`Category for ${photo.fileName || photo.id}`} disabled={saving} value={photo.category} onChange={event => void changePhotoCategory(photo, event.target.value as "room" | "bathroom")} className="mt-1 w-full rounded border border-slate-300 bg-white p-1">
+                              <option value="room">Bedroom / room</option><option value="bathroom">Bathroom</option>
+                            </select>
+                          </label>}
+                          <button type="button" disabled={saving} onClick={() => void deletePhoto(photo)} className="pt-1 font-semibold text-rose-700 hover:underline">Delete photo</button>
+                        </>}
                       </div>
                       {isAssigned && (
                         <button
@@ -988,6 +1040,7 @@ function RoomEditor({
             propertyId={propertyId}
             selection={selectedRateId}
             hourlyEnabled={propertyHourlyEnabled && (room.bookingModes?.includes("hourly") ?? false)}
+            canAddPrices={canAddPrices}
             onPricingReload={onPricingReload}
             roomTypeId={room.id}
             policies={policies}
@@ -1114,7 +1167,7 @@ function NewRoomEditor({
     <div className="space-y-4 text-xs">
       <p className="rounded-xl bg-amber-50 px-3 py-2.5 font-medium text-amber-800">
         Start with the essentials. You can add room photos, amenities,
-        availability, and rates immediately after creating it.
+        and availability after creating it. Room prices can be added after approval.
       </p>
       <label className="block font-bold text-slate-700">
         Room name
@@ -1560,7 +1613,7 @@ export function PartnerRoomsRatesView({
               ? listing.startingHourlyPaise !== null
                 ? `Hourly from ${formatPaise(listing.startingHourlyPaise, { currency })} / 2h`
                 : "Nightly before overrides & taxes"
-              : "Add a rate plan"
+              : property?.approvalStatus === "approved" ? "Add a rate plan" : "Available after hotel approval"
           }
         />
         <MetricCard
@@ -1654,7 +1707,7 @@ export function PartnerRoomsRatesView({
                 No room types yet
               </h3>
               <p className="mt-1 max-w-sm text-xs sm:text-sm font-medium text-slate-500">
-                Add rooms and rate plans to make your property bookable.
+                Add room types to get your property ready for review.
               </p>
               <button
                 type="button"
@@ -1981,6 +2034,7 @@ export function PartnerRoomsRatesView({
             propertyId={propertyId}
             timezone={property?.timezone ?? "Asia/Kolkata"}
             propertyHourlyEnabled={property?.bookingModes?.includes("hourly") ?? false}
+            canAddPrices={property?.approvalStatus === "approved"}
             onPricingReload={listing.reload}
             room={selected.room}
             initialTab={editorTab}
@@ -1995,6 +2049,8 @@ export function PartnerRoomsRatesView({
             onDirty={setEditorDirty}
             onRoomUpdated={(room) => listing.updateRoomType(room.id, room)}
             onPhotoAdded={listing.addMedia}
+            onPhotoUpdated={listing.updateMedia}
+            onPhotoRemoved={listing.removeMedia}
             onRateAdded={listing.addRatePlan}
             onRateUpdated={(rate) => listing.updateRatePlan(rate.id, rate)}
           />

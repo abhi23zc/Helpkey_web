@@ -17,6 +17,7 @@ export function rateOwnerError(error: unknown) {
     return messages[field] ?? "Check the price option details and stay rules, then try again.";
   }
   const messages: Record<string, string> = {
+    PRICING_REQUIRES_APPROVAL: "You can add room prices after Helpkey approves your hotel.",
     DUPLICATE_STAY_TYPE: "A price for this stay type already exists. Edit or resume the existing price.",
     HOURLY_NOT_ENABLED: "Enable hourly stays for this hotel and room to save this price.",
     TAX_CLASSIFICATION_REQUIRES_REVIEW: "Ask Admin to review the GST setup for this room price.",

@@ -1,5 +1,7 @@
 "use client";
 
+import { CancellationPolicyEditor } from "@/components/booking/cancellation-policy-editor";
+import { cancellationPolicyText } from "@/lib/booking/cancellation-policy";
 import { GuestPolicyFields } from "@/components/partner/guest-policy-fields";
 import { publicGuestPolicies } from "@/lib/partner/guest-policies";
 
@@ -7,7 +9,7 @@ import Link from "next/link";
 import { eligiblePricing } from "@/lib/booking/duration-pricing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
-import { AlertTriangle, ArrowRight, ArrowUpRight, BedDouble, Check, CheckCircle2, ChevronDown, ChevronUp, Clock, Loader2, MapPin, Navigation, Plus, Search, Shield } from "lucide-react";
+import { AlertTriangle, ArrowRight, ArrowUpRight, BedDouble, Check, CheckCircle2, ChevronDown, ChevronUp, Clock, Loader2, MapPin, Navigation, Plus, Search, Shield, Trash2 } from "lucide-react";
 import { requestJson, uploadErrorMessage, uploadKycDocument } from "@/lib/partner/upload-client";
 import { mapsLibrary, markerLibrary, placesLibrary } from "@/lib/google/maps-loader";
 import type { ListingMutations, ListingProperty, ListingResponse } from "./use-property-listing";
@@ -904,62 +906,14 @@ export function PoliciesEditor({ propertyId, listing, onSaved, mutations, onBusy
   // Cancellation policy form state
   const [showCancellationSection, setShowCancellationSection] = useState(listing.policies.length === 0);
   const [showAddPolicy, setShowAddPolicy] = useState(listing.policies.length === 0);
-  const [preset, setPreset] = useState<"flexible" | "moderate" | "non_refundable" | "custom">("flexible");
-  const [policyName, setPolicyName] = useState("Flexible (24h)");
-  const [policyDesc, setPolicyDesc] = useState("Free cancellation up to 24 hours before check-in. 100% fee thereafter.");
-  const [hours, setHours] = useState("24");
-  const [fee, setFee] = useState("100");
   const [policyAdded, setPolicyAdded] = useState(false);
-
-  const applyPreset = (type: "flexible" | "moderate" | "non_refundable" | "custom") => {
-    setPreset(type);
-    if (type === "flexible") {
-      setPolicyName("Flexible (24h)");
-      setPolicyDesc("Free cancellation up to 24 hours before check-in. 100% fee thereafter.");
-      setHours("24");
-      setFee("100");
-    } else if (type === "moderate") {
-      setPolicyName("Moderate (48h)");
-      setPolicyDesc("Free cancellation up to 48 hours before check-in. 100% fee thereafter.");
-      setHours("48");
-      setFee("100");
-    } else if (type === "non_refundable") {
-      setPolicyName("Non-Refundable");
-      setPolicyDesc("Non-refundable booking. Full charges apply upon cancellation.");
-      setHours("0");
-      setFee("100");
-    } else {
-      setPolicyName("");
-      setPolicyDesc("");
-      setHours("24");
-      setFee("100");
-    }
-  };
+  const [confirmDeletePolicyId, setConfirmDeletePolicyId] = useState<string | null>(null);
 
   const saveGuestPolicies = () => run(async () => {
     await requestJson(`/api/partner/properties/${propertyId}`, guestPolicies, "PATCH");
     mutations.patchProperty(guestPolicies);
     onSaved();
   });
-
-  const submitPolicy = (event: React.FormEvent) => {
-    event.preventDefault();
-    void run(async () => {
-      const res = await requestJson<{ policy: { id: string; name: string } }>(
-        `/api/partner/properties/${propertyId}/cancellation-policies`,
-        {
-          name: policyName,
-          description: policyDesc,
-          refundableUntilHours: Number(hours),
-          cancellationFeePercent: Number(fee),
-        },
-      );
-      if (res.policy) mutations.addPolicy({ id: res.policy.id, name: res.policy.name });
-      setPolicyAdded(true);
-      setShowAddPolicy(false);
-      onSaved();
-    });
-  };
 
   return (
     <div className="space-y-6">
@@ -1045,162 +999,130 @@ export function PoliciesEditor({ propertyId, listing, onSaved, mutations, onBusy
               </p>
             )}
 
+            {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">{error}</p>}
+
             {/* Existing Policy Cards */}
             {listing.policies.length > 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {listing.policies.map((policy) => (
-                  <div
-                    key={policy.id}
-                    className="rounded-2xl border border-slate-200/90 bg-white p-4 space-y-2 shadow-2xs"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm sm:text-base font-bold text-[#061224] truncate">
-                        {policy.name ?? policy.id}
-                      </span>
-                      <span className="rounded-md bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700 shrink-0">
-                        Active
-                      </span>
-                    </div>
-                    {policy.description && (
-                      <p className="text-xs sm:text-sm text-slate-600 line-clamp-2 leading-relaxed font-normal">
-                        {policy.description}
-                      </p>
-                    )}
-                    <div className="flex flex-wrap items-center gap-2 pt-1 text-xs font-semibold text-slate-500">
-                      {policy.refundableUntilHours !== undefined && (
-                        <span className="rounded-md bg-slate-100 px-2.5 py-1">
-                          {policy.refundableUntilHours > 0
-                            ? `Refundable up to ${policy.refundableUntilHours}h before`
-                            : "Non-refundable"}
-                        </span>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {listing.policies.map((policy) => {
+                  const inUse = listing.ratePlans.some(
+                    (rate) => rate.cancellationPolicyId === policy.id,
+                  );
+                  const confirming = confirmDeletePolicyId === policy.id;
+                  return (
+                    <div
+                      key={policy.id}
+                      className={`flex flex-col justify-between gap-3 rounded-2xl border bg-white p-4 shadow-2xs transition ${
+                        confirming
+                          ? "border-rose-200 ring-1 ring-rose-100"
+                          : "border-slate-200/90 hover:border-slate-300"
+                      }`}
+                    >
+                      <div className="space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-[#e9ddc1] bg-[#fbf8f1] text-[#795819]">
+                              <Shield className="h-3.5 w-3.5" />
+                            </span>
+                            <span className="truncate text-sm font-bold text-[#061224] sm:text-base">
+                              {policy.name ?? policy.id}
+                            </span>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                              Active
+                            </span>
+                            {!inUse && !confirming && (
+                              <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() => setConfirmDeletePolicyId(policy.id)}
+                                aria-label={`Delete ${policy.name ?? policy.id}`}
+                                title="Delete policy"
+                                className="grid h-7 w-7 place-items-center rounded-lg border border-slate-200/80 bg-white text-slate-400 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <p className="text-xs leading-relaxed text-slate-600 sm:text-sm">
+                          {cancellationPolicyText(policy)}
+                        </p>
+                      </div>
+
+                      {inUse && (
+                        <p className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] font-medium text-slate-500">
+                          In use by a rate plan. Reassign or remove that rate plan before deleting.
+                        </p>
                       )}
-                      {policy.cancellationFeePercent !== undefined && (
-                        <span className="rounded-md bg-slate-100 px-2.5 py-1">
-                          Fee: {policy.cancellationFeePercent}%
-                        </span>
+
+                      {confirming && (
+                        <div className="space-y-2.5 rounded-xl border border-rose-200/80 bg-rose-50/70 p-3">
+                          <p className="text-xs font-medium text-rose-950">
+                            Delete this policy? Existing bookings keep their saved cancellation terms.
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() =>
+                                void run(async () => {
+                                  await requestJson(
+                                    `/api/partner/properties/${propertyId}/cancellation-policies/${encodeURIComponent(policy.id)}`,
+                                    undefined,
+                                    "DELETE",
+                                  );
+                                  mutations.removePolicy(policy.id);
+                                  setConfirmDeletePolicyId(null);
+                                  setPolicyAdded(false);
+                                  onSaved();
+                                })
+                              }
+                              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-rose-700 disabled:opacity-50"
+                            >
+                              {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                              {saving ? "Deleting…" : "Confirm delete"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => setConfirmDeletePolicyId(null)}
+                              className="inline-flex min-h-8 items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+                            >
+                              Keep policy
+                            </button>
+                          </div>
+                        </div>
                       )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
-            ) : (
-              <div className="rounded-2xl border border-dashed border-amber-300 bg-amber-50/50 p-4 text-center space-y-1">
-                <p className="text-xs sm:text-sm font-bold text-amber-900">No cancellation policy added yet</p>
-                <p className="text-xs text-amber-700 font-medium">
-                  You need at least one cancellation policy to assign to your rooms. Use the form below to add one.
+            ) : !showAddPolicy ? (
+              <div className="rounded-2xl border border-dashed border-amber-300 bg-amber-50/50 p-5 text-center space-y-1.5">
+                <p className="text-sm font-bold text-amber-900">No cancellation policy added yet</p>
+                <p className="text-xs text-amber-800/80 font-medium">
+                  Add at least one cancellation policy so you can assign it to your room rate plans.
                 </p>
               </div>
-            )}
+            ) : null}
 
             {/* Add Policy Form */}
             {showAddPolicy && (
-              <form
-                onSubmit={submitPolicy}
-                className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5 space-y-4 shadow-2xs"
-              >
-                <div>
-                  <p className="text-sm sm:text-base font-bold text-[#061224]">Add a new cancellation policy</p>
-                  <p className="text-xs sm:text-sm text-slate-500 font-medium">
-                    Choose a common preset or customize terms.
-                  </p>
-                </div>
-
-                {/* Presets */}
-                <div className="flex flex-wrap gap-2">
-                  {[
-                    { id: "flexible", label: "Flexible (24 hrs)" },
-                    { id: "moderate", label: "Moderate (48 hrs)" },
-                    { id: "non_refundable", label: "Non-Refundable" },
-                    { id: "custom", label: "Custom Terms" },
-                  ].map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => applyPreset(item.id as typeof preset)}
-                      className={`rounded-xl px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-bold border transition-all ${
-                        preset === item.id
-                          ? "border-[#c89b3c] bg-white text-[#9a6b18] shadow-2xs"
-                          : "border-slate-200 bg-white/70 text-slate-600 hover:bg-white"
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="space-y-3.5">
-                  <label className="block text-xs sm:text-sm font-bold text-slate-700">
-                    Policy name
-                    <input
-                      type="text"
-                      required
-                      minLength={2}
-                      value={policyName}
-                      onChange={(e) => setPolicyName(e.target.value)}
-                      placeholder="e.g. Flexible"
-                      className={inputClass}
-                    />
-                  </label>
-
-                  <label className="block text-xs sm:text-sm font-bold text-slate-700">
-                    Policy details
-                    <textarea
-                      required
-                      rows={2}
-                      minLength={10}
-                      value={policyDesc}
-                      onChange={(e) => setPolicyDesc(e.target.value)}
-                      placeholder="e.g. Free cancellation up to 24 hours before check-in."
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-800 outline-none focus:border-[#c89b3c]"
-                    />
-                  </label>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <label className="block text-xs sm:text-sm font-bold text-slate-700">
-                      Refundable until (hours before check-in)
-                      <input
-                        type="number"
-                        min={0}
-                        required
-                        value={hours}
-                        onChange={(e) => setHours(e.target.value)}
-                        className={inputClass}
-                      />
-                    </label>
-
-                    <label className="block text-xs sm:text-sm font-bold text-slate-700">
-                      Cancellation fee (%)
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        required
-                        value={fee}
-                        onChange={(e) => setFee(e.target.value)}
-                        className={inputClass}
-                      />
-                    </label>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-end gap-2.5 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowAddPolicy(false)}
-                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs sm:text-sm font-bold text-slate-700 hover:bg-slate-50 transition"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#061224] px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs hover:bg-[#0c1f3b] transition disabled:opacity-50"
-                  >
-                    {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-                    <span>Add Policy</span>
-                  </button>
-                </div>
-              </form>
+              <CancellationPolicyEditor
+                templateUrl={`/api/partner/properties/${propertyId}/cancellation-policies`}
+                disabled={saving}
+                onSave={async input => {
+                  const res = await requestJson<{ policy: ListingResponse["policies"][number] }>(
+                    `/api/partner/properties/${propertyId}/cancellation-policies`, input,
+                  );
+                  mutations.addPolicy(res.policy);
+                  setPolicyAdded(true);
+                  setShowAddPolicy(false);
+                  onSaved();
+                }}
+              />
             )}
           </div>
         )}
@@ -1212,6 +1134,7 @@ export function PoliciesEditor({ propertyId, listing, onSaved, mutations, onBusy
 /* ---------- Rooms & rates ---------- */
 
 export function RoomsEditor({ listing }: EditorProps) {
+  const approved = listing.property.approvalStatus === "approved";
   const activeRooms = useMemo(() => {
     return listing.roomTypes.filter((r) => !["paused", "archived"].includes(r.status ?? "active"));
   }, [listing.roomTypes]);
@@ -1240,9 +1163,9 @@ export function RoomsEditor({ listing }: EditorProps) {
             <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
               Configured Room Types ({listing.roomTypes.length})
             </p>
-            <span className="text-xs font-semibold text-slate-500">
+            {approved && <span className="text-xs font-semibold text-slate-500">
               {roomsWithRate.size} of {listing.roomTypes.length} sellable
-            </span>
+            </span>}
           </div>
 
           <div className="space-y-2.5">
@@ -1287,7 +1210,7 @@ export function RoomsEditor({ listing }: EditorProps) {
                         ) : (
                           <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800">
                             <AlertTriangle className="h-3 w-3" />
-                            No rate plan assigned
+                            {approved ? "No rate plan assigned" : "Pricing available after approval"}
                           </span>
                         )}
                       </div>
@@ -1316,7 +1239,7 @@ export function RoomsEditor({ listing }: EditorProps) {
             </div>
             <h4 className="mt-3 text-sm font-bold text-[#06142B]">No room types configured yet</h4>
             <p className="mt-1 max-w-sm text-xs text-slate-500">
-              Configure your room types, physical inventory, and pricing in the Rooms workspace.
+              Configure your room types and physical inventory in the Rooms workspace.
             </p>
             <div className="mt-4">
               <Link
@@ -1334,7 +1257,9 @@ export function RoomsEditor({ listing }: EditorProps) {
       {/* Validation Status & Continue Button */}
       <div className="pt-4 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="text-xs">
-          {allRoomsReady ? (
+          {!approved && activeRooms.length > 0 ? (
+            <span className="text-slate-600 font-semibold">Room prices can be added after Helpkey approves your hotel.</span>
+          ) : allRoomsReady ? (
             <span className="text-emerald-700 font-bold flex items-center gap-1.5">
               <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" /> All room types have active rates and policies configured.
             </span>
@@ -1392,7 +1317,7 @@ export function SafetyEditor({ propertyId, listing, onSaved, mutations, onBusyCh
 
   return (
     <div className="space-y-3">
-      <p className="text-xs font-medium text-slate-500">All verification documents are optional. Files stay private.</p>
+      <p className="text-xs font-medium text-slate-500">Upload verification documents if available. Files stay private.</p>
       {KYC_DOCS.map((doc) => {
         const existing = listing.documents.find((d) => d.documentType === doc.value);
         const isBusy = uploading === doc.value;
@@ -1401,7 +1326,9 @@ export function SafetyEditor({ propertyId, listing, onSaved, mutations, onBusyCh
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-xs font-bold text-[#061224]">{doc.label}</p>
-                <p className="text-[11px] font-medium text-slate-500">{doc.required ? "Required" : "Optional"}</p>
+                {doc.required ? (
+                  <p className="text-[11px] font-medium text-slate-500">Required</p>
+                ) : null}
                 {existing ? (
                   <p className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-emerald-700"><CheckCircle2 className="h-3 w-3" /> Uploaded ({existing.status || "pending"})</p>
                 ) : (

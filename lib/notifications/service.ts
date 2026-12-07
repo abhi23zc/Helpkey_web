@@ -82,11 +82,12 @@ export async function notifyPropertySubmitted(params: {
   propertyId: string;
   propertyName: string;
   actorId: string;
+  stage?: "preliminary" | "final";
 }): Promise<void> {
   await notifyAdmins({
     eventType: "property.submitted",
-    title: "New property submitted for review",
-    body: `${params.propertyName} was submitted and is awaiting review.`,
+    title: params.stage === "preliminary" ? "Property setup started" : "Property ready for review",
+    body: params.stage === "preliminary" ? `${params.propertyName} was submitted for preliminary review; dashboard setup is still required.` : `${params.propertyName} is ready for final review.`,
     data: { propertyId: params.propertyId },
     actorId: params.actorId,
   });

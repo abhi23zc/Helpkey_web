@@ -17,6 +17,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api/client";
+import { BankDetailsModal } from "@/components/payouts/bank-details-modal";
 import { operationalPolicies } from "@/lib/partner/reservations/operational-policies";
 import {
   canAccessSection,
@@ -61,6 +62,7 @@ export function SettingsHub({
   const [confirmDisable, setConfirmDisable] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [bankModalOpen, setBankModalOpen] = useState(false);
 
   const owner = data.role === "owner";
   const busy = busyAction !== null;
@@ -220,7 +222,22 @@ export function SettingsHub({
       </header>
       {owner && <Link href={`/partner/dashboard?${new URLSearchParams({ propertyId, setup: "1" })}`} className={`${pmsButton} w-full sm:w-auto`}>Review hotel setup <ChevronRight className="h-4 w-4" /></Link>}
 
-      {owner && <Link href={`/partner/settings/bank?propertyId=${encodeURIComponent(propertyId)}`} className={pmsButton}>Manage payout bank details</Link>}
+      {owner && (
+        <>
+          <button
+            type="button"
+            onClick={() => setBankModalOpen(true)}
+            className={pmsButton}
+          >
+            Manage payout bank details
+          </button>
+          <BankDetailsModal
+            open={bankModalOpen}
+            onClose={() => setBankModalOpen(false)}
+            propertyId={propertyId}
+          />
+        </>
+      )}
       {/* Top inline notice / error */}
       <SettingsNoticeBanner
         notice={notice}

@@ -17,28 +17,22 @@ const rawDELETE = async function DELETE(
     const propertyRef = await propertyOwner(user.uid, propertyId);
 
     const ref = adminDb.collection("cancellationPolicies").doc(policyId);
-    const snap = await ref.get();
-    if (!snap.exists || snap.data()?.propertyId !== propertyId) throw new Error("POLICY_NOT_FOUND");
+    await adminDb.runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      if (!snap.exists || snap.get("propertyId") !== propertyId) throw new Error("POLICY_NOT_FOUND");
 
-    // Referential integrity: refuse to delete a policy that rate plans still
-    // reference, otherwise guests would see rates with a missing promise.
-    const linkedRates = await adminDb
-      .collection("ratePlans")
-      .where("propertyId", "==", propertyId)
-      .where("cancellationPolicyId", "==", policyId)
-      .limit(1)
-      .get();
-    if (!linkedRates.empty) throw new Error("This policy is used by a rate. Remove or repoint that rate first.");
+      const linkedRates = await tx.get(adminDb.collection("ratePlans")
+        .where("propertyId", "==", propertyId)
+        .where("cancellationPolicyId", "==", policyId)
+        .limit(1));
+      if (!linkedRates.empty) throw new Error("This policy is used by a rate. Remove or repoint that rate first.");
 
-    const batch = adminDb.batch();
-    batch.update(ref, { status: "archived", updatedAt: FieldValue.serverTimestamp(), updatedBy: user.uid });
-    batch.update(propertyRef, {
-      cancellationPolicyIds: FieldValue.arrayRemove(policyId),
-      updatedAt: FieldValue.serverTimestamp(),
-      updatedBy: user.uid,
+      const audit = { updatedAt: FieldValue.serverTimestamp(), updatedBy: user.uid };
+      tx.update(ref, { status: "archived", ...audit });
+      tx.update(propertyRef, { cancellationPolicyIds: FieldValue.arrayRemove(policyId), ...audit });
+      enqueueProjection(tx, "property_search", propertyId, 1, { components: ["identity"] });
     });
-    enqueueProjection(batch, "property_search", propertyId, 1, { components: ["identity"] });
-    await batch.commit(); await invalidatePublic("home", "search:*", "property:*", "bookable:*");
+    await invalidatePublic("home", "search:*", "property:*", "bookable:*");
 
     return Response.json({ ok: true, policyId });
   } catch (error) {

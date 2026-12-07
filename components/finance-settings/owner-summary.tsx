@@ -45,8 +45,7 @@ export function OwnerFinanceSummary({ data }: { data: Workspace }) {
     {
       id: "payments", label: "Guest payments", icon: CreditCard,
       value: paymentOptions.length ? null : "Not configured",
-      detail: terms.paymentPolicyEnabled !== true && paymentOptions.length ? "Saved options · Hotel payment policy inactive"
-        : advance ? `Advance: ${displayValue("advance", terms.advance)}` : null,
+      detail: advance ? `Advance: ${displayValue("advance", terms.advance)}` : null,
     },
     {
       id: "taxes", label: "Booking GST", icon: ShieldCheck, value: taxSummary,

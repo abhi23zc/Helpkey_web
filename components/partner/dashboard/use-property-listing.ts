@@ -1,4 +1,5 @@
 "use client";
+import type { TieredCancellationPolicy } from "@/lib/booking/cancellation-policy";
 import type { RoomAmenityOption } from "@/lib/partner/room-amenities";
 import type { GuestPolicies } from "@/lib/partner/guest-policies";
 
@@ -66,6 +67,7 @@ export type ListingRoomType = {
   bathroomType: "private" | "shared";
   amenityIds: string[];
   customAmenities?: string[];
+  customAmenityCategories?: Record<string, import("@/lib/partner/room-amenities").RoomAmenityCategory>;
   mediaIds: string[];
   coverMediaId: string | null;
   status: "active" | "paused";
@@ -95,6 +97,7 @@ export type ListingProperty = GuestPolicies & {
 
   status: string;
   approvalStatus: string;
+  reviewStage?: "preliminary" | "final" | null;
   rejectionReason: string | null;
   ratingAverage: number;
   ratingCount: number;
@@ -116,7 +119,7 @@ export type ListingResponse = {
   property: ListingProperty;
   roomTypes: ListingRoomType[];
   ratePlans: ListingRatePlan[];
-  policies: Array<{ id: string; name?: string; description?: string; refundableUntilHours?: number; cancellationFeePercent?: number }>;
+  policies: Array<{ id: string; name?: string; description?: string; refundableUntilHours?: number; cancellationFeePercent?: number } & Partial<Pick<TieredCancellationPolicy, "version" | "boundariesHours" | "charges">>>;
   media: ListingMedia[];
   documents: Array<{ id: string; documentType?: string; status?: string }>;
 };
@@ -154,15 +157,10 @@ function sellablePhotos(media: ListingMedia[]): ListingMedia[] {
  * so the UI never promises readiness the backend would reject.
  */
 function buildChecklist(data: ListingResponse): ChecklistItem[] {
-  const { property, roomTypes, ratePlans, media, documents } = data;
+  const { property, roomTypes, media, documents } = data;
   const photoCheck = photoRequirements(media, roomTypes, property.coverMediaId);
 
   const sellableRooms = new Set(roomTypes.map((room) => room.id));
-  const roomsWithRate = new Set(
-    ratePlans
-      .filter((rate) => sellableRooms.has(rate.roomTypeId) && rate.status === "active" && eligiblePricing(rate) && rate.cancellationPolicyId)
-      .map((rate) => rate.roomTypeId),
-  );
   const documentKinds = new Set(
     documents
       .filter((doc) => ["pending", "approved"].includes(doc.status ?? ""))
@@ -180,10 +178,7 @@ function buildChecklist(data: ListingResponse): ChecklistItem[] {
   const basicInfoComplete = missingBasic.length === 0;
   const locationComplete = Boolean(property.address?.city && property.googlePlaceId);
   const roomsComplete = sellableRooms.size > 0;
-  const policiesComplete =
-    sellableRooms.size > 0 &&
-    roomsWithRate.size === sellableRooms.size &&
-    property.cancellationPolicyIds.length > 0;
+  const policiesComplete = property.cancellationPolicyIds.length > 0;
 
   return [
     {
@@ -221,14 +216,14 @@ function buildChecklist(data: ListingResponse): ChecklistItem[] {
       label: "Policies",
       complete: policiesComplete,
       hint: policiesComplete
-        ? "Every room has a rate and policy."
-        : "Add a rate and cancellation policy for each room.",
+        ? "Cancellation policy added."
+        : "Add a cancellation policy.",
     },
     {
       id: "safetyDocs",
       label: "Safety Docs",
       complete: true,
-      hint: documentKinds.size ? "Optional documents uploaded." : "Verification documents are optional.",
+      hint: documentKinds.size ? "Documents uploaded." : "Upload verification documents if available.",
     },
   ];
 }
@@ -319,6 +314,18 @@ export function usePropertyListing(propertyId: string | undefined, view: "listin
     [applyPatch],
   );
 
+  const removePolicy = useCallback(
+    (policyId: string) => applyPatch((current) => ({
+      ...current,
+      policies: current.policies.filter((policy) => policy.id !== policyId),
+      property: {
+        ...current.property,
+        cancellationPolicyIds: current.property.cancellationPolicyIds.filter((id) => id !== policyId),
+      },
+    })),
+    [applyPatch],
+  );
+
   const addMedia = useCallback(
     (media: ListingMedia, coverMediaId?: string | null) =>
       applyPatch((current) => ({
@@ -348,7 +355,19 @@ export function usePropertyListing(propertyId: string | undefined, view: "listin
         ...current,
         media: current.media.filter((asset) => asset.id !== mediaId).map((asset) => ({ ...asset, isCover: asset.id === coverMediaId })),
         property: { ...current.property, coverMediaId },
+        roomTypes: current.roomTypes.map((room) => {
+          const mediaIds = room.mediaIds.filter((id) => id !== mediaId);
+          return { ...room, mediaIds, coverMediaId: room.coverMediaId === mediaId ? mediaIds[0] ?? null : room.coverMediaId };
+        }),
       })),
+    [applyPatch],
+  );
+
+  const updateMedia = useCallback(
+    (mediaId: string, fields: Partial<ListingMedia>) => applyPatch((current) => ({
+      ...current,
+      media: current.media.map((asset) => asset.id === mediaId ? { ...asset, ...fields } : asset),
+    })),
     [applyPatch],
   );
 
@@ -453,7 +472,9 @@ export function usePropertyListing(propertyId: string | undefined, view: "listin
     addRatePlan,
     updateRatePlan,
     addPolicy,
+    removePolicy,
     addMedia,
+    updateMedia,
     setCoverMedia,
     removeMedia,
     addDocument,
@@ -465,7 +486,7 @@ export type PropertyListingData = ReturnType<typeof usePropertyListing>;
 /** Local-mutation callbacks editors use to update the snapshot without a refetch. */
 export type ListingMutations = Pick<
   PropertyListingData,
-  "patchProperty" | "addRoomType" | "updateRoomType" | "removeRoomType" | "addRatePlan" | "updateRatePlan" | "addPolicy" | "addMedia" | "setCoverMedia" | "removeMedia" | "addDocument" | "reload"
+  "patchProperty" | "addRoomType" | "updateRoomType" | "removeRoomType" | "addRatePlan" | "updateRatePlan" | "addPolicy" | "removePolicy" | "addMedia" | "setCoverMedia" | "removeMedia" | "addDocument" | "reload"
 >;
 
 /**

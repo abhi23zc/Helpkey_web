@@ -1,5 +1,35 @@
 import { expect, test } from "@playwright/test";
 
+test("pricing appears in the setup checklist after approval", async ({ page }) => {
+  let approvalStatus = "pending";
+  let reviewStage = "preliminary";
+  await page.route("**/api/**", async route => {
+    const url = new URL(route.request().url());
+    let body: unknown = {};
+    if (url.pathname === "/api/partner/dashboard") body = { user: { uid: "owner", fullName: "Owner" }, businessName: "Hotel", currency: "INR", properties: [{ id: "hotel-one", name: "First Hotel", status: "pending_review", approvalStatus, role: "owner", permissions: ["reports.read", "setup.read", "property.manage", "rooms.manage", "listing.manage"] }] };
+    else if (url.pathname.endsWith("/setup-reviews")) body = { gst: { fingerprint: "a", reviewed: false }, terms: { fingerprint: "b", reviewed: false } };
+    else if (url.pathname.endsWith("/pms")) body = { role: "owner", marketplace: { approvalStatus, reviewStage, bookable: false, canActivate: false, checks: [{ id: "rates", complete: false }] } };
+    else if (url.pathname === "/api/notifications") body = { notifications: [], unreadCount: 0 };
+    await route.fulfill({ json: body });
+  });
+  await page.goto("/partner/dashboard?propertyId=hotel-one&setup=1");
+  await expect(page.getByRole("heading", { name: "Your hotel setup" })).toBeVisible();
+  await expect(page.getByText("Complete your listing and submit it for final review.")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Complete listing/ })).toBeVisible();
+  await expect(page.getByText("Waiting for Helpkey", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Prices and cancellation", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Finance and payouts", { exact: true })).toHaveCount(0);
+  reviewStage = "final";
+  await page.reload();
+  await expect(page.getByText("Waiting for Helpkey", { exact: true })).toBeVisible();
+  approvalStatus = "approved";
+  await page.reload();
+  await expect(page.getByText("Prices and cancellation", { exact: true })).toBeVisible();
+  await expect(page.getByText("Finance and payouts", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Add prices/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Activate bookings" })).toBeDisabled();
+});
+
 test("owner reviews finance before activating bookings on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const reviews = { gst: { fingerprint: "a".repeat(64), reviewed: false, reviewedAt: null }, terms: { fingerprint: "b".repeat(64), reviewed: false, reviewedAt: null }, payout: { fingerprint: "c".repeat(64), reviewed: false, reviewedAt: null, available: true }, reports: { fingerprint: "d".repeat(64), reviewed: false, reviewedAt: null, available: true } };

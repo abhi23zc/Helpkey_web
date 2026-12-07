@@ -1,3 +1,4 @@
+import { cancellationPolicyText } from "@/lib/booking/cancellation-policy";
 import { label } from "./types";
 
 /** Pure display helpers for the admin property review page (no React, unit-tested). */
@@ -47,6 +48,7 @@ export function policySummary(policy: unknown): string | null {
 }
 
 export function cancellationSummary(policy: Record<string, unknown>): string {
+  if (policy.version === 2) return cancellationPolicyText(policy);
   const parts: string[] = [];
   if (typeof policy.refundableUntilHours === "number") parts.push(`Refundable until ${hoursLabel(policy.refundableUntilHours)} before check-in`);
   if (typeof policy.cancellationFeePercent === "number" && policy.cancellationFeePercent > 0) parts.push(`${policy.cancellationFeePercent}% cancellation fee`);

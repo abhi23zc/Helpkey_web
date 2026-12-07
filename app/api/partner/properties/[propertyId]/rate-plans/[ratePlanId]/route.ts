@@ -53,7 +53,7 @@ const rawPATCH = async function PATCH(
       if (!eligiblePricing(merged)) throw new Error("Enter hourly duration prices before saving this rate.");
       if (input.cancellationPolicyId) {
         const policy = await tx.get(adminDb.collection("cancellationPolicies").doc(input.cancellationPolicyId));
-        if (!policy.exists || policy.data()?.propertyId !== propertyId) throw new Error("INVALID_POLICY");
+        if (policy.get("status") !== "active" || policy.get("propertyId") !== propertyId) throw new Error("INVALID_POLICY");
       }
 
       const stayRules = {
