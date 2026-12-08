@@ -79,3 +79,21 @@ export function resolveAmenityCodes(
 export function accommodationAmenityCodes(codes: readonly string[]) {
   return codes.filter(code => !["breakfast", "breakfast_included", "free_breakfast"].includes(canonicalAmenityKey(code)));
 }
+
+/** Admin-configured public name, with the legacy formatter as a safe fallback. */
+export function amenityDisplayName(value: string, labels?: Record<string, string> | null) {
+  const key = canonicalAmenityKey(value);
+  return labels?.[key] ?? labels?.[value] ?? amenityLabel(value);
+}
+
+/** Only the labels needed by a card or detail payload. */
+export function amenityLabelsForCodes(codes: readonly string[], labels: Record<string, string> | null | undefined) {
+  if (!labels) return undefined;
+  const output: Record<string, string> = {};
+  for (const code of codes) {
+    const key = canonicalAmenityKey(code);
+    const name = labels[key];
+    if (name) output[key] = name;
+  }
+  return output;
+}

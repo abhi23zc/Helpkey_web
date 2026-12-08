@@ -3,7 +3,7 @@ import type { CatalogCandidate } from "./catalog-selection";
 
 export type ClientSearchSnapshot = {
   version: 1; complete: true; baseKey: string; serverNow: number;
-  expiresAt: number; evaluatedAt: number; candidates: CatalogCandidate[];
+  expiresAt: number; evaluatedAt: number; candidates: CatalogCandidate[]; amenityLabels?: Record<string, string>;
 };
 
 /** Only inputs that change the eligible offer set belong in this identity. */

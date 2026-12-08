@@ -66,7 +66,15 @@ export async function listingDetail(propertyId: string) {
     owner: owner?.exists ? serializeUser(owner.id, owner.data() ?? {}) : null,
     approvalReadiness: approvalReadiness(property.data()!, media.docs.map(d => ({ id: d.id, ...d.data() })), rooms.docs.map(d => ({ ...d.data(), id: d.id, name: d.get("name") ?? "Room" })), documents.docs.map(d => d.data()), rates.docs.map(d => d.data())),
     partner: partner?.exists ? clean({ id: partner.id, ...partner.data() }) : null,
-    amenities: amenities.docs.map(doc => ({ id: doc.id, name: doc.get("name") ?? amenityLabel(doc.get("code") ?? doc.id) })),
+    amenities: amenities.docs.map(doc => {
+      const data = doc.data();
+      const aliases = Array.isArray(data.aliases) ? data.aliases.filter((value: unknown): value is string => typeof value === "string") : [];
+      return {
+        id: doc.id,
+        name: doc.get("name") ?? amenityLabel(doc.get("code") ?? doc.id),
+        aliases: [doc.id, doc.get("code"), doc.get("name"), ...aliases].filter((value: unknown): value is string => typeof value === "string" && Boolean(value)),
+      };
+    }),
     roomTypes: rooms.docs.map((doc) => clean({ id: doc.id, ...doc.data() })),
     ratePlans: rates.docs.map((doc) => clean({ id: doc.id, ...doc.data() })),
     policies: policies.docs.map((doc) => clean({ id: doc.id, ...doc.data() })),

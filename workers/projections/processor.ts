@@ -54,7 +54,7 @@ async function propertySearch(propertyId: string, requested: ProjectionComponent
     const codeById = new Map<string, string>();
     for (let offset = 0; offset < ids.length; offset += 200) {
       const docs = await db.getAll(...ids.slice(offset, offset + 200).map(id => db.collection("amenities").doc(id)));
-      for (const doc of docs) if (doc.get("status") !== "archived" && typeof doc.get("code") === "string") codeById.set(doc.id, doc.get("code"));
+      for (const doc of docs) if (typeof doc.get("code") === "string") codeById.set(doc.id, doc.get("code"));
     }
     update.amenityCodes = projectAmenityCodes(ids, codeById);
     update.propertyAmenityCodes = projectAmenityCodes(Array.isArray(data.amenityIds) ? data.amenityIds : [], codeById);

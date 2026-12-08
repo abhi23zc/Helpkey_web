@@ -11,7 +11,8 @@ import { searchBaseKey, type ClientSearchSnapshot } from "./search-snapshot";
 import { availableOffers, readDocuments } from "@/lib/booking/search-availability";
 import { adminDb } from "@/lib/firebase/admin";
 import { resolvePublicImage } from "@/lib/media-resolver";
-import { canonicalAmenityKey, resolveAmenityCodes } from "@/lib/customer/amenities";
+import { amenityLabelsForCodes, canonicalAmenityKey, resolveAmenityCodes } from "@/lib/customer/amenities";
+import { loadPublicAmenityLabels } from "@/lib/amenities/catalog-server";
 import { apiContext } from "@/lib/api/context";
 import { decodeCursor, encodeCursor } from "@/lib/api/pagination";
 
@@ -39,6 +40,8 @@ export type CatalogProperty = {
   offer?: SearchOffer | null;
   locality?: string | null;
   propertyAmenityCodes?: string[];
+  /** Admin-configured display names for this card's codes. */
+  amenityLabels?: Record<string, string>;
   coordinates?: { latitude: number; longitude: number } | null;
 };
 export type CatalogImage = { id: string; imageUrl: string; imageSrcSet: string; width: number; height: number; altText: string };
@@ -56,7 +59,7 @@ export type CatalogDetailProperty = CatalogProperty & GuestPolicies & {
   checkOutTime: string;
 };
 type CatalogSearchProperty = CatalogProperty & { coordinates: { latitude: number; longitude: number } | null; offers?: SearchOffer[] };
-export type CatalogPage = { properties: CatalogProperty[]; nextCursor: string | null; hasMore: boolean; total: number; serverNow: number; availablePropertyTypes: string[]; evaluatedAt: number; expiresAt: number; availableAmenities: string[]; clientSnapshot?: ClientSearchSnapshot };
+export type CatalogPage = { properties: CatalogProperty[]; nextCursor: string | null; hasMore: boolean; total: number; serverNow: number; availablePropertyTypes: string[]; evaluatedAt: number; expiresAt: number; availableAmenities: string[]; amenityLabels?: Record<string, string>; clientSnapshot?: ClientSearchSnapshot };
 
 async function filterAvailability(cards: CatalogSearchProperty[], input: CatalogSearch, documents: FirebaseFirestore.QueryDocumentSnapshot[]) {
   if (!input.checkIn || !cards.length) return cards;
@@ -97,7 +100,9 @@ export type CatalogSuggestion = { label: string; city: string; slug: string | nu
 
 export const amenityCodeMap = cache(async function amenityCodeMap() {
   const snapshot = await adminDb.collection("amenities").limit(500).get();
-  return new Map(snapshot.docs.filter((doc) => doc.data().status !== "archived").map((doc) => [doc.id, doc.data().code as unknown] as const)
+  // Archived amenities stay mapped: existing listings must keep their search
+  // codes and labels after an admin archives a catalog entry.
+  return new Map(snapshot.docs.map((doc) => [doc.id, doc.data().code as unknown] as const)
     .filter((entry): entry is [string, string] => typeof entry[1] === "string"));
 });
 
@@ -293,8 +298,10 @@ export async function searchCatalogPage(input: CatalogSearch, options: { include
   });
   const derived = deriveCatalogResults(snapshot.items, input);
   const amenities = derived.availableAmenities;
-  const items = derived.properties.map(publicCatalogProperty);
-  const fingerprint = searchDigest(items.map(card => ({ ...card, offer: card.offer ? { ...card.offer, validUntil: undefined } : null })));
+  const baseItems = derived.properties.map(publicCatalogProperty);
+  const fingerprint = searchDigest(baseItems.map(card => ({ ...card, offer: card.offer ? { ...card.offer, validUntil: undefined } : null })));
+  const amenityLabels = await loadPublicAmenityLabels();
+  const items = baseItems.map(card => ({ ...card, amenityLabels: amenityLabelsForCodes(card.amenityCodes, amenityLabels) }));
   let cursor: ReturnType<typeof decodeCursor> | null = null;
   try { cursor = input.cursor ? decodeCursor(input.cursor) : null; }
   catch { throw new ApiException("INVALID_CURSOR", 422, "Invalid search page. Refresh your results."); }
@@ -310,10 +317,11 @@ export async function searchCatalogPage(input: CatalogSearch, options: { include
       version: 1, complete: true, baseKey: searchBaseKey(input), serverNow: Date.now(),
       expiresAt: snapshot.expiresAt, evaluatedAt: snapshot.evaluatedAt,
       candidates: snapshot.items.map(card => ({ ...publicCatalogProperty(card), offers: card.offers ?? [] })),
+      amenityLabels,
     };
     if (Buffer.byteLength(JSON.stringify(candidate)) <= 256 * 1024) clientSnapshot = candidate;
   }
-  return { properties, serverNow: Date.now(), availablePropertyTypes: derived.availablePropertyTypes, total: items.length, hasMore, nextCursor: hasMore && last ? encodeCursor({ id: last.id, values: [queryHash, fingerprint, cursor?.values[2] ?? snapshot.expiresAt] }) : null, evaluatedAt: snapshot.evaluatedAt, expiresAt: snapshot.expiresAt, availableAmenities: amenities, ...(clientSnapshot ? { clientSnapshot } : {}) };
+  return { properties, serverNow: Date.now(), availablePropertyTypes: derived.availablePropertyTypes, total: items.length, hasMore, nextCursor: hasMore && last ? encodeCursor({ id: last.id, values: [queryHash, fingerprint, cursor?.values[2] ?? snapshot.expiresAt] }) : null, evaluatedAt: snapshot.evaluatedAt, expiresAt: snapshot.expiresAt, availableAmenities: amenities, amenityLabels, ...(clientSnapshot ? { clientSnapshot } : {}) };
 }
 
 /** Current public summaries for saved hotels; never return private source fields. */
@@ -322,7 +330,8 @@ export async function publicPropertiesByIds(ids: string[]) {
   const available = [...documents.values()].filter(doc => doc.exists && doc.get("status") === "active" && doc.get("approvalStatus") === "approved" && doc.get("isBookable") === true);
   const projected = available.map(doc => ({ doc, card: projectedProperty(doc as FirebaseFirestore.QueryDocumentSnapshot) }));
   const legacy = await legacyCards(projected.filter(value => !value.card).map(value => value.doc as FirebaseFirestore.QueryDocumentSnapshot));
-  return [...projected.flatMap(value => value.card ? [publicCatalogProperty(value.card)] : []), ...legacy.map(publicCatalogProperty)];
+  const amenityLabels = await loadPublicAmenityLabels();
+  return [...projected.flatMap(value => value.card ? [{ ...publicCatalogProperty(value.card), amenityLabels: amenityLabelsForCodes(value.card.amenityCodes, amenityLabels) }] : []), ...legacy.map(card => ({ ...publicCatalogProperty(card), amenityLabels: amenityLabelsForCodes(card.amenityCodes, amenityLabels) }))];
 }
 
 export async function searchCatalog(input: CatalogSearch) {
@@ -404,12 +413,13 @@ export async function catalogPropertyBySlug(slug: string): Promise<CatalogDetail
   const doc = await publicPropertySource(slug);
   if (!doc || doc.data().status !== "active" || doc.data().approvalStatus !== "approved" || doc.data().isBookable !== true) return null;
   const data = doc.data();
-  const [codesById, images, rooms, rates, cover] = await Promise.all([
+  const [codesById, images, rooms, rates, cover, amenityLabels] = await Promise.all([
     amenityCodeMap(),
     propertyImages(doc.id, data),
     publicRoomSources(doc.id),
     publicRateSources(doc.id),
     typeof data.coverMediaId === "string" && data.coverMediaId ? adminDb.collection("mediaAssets").doc(data.coverMediaId).get() : Promise.resolve(null),
+    loadPublicAmenityLabels(),
   ]);
   const rawSummary = data.reviewSummary;
   const reviewSummary = rawSummary && typeof rawSummary.count === "number" && rawSummary.count > 0 && typeof rawSummary.ratingSum === "number" && rawSummary.buckets && typeof rawSummary.buckets === "object"
@@ -423,14 +433,17 @@ export async function catalogPropertyBySlug(slug: string): Promise<CatalogDetail
   const text = (value: unknown, max = 200) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null);
   const time = (value: unknown, fallback: string) => (typeof value === "string" && /^\d{2}:\d{2}$/.test(value) ? value : fallback);
   const geo = data.geoPoint;
+  const propertyAmenityCodes = resolveAmenityCodes(data.amenityIds, codesById);
+  const allAmenityCodes = [...new Set([...propertyAmenityCodes, ...roomAmenityIds.flatMap(id => resolveAmenityCodes([id], codesById))])];
   return {
     ...publicCatalogProperty(await propertyCard(doc, codesById, roomAmenityIds, { rates: rates.docs, cover })),
+    amenityLabels: amenityLabelsForCodes(allAmenityCodes, amenityLabels),
     images,
     reviewSummary,
     timezone: data.timezone ?? "Asia/Kolkata",
     bookingModes: (["overnight", "hourly"] as const).filter((mode) => (data.bookingModes ?? ["overnight"]).includes(mode) && (mode !== "hourly" || data.inventoryEngine === "interval_v1")),
     ...publicGuestPolicies(data),
-    propertyAmenityCodes: resolveAmenityCodes(data.amenityIds, codesById),
+    propertyAmenityCodes,
     description: text(data.description, 6000) ?? "",
     address: { line1: text(data.address?.line1), line2: text(data.address?.line2), landmark: text(data.address?.landmark), city: text(data.address?.city, 120), state: text(data.address?.state, 120), postalCode: text(data.address?.postalCode, 12) },
     coordinates: typeof geo?.latitude === "number" && typeof geo?.longitude === "number" ? { latitude: geo.latitude, longitude: geo.longitude } : null,

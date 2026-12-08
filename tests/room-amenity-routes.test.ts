@@ -54,7 +54,8 @@ it("persists categories and assigns legacy custom amenities to Other", async () 
   expect((await first.json()).roomType.customAmenityCategories).toEqual({ "Window seat": "Other", "Reading nook": "Comfort" });
   expect((await PATCH(request({ customAmenities: ["Reading nook"], customAmenityCategories: { "Reading nook": "Bathroom" } }), context())).status).toBe(200);
   expect(fixture.records.get("roomTypes/normal")?.customAmenityCategories).toEqual({ "Reading nook": "Bathroom" });
-  expect((await PATCH(request({ customAmenityCategories: { "Reading nook": "Unknown" } }), context())).status).toBe(422);
+  expect((await PATCH(request({ customAmenityCategories: { "Reading nook": "Window nook" } }), context())).status).toBe(200);
+  expect(fixture.records.get("roomTypes/normal")?.customAmenityCategories).toEqual({ "Reading nook": "Window nook" });
 });
 it("rejects unknown new amenities without writing", async () => {
   expect((await PATCH(request({ amenityIds: ["Invented facility"] }), context())).status).toBe(422);

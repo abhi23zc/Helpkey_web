@@ -22,7 +22,7 @@ import {
 import type { CatalogProperty } from "@/lib/customer/catalog";
 import { mapsLibrary, markerLibrary } from "@/lib/google/maps-loader";
 import { formatMoney } from "@/lib/customer/offer";
-import { amenityLabel, canonicalAmenityKey } from "@/lib/customer/amenities";
+import { amenityDisplayName, canonicalAmenityKey } from "@/lib/customer/amenities";
 import { PublicMediaImage } from "@/components/shared/public-media-image";
 import { hotelHref } from "./stay-card";
 
@@ -545,7 +545,7 @@ export default function SearchMap({
                           className="inline-flex items-center gap-1 rounded-md border border-slate-200/80 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600"
                         >
                           <Check className="h-2.5 w-2.5 text-[var(--hk-success)]" />
-                          {amenityLabel(code)}
+                          {amenityDisplayName(code, selected.amenityLabels)}
                         </span>
                       ))}
                       {selected.freeCancellation && (

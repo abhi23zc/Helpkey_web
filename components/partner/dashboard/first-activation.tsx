@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api/client";
 import { formatPaise } from "@/lib/currency";
+import { legacyPropertyAmenityOptions, propertyAmenityName } from "@/lib/amenities/catalog";
 import type { PmsStatus } from "./pms-settings-page";
 import type { Property } from "./types";
 import { usePropertyListing, usePrivatePhotoPreviews } from "./use-property-listing";
@@ -131,6 +132,7 @@ export function FirstActivation({
     .join(", ");
   const previewType =
     PROPERTY_TYPE_LABELS[previewProperty?.propertyType ?? "hotel"] ?? "Hotel";
+  const propertyAmenityOptions = listing.data?.propertyAmenityOptions?.length ? listing.data.propertyAmenityOptions : legacyPropertyAmenityOptions();
   const previewAmenities = listing.property?.amenityIds?.slice(0, 4) ?? [];
   const activeRoomsCount = (listing.data?.roomTypes ?? []).filter(
     (r) => r.status === "active",
@@ -617,7 +619,7 @@ export function FirstActivation({
                       key={amenity}
                       className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700"
                     >
-                      {amenity}
+                      {propertyAmenityName(amenity, propertyAmenityOptions, listing.data?.amenityLabels)}
                     </span>
                   ))}
                   {(listing.property?.amenityIds?.length ?? 0) > 4 ? (

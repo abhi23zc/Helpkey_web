@@ -1,4 +1,4 @@
-import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 
@@ -17,3 +17,16 @@ export async function putPublicObject(objectKey: string, body: Uint8Array, metad
 export async function putPublicFile(objectKey: string, path: string, contentType: string, metadata: Record<string, string>) { const c = publicBucket(); const info = await stat(path); return c.client.send(new PutObjectCommand({ Bucket: c.bucket, Key: key(objectKey), Body: createReadStream(path), ContentLength: info.size, ContentType: contentType, CacheControl: "public, max-age=31536000, immutable", Metadata: metadata })); }
 export function publicObjectUrl(objectKey: string) { const base = process.env.PUBLIC_MEDIA_BASE_URL; if (!base) throw new Error("PUBLIC_MEDIA_NOT_CONFIGURED"); return new URL(key(objectKey).split("/").map(encodeURIComponent).join("/"), `${base.replace(/\/$/, "")}/`).toString(); }
 export async function purgePublicUrls(keys: string[]) { if (!keys.length) return; const zone = process.env.CLOUDFLARE_ZONE_ID, token = process.env.CLOUDFLARE_CACHE_PURGE_TOKEN; if (!zone || !token) throw new Error("CACHE_PURGE_FAILED"); const response = await fetch(`https://api.cloudflare.com/client/v4/zones/${encodeURIComponent(zone)}/purge_cache`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ files: keys.map(publicObjectUrl) }) }); if (!response.ok || !(await response.json() as { success?: boolean }).success) throw new Error("CACHE_PURGE_FAILED"); }
+
+/** Repeated first-page listing makes a partially failed deletion safe to retry. */
+export async function deletePrivatePrefix(prefix: string) {
+  if (!prefix.endsWith("/")) throw new Error("INVALID_CLEANUP_PREFIX");
+  key(prefix.slice(0, -1));
+  const c = privateBucket();
+  for (;;) {
+    const page = await c.client.send(new ListObjectsV2Command({ Bucket: c.bucket, Prefix: prefix, MaxKeys: 1000 }));
+    const keys = (page.Contents ?? []).flatMap(item => item.Key && item.Key.startsWith(prefix) ? [item.Key] : []);
+    if (!keys.length) { if (page.IsTruncated) throw new Error("CLEANUP_LIST_INCOMPLETE"); return; }
+    for (const objectKey of keys) await c.client.send(new DeleteObjectCommand({ Bucket: c.bucket, Key: key(objectKey) }));
+  }
+}

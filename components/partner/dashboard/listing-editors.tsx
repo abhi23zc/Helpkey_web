@@ -1,6 +1,8 @@
 "use client";
 
-import { CancellationPolicyEditor } from "@/components/booking/cancellation-policy-editor";
+import { AmenityIcon } from "@/lib/amenities/icons";
+import { legacyPropertyAmenityOptions, normalizePropertyAmenities, propertyAmenityName, propertyAmenityOption, type PropertyAmenityOption } from "@/lib/amenities/catalog";
+import { CancellationPolicyModal } from "@/components/booking/cancellation-policy-modal";
 import { cancellationPolicyText } from "@/lib/booking/cancellation-policy";
 import { GuestPolicyFields } from "@/components/partner/guest-policy-fields";
 import { publicGuestPolicies } from "@/lib/partner/guest-policies";
@@ -849,11 +851,24 @@ export function LocationEditor({ propertyId, listing, onSaved, mutations, onBusy
 
 /* ---------- Amenities ---------- */
 
-const AMENITY_OPTIONS = ["Wi-Fi", "Parking", "Restaurant", "Air conditioning", "Lift", "Power backup", "Room service", "Hot water", "Spa", "Gym", "Swimming pool", "Airport transfer"];
-
 export function AmenitiesEditor({ propertyId, listing, onSaved, mutations, onBusyChange }: EditorProps) {
-  const [selected, setSelected] = useState<string[]>(listing.property.amenityIds ?? []);
+  const initialOptions = listing.propertyAmenityOptions?.length ? listing.propertyAmenityOptions : legacyPropertyAmenityOptions();
+  const [selected, setSelected] = useState<string[]>(() => normalizePropertyAmenities(listing.property.amenityIds ?? [], initialOptions));
   const { error, run } = useSave({ onBusyChange });
+  const catalogOptions = listing.propertyAmenityOptions?.length ? listing.propertyAmenityOptions : legacyPropertyAmenityOptions();
+  const shownOptions = (() => {
+    const map = new Map(catalogOptions.map(option => [option.id, option]));
+    for (const value of selected) {
+      if (!propertyAmenityOption(value, catalogOptions)) {
+        map.set(value, { id: value, code: value, name: propertyAmenityName(value, catalogOptions, listing.amenityLabels), category: "Other", categoryId: null, iconKey: null, aliases: [value] });
+      }
+    }
+    return [...map.values()];
+  })();
+  const groups = [...shownOptions.reduce((map, option) => {
+    map.set(option.category, [...(map.get(option.category) ?? []), option]);
+    return map;
+  }, new Map<string, PropertyAmenityOption[]>())];
 
   const toggle = (option: string) =>
     setSelected((current) => (current.includes(option) ? current.filter((item) => item !== option) : [...current, option]));
@@ -868,21 +883,28 @@ export function AmenitiesEditor({ propertyId, listing, onSaved, mutations, onBus
   return (
     <div className="space-y-4">
       <p className="text-xs font-medium text-slate-500">Select every facility available at your property.</p>
-      <div className="flex flex-wrap gap-2">
-        {AMENITY_OPTIONS.map((option) => {
-          const active = selected.includes(option);
-          return (
-            <button
-              key={option}
-              type="button"
-              onClick={() => toggle(option)}
-              className={`rounded-full px-3.5 py-2 text-xs font-semibold transition-colors ${active ? "bg-[#061224] text-white" : "border border-slate-200 text-slate-700 hover:border-slate-400"}`}
-            >
-              {option}
-            </button>
-          );
-        })}
-      </div>
+      {groups.map(([category, options]) => (
+        <fieldset key={category} className="space-y-2">
+          <legend className="text-xs font-bold text-slate-700">{category}</legend>
+          <div className="flex flex-wrap gap-2">
+            {options.map((option) => {
+              const active = selected.includes(option.id);
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => toggle(option.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition-colors ${active ? "bg-[#061224] text-white" : "border border-slate-200 text-slate-700 hover:border-slate-400"}`}
+                >
+                  <AmenityIcon iconKey={option.iconKey} className={`h-3.5 w-3.5 ${active ? "text-amber-300" : "text-slate-500"}`} />
+                  {option.name}
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+      ))}
       <form
         id="listing-editor-form"
         onSubmit={(event) => {
@@ -905,7 +927,7 @@ export function PoliciesEditor({ propertyId, listing, onSaved, mutations, onBusy
 
   // Cancellation policy form state
   const [showCancellationSection, setShowCancellationSection] = useState(listing.policies.length === 0);
-  const [showAddPolicy, setShowAddPolicy] = useState(listing.policies.length === 0);
+  const [showAddPolicy, setShowAddPolicy] = useState(false);
   const [policyAdded, setPolicyAdded] = useState(false);
   const [confirmDeletePolicyId, setConfirmDeletePolicyId] = useState<string | null>(null);
 
@@ -983,13 +1005,13 @@ export function PoliciesEditor({ propertyId, listing, onSaved, mutations, onBusy
               <button
                 type="button"
                 onClick={() => {
-                  setShowAddPolicy((prev) => !prev);
+                  setShowAddPolicy(true);
                   setPolicyAdded(false);
                 }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs sm:text-sm font-bold text-[#061224] hover:bg-slate-50 hover:border-slate-300 transition-colors shadow-2xs"
               >
                 <Plus className="h-3.5 w-3.5 text-[#c89b3c]" />
-                <span>{showAddPolicy ? "Cancel" : "Add Cancellation Policy"}</span>
+                <span>Add Cancellation Policy</span>
               </button>
             </div>
 
@@ -1099,31 +1121,31 @@ export function PoliciesEditor({ propertyId, listing, onSaved, mutations, onBusy
                   );
                 })}
               </div>
-            ) : !showAddPolicy ? (
-              <div className="rounded-2xl border border-dashed border-amber-300 bg-amber-50/50 p-5 text-center space-y-1.5">
+            ) : (
+              <div className="rounded-2xl border border-dashed border-amber-300 bg-amber-50/50 p-5 text-center space-y-2">
                 <p className="text-sm font-bold text-amber-900">No cancellation policy added yet</p>
                 <p className="text-xs text-amber-800/80 font-medium">
                   Add at least one cancellation policy so you can assign it to your room rate plans.
                 </p>
               </div>
-            ) : null}
-
-            {/* Add Policy Form */}
-            {showAddPolicy && (
-              <CancellationPolicyEditor
-                templateUrl={`/api/partner/properties/${propertyId}/cancellation-policies`}
-                disabled={saving}
-                onSave={async input => {
-                  const res = await requestJson<{ policy: ListingResponse["policies"][number] }>(
-                    `/api/partner/properties/${propertyId}/cancellation-policies`, input,
-                  );
-                  mutations.addPolicy(res.policy);
-                  setPolicyAdded(true);
-                  setShowAddPolicy(false);
-                  onSaved();
-                }}
-              />
             )}
+
+            <CancellationPolicyModal
+              open={showAddPolicy}
+              onClose={() => setShowAddPolicy(false)}
+              templateUrl={`/api/partner/properties/${propertyId}/cancellation-policies`}
+              disabled={saving}
+              onSave={async (input) => {
+                const res = await requestJson<{ policy: ListingResponse["policies"][number] }>(
+                  `/api/partner/properties/${propertyId}/cancellation-policies`,
+                  input,
+                );
+                mutations.addPolicy(res.policy);
+                setPolicyAdded(true);
+                setShowAddPolicy(false);
+                onSaved();
+              }}
+            />
           </div>
         )}
       </section>

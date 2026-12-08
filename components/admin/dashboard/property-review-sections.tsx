@@ -97,8 +97,15 @@ export function OverviewTab({ data, busy, mutate }: { data: PropertyDetail; busy
   const [editing, setEditing] = useState(false);
   const { property, owner, partner, verificationContact } = data;
   const address = asRecord(property.address);
-  const amenityNames = Object.fromEntries(data.amenities.map(item => [item.id, textValue(item.name)]));
-  const namesFor = (ids: unknown) => (Array.isArray(ids) ? ids.map(id => amenityNames[String(id)]).filter((name): name is string => Boolean(name)) : []);
+  const amenityNames = new Map<string, string>();
+  for (const item of data.amenities) {
+    const name = textValue(item.name);
+    if (!name) continue;
+    amenityNames.set(item.id, name);
+    const aliases = Array.isArray(item.aliases) ? item.aliases : [];
+    for (const alias of aliases) if (typeof alias === "string" && alias) amenityNames.set(alias, name);
+  }
+  const namesFor = (ids: unknown) => (Array.isArray(ids) ? ids.map(id => amenityNames.get(String(id))).filter((name): name is string => Boolean(name)) : []);
   const times = [formatTime(property.checkInTime) && `Check-in ${formatTime(property.checkInTime)}`, formatTime(property.checkOutTime) && `Check-out ${formatTime(property.checkOutTime)}`].filter(Boolean).join(" · ");
   const hasMap = typeof property.latitude === "number" && typeof property.longitude === "number";
   const businessContact = [textValue(partner?.businessPhone), textValue(partner?.businessEmail)].filter(Boolean).join(" · ");

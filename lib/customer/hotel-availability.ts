@@ -12,6 +12,7 @@ export type BookableRoom = {
   roomSizeSqFt: number | null;
   amenityCodes: string[];
   amenityCategories?: Record<string, string>;
+  amenityLabels?: Record<string, string>;
   customAmenities?: string[];
   customAmenityCategories?: Record<string, string>;
   bedConfigurations?: Array<{ bedType: string; count: number }>;

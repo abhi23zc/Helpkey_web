@@ -37,6 +37,10 @@ describe("room amenity identities and compatibility", () => {
     for (const value of ["", " ", "unsafe/path"]) expect(() => validateRoomAmenities([value], [], options)).toThrow();
     expect(() => validateRoomAmenities(Array(51).fill("wifi"), [], options)).toThrow("50");
   });
+  it("rejects custom names that match archived catalog names or aliases", () => {
+    expect(() => validateCustomRoomAmenities(["Sauna"], [], options, [], ["Signature Sauna", "Sauna"])).toThrow(/already/);
+    expect(validateCustomRoomAmenities(["Sauna"], [], options, ["Sauna"], ["Sauna"])).toEqual(["Sauna"]);
+  });
   it("categorizes catalog additions and excludes property-only, archived and meal options", () => {
     expect(options.find(option => option.id === "coffee")).toMatchObject({ category: "Comfort" });
     const excluded = buildRoomAmenityOptions([

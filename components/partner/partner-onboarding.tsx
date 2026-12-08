@@ -40,6 +40,8 @@ export type OnboardingProperty = {
   name: string;
   status: string;
   approvalStatus: string;
+  role?: string;
+  submittedAt?: string | null;
   address?: { city?: string; state?: string };
   coverImageUrl?: string | null;
   updatedAt?: string | null;
@@ -49,11 +51,9 @@ export type OnboardingProperty = {
 const SETUP_STEP_META = [
   { id: 1, label: "Property type" },
   { id: 2, label: "Location" },
-  { id: 3, label: "Details" },
+  { id: 3, label: "Property details" },
   { id: 5, label: "Facilities" },
   { id: 6, label: "Photos" },
-  { id: 7, label: "Verification" },
-  { id: 8, label: "Review" },
 ] as const;
 
 const STEP_COUNT = SETUP_STEP_META.length;
@@ -73,6 +73,8 @@ const propertyTypeOptions: Array<[string, string]> = [
 const isDraft = (property: OnboardingProperty) =>
   property.status === "draft" &&
   !["approved", "pending"].includes(property.approvalStatus);
+
+const canDiscard = (property: OnboardingProperty) => isDraft(property) && property.approvalStatus === "not_submitted" && !property.submittedAt && (!property.role || property.role === "owner");
 
 function completedStepIds(property: OnboardingProperty): Set<number> {
   if (property.onboarding?.completedSteps?.length) {
@@ -224,6 +226,23 @@ export function PartnerOnboarding() {
   const [saving, setSaving] = useState(false);
   const [showNewProperty, setShowNewProperty] = useState(false);
   const [focusNewForm, setFocusNewForm] = useState(false);
+  const [discardTarget, setDiscardTarget] = useState<OnboardingProperty | null>(null);
+  const [discarding, setDiscarding] = useState(false);
+  const [discardError, setDiscardError] = useState("");
+  const discardDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { if (discardTarget) discardDialog.current?.showModal(); }, [discardTarget]);
+
+  async function discardDraft() {
+    if (!discardTarget || discarding) return;
+    setDiscarding(true); setDiscardError("");
+    try {
+      const response = await fetch(`/api/partner/properties/${encodeURIComponent(discardTarget.id)}/discard`, { method: "POST" });
+      if (!response.ok) { const result = await response.json().catch(() => ({})); throw new Error(result.error?.message || result.message || (typeof result.error === "string" ? result.error : "Could not discard this draft. Please try again.")); }
+      setProperties(items => items.filter(item => item.id !== discardTarget.id));
+      discardDialog.current?.close(); setDiscardTarget(null);
+    } catch (error) { setDiscardError(error instanceof Error ? error.message : "Could not discard this draft. Please try again."); }
+    finally { setDiscarding(false); }
+  }
 
   const retryListings = useCallback(() => {
     setLoadingListings(true);
@@ -331,6 +350,15 @@ export function PartnerOnboarding() {
   return (
     <main className="min-h-screen bg-[var(--hk-background-warm)] text-[var(--hk-ink)]">
       <SiteHeader variant="partner" />
+      {discardTarget && <dialog ref={discardDialog} onCancel={event => { if (discarding) event.preventDefault(); }} onClose={() => { if (!discarding) setDiscardTarget(null); }} aria-labelledby="discard-title" aria-describedby="discard-description" className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-xl backdrop:bg-slate-950/50">
+        <h2 id="discard-title" className="text-lg font-bold">Discard this draft?</h2>
+        <p id="discard-description" className="mt-2 text-sm leading-relaxed text-slate-600">“{discardTarget.name}” will be removed from your listings, including its saved setup. Its uploaded photos and verification documents will be deleted. You won’t be able to continue this draft.</p>
+        {discardError && <p role="alert" className="mt-3 text-sm text-rose-700">{discardError}</p>}
+        <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <button type="button" disabled={discarding} onClick={() => discardDialog.current?.close()} className="min-h-11 rounded-xl border border-slate-300 px-4 text-sm font-semibold disabled:opacity-50">Keep draft</button>
+          <button type="button" disabled={discarding} onClick={discardDraft} className="min-h-11 rounded-xl bg-red-700 px-4 text-sm font-bold text-white hover:bg-red-800 disabled:opacity-50">{discarding ? "Discarding…" : "Discard draft"}</button>
+        </div>
+      </dialog>}
 
       <div className="mx-auto max-w-[1200px] space-y-6 px-3 py-5 sm:px-4 sm:py-6 lg:px-5 xl:px-0">
         {isReturningHub ? (
@@ -361,7 +389,7 @@ export function PartnerOnboarding() {
             ) : null}
 
             {!loadingListings && featuredDraft ? (
-              <ResumeStrip property={featuredDraft} />
+              <ResumeStrip property={featuredDraft} onDiscard={() => { setDiscardError(""); setDiscardTarget(featuredDraft); }} />
             ) : null}
 
             {shouldShowSetupCard ? (
@@ -439,7 +467,7 @@ export function PartnerOnboarding() {
                 </h3>
                 <div className="mt-2.5 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
                   {drafts.slice(1).map((property) => (
-                    <ListingRow key={property.id} property={property} />
+                    <ListingRow key={property.id} property={property} onDiscard={() => { setDiscardError(""); setDiscardTarget(property); }} />
                   ))}
                 </div>
               </>
@@ -452,7 +480,7 @@ export function PartnerOnboarding() {
                 </h3>
                 <div className="mt-2.5 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
                   {managed.map((property) => (
-                    <ListingRow key={property.id} property={property} />
+                    <ListingRow key={property.id} property={property} onDiscard={() => { setDiscardError(""); setDiscardTarget(property); }} />
                   ))}
                 </div>
               </>
@@ -563,7 +591,7 @@ function MobileChecklistBanner() {
   );
 }
 
-function ResumeStrip({ property }: { property: OnboardingProperty }) {
+function ResumeStrip({ property, onDiscard }: { property: OnboardingProperty; onDiscard: () => void }) {
   const status = statusDetails(property);
   const doneSet = completedStepIds(property);
   const nextStep = nextSetupStepMeta(property);
@@ -614,6 +642,8 @@ function ResumeStrip({ property }: { property: OnboardingProperty }) {
         </Link>
       </div>
 
+      {canDiscard(property) && <button type="button" onClick={onDiscard} className="min-h-10 text-xs font-semibold text-rose-700 underline decoration-rose-300 underline-offset-4 hover:text-rose-900">Discard draft</button>}
+
       {/* Progress Meter */}
       <div className="flex items-center gap-3">
         <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
@@ -638,7 +668,7 @@ function ResumeStrip({ property }: { property: OnboardingProperty }) {
 
         <ol
           aria-label="Draft step progress"
-          className="hidden grid-cols-7 gap-1 md:grid"
+          className="hidden grid-cols-5 gap-1 md:grid"
         >
           {SETUP_STEP_META.map((step, index) => {
             const isDone = doneSet.has(step.id);
@@ -996,7 +1026,7 @@ function Stepper() {
       </div>
 
       {/* Full 7-step horizontal stepper on desktop */}
-      <ol className="hidden grid-cols-7 gap-1 lg:grid">
+      <ol className="hidden grid-cols-5 gap-1 lg:grid">
         {setupSteps.map((step, index) => {
           const active = index === 0;
           return (
@@ -1127,7 +1157,7 @@ function PartnerGuidance({
           </span>
           <div className="min-w-0">
             <h2 className="text-sm font-bold text-[var(--hk-ink)]">
-              Usually takes 10–15 minutes
+              Usually takes 5 minutes
             </h2>
             <p className="mt-0.5 text-xs leading-relaxed text-[var(--hk-muted)]">
               You can save your progress and continue later.
@@ -1224,7 +1254,7 @@ function Benefit({
   );
 }
 
-function ListingRow({ property }: { property: OnboardingProperty }) {
+function ListingRow({ property, onDiscard }: { property: OnboardingProperty; onDiscard: () => void }) {
   const status = statusDetails(property);
 
   return (
@@ -1260,6 +1290,7 @@ function ListingRow({ property }: { property: OnboardingProperty }) {
         </span>
       </div>
 
+      {canDiscard(property) && <button type="button" onClick={onDiscard} className="min-h-9 self-start text-xs font-semibold text-rose-700 underline underline-offset-4">Discard draft</button>}
       <div className="flex items-center justify-between gap-2 border-t border-slate-200/70 pt-2.5">
         <span className="text-[11px] font-medium text-[var(--hk-muted)]">
           {savedLabel(property.updatedAt)}

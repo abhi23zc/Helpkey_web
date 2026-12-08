@@ -1,0 +1,108 @@
+import { createElement, type ComponentType } from "react";
+import {
+  ArrowUpDown,
+  Bath,
+  BedDouble,
+  BriefcaseBusiness,
+  Car,
+  Check,
+  Coffee,
+  ConciergeBell,
+  DoorOpen,
+  Droplets,
+  Dumbbell,
+  Fan,
+  Flame,
+  Flower2,
+  Layers,
+  Luggage,
+  Plane,
+  Play,
+  Refrigerator,
+  ShieldCheck,
+  Shirt,
+  Snowflake,
+  Tv,
+  Utensils,
+  Waves,
+  Wifi,
+  Wind,
+  Wine,
+  Zap,
+} from "lucide-react";
+
+export type AmenityIconComponent = ComponentType<{ className?: string }>;
+
+/** Icon keys are stored on the amenity document and shared by the owner and public UI. */
+export const AMENITY_ICON_COMPONENTS: Record<string, AmenityIconComponent> = {
+  wifi: Wifi,
+  snowflake: Snowflake,
+  zap: Zap,
+  droplets: Droplets,
+  utensils: Utensils,
+  concierge: ConciergeBell,
+  car: Car,
+  elevator: ArrowUpDown,
+  "arrow-up-down": ArrowUpDown,
+  dumbbell: Dumbbell,
+  waves: Waves,
+  wellness: Flower2,
+  plane: Plane,
+  tv: Tv,
+  refrigerator: Refrigerator,
+  balcony: DoorOpen,
+  briefcase: BriefcaseBusiness,
+  wardrobe: Shirt,
+  shield: ShieldCheck,
+  wind: Wind,
+  bath: Bath,
+  fan: Fan,
+  flame: Flame,
+  layers: Layers,
+  play: Play,
+  luggage: Luggage,
+  coffee: Coffee,
+  wine: Wine,
+  bed: BedDouble,
+  check: Check,
+};
+
+export const AMENITY_ICON_OPTIONS = [
+  { value: "check", label: "Check" },
+  { value: "wifi", label: "Wi-Fi" },
+  { value: "snowflake", label: "Air conditioning" },
+  { value: "zap", label: "Power" },
+  { value: "droplets", label: "Water" },
+  { value: "utensils", label: "Food" },
+  { value: "concierge", label: "Service" },
+  { value: "car", label: "Parking" },
+  { value: "elevator", label: "Lift" },
+  { value: "plane", label: "Airport" },
+  { value: "dumbbell", label: "Fitness" },
+  { value: "waves", label: "Pool" },
+  { value: "wellness", label: "Wellness" },
+  { value: "tv", label: "TV" },
+  { value: "refrigerator", label: "Fridge" },
+  { value: "balcony", label: "Balcony" },
+  { value: "briefcase", label: "Workspace" },
+  { value: "wardrobe", label: "Storage" },
+  { value: "shield", label: "Safety" },
+  { value: "wind", label: "Hair dryer" },
+  { value: "bath", label: "Bathroom" },
+  { value: "fan", label: "Fan" },
+  { value: "flame", label: "Heating" },
+  { value: "layers", label: "Towels" },
+  { value: "play", label: "Streaming" },
+  { value: "luggage", label: "Luggage" },
+  { value: "coffee", label: "Coffee" },
+  { value: "wine", label: "Minibar" },
+  { value: "bed", label: "Comfort" },
+] as const;
+
+export function amenityIconComponent(iconKey: string | null | undefined): AmenityIconComponent {
+  return (iconKey && AMENITY_ICON_COMPONENTS[iconKey]) || Check;
+}
+
+export function AmenityIcon({ iconKey, className }: { iconKey?: string | null; className?: string }) {
+  return createElement(amenityIconComponent(iconKey), { className });
+}

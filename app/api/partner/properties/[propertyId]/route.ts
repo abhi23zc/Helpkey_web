@@ -1,5 +1,7 @@
 import { roomGstPriceTreatment } from "@/lib/finance-settings/booking-tax";
 import { loadRoomAmenityOptions } from "@/lib/partner/room-amenities-server";
+import { loadPropertyAmenityCatalog } from "@/lib/amenities/catalog-server";
+import { validatePropertyAmenities } from "@/lib/amenities/catalog";
 import { invalidatePublic } from "@/lib/api/cache";
 import { withApiHandler } from "@/lib/api/handler";
 import { FieldValue, GeoPoint } from "firebase-admin/firestore";
@@ -58,7 +60,7 @@ const rawGET = async function GET(request: Request, { params }: RouteContext<"/a
     const { propertyAccess } = await import("@/lib/partner/pms/access");
     await propertyAccess(user.uid, propertyId, view === "rooms" ? "rooms.read" : "listing.manage");
     const ref = adminDb.collection("properties").doc(propertyId);
-    const [property, rooms, rates, policies, media, documents, amenityOptions, contact] = await Promise.all([
+    const [property, rooms, rates, policies, media, documents, amenityOptions, propertyAmenityCatalog, contact] = await Promise.all([
       ref.get(),
       adminDb.collection("roomTypes").where("propertyId", "==", propertyId).limit(50).get(),
       adminDb.collection("ratePlans").where("propertyId", "==", propertyId).limit(100).get(),
@@ -66,11 +68,14 @@ const rawGET = async function GET(request: Request, { params }: RouteContext<"/a
       adminDb.collection("mediaAssets").where("propertyId", "==", propertyId).get(),
       view === "listing" ? adminDb.collection("verificationDocuments").where("propertyId", "==", propertyId).limit(50).get() : Promise.resolve(null),
       loadRoomAmenityOptions(),
+      loadPropertyAmenityCatalog(),
       view === "listing" ? adminDb.collection("propertyVerificationContacts").doc(propertyId).get() : Promise.resolve(null),
     ]);
     const p = property.data() ?? {};
     return Response.json({
       amenityOptions,
+      propertyAmenityOptions: propertyAmenityCatalog.options,
+      amenityLabels: propertyAmenityCatalog.labels,
       property: {
         id: property.id,
         name: p.name,
@@ -217,6 +222,13 @@ const rawPATCH = async function PATCH(request: Request, { params }: RouteContext
       if (patch.coverMediaId && !ids.includes(patch.coverMediaId)) throw new Error("PROPERTY_COVER_MUST_BE_ASSIGNED");
       const assets = await Promise.all(required.map((id) => adminDb.collection("mediaAssets").doc(id).get()));
       if (assets.some((asset) => !asset.exists || asset.data()?.propertyId !== propertyId || asset.data()?.kind !== "property_image")) throw new Error("INVALID_PROPERTY_MEDIA");
+    }
+    if (patch.amenityIds !== undefined) {
+      const [current, catalog] = await Promise.all([ref.get(), loadPropertyAmenityCatalog()]);
+      const existingAmenityIds = Array.isArray(current.data()?.amenityIds)
+        ? current.data()!.amenityIds.filter((id: unknown): id is string => typeof id === "string")
+        : [];
+      patch.amenityIds = validatePropertyAmenities(patch.amenityIds, existingAmenityIds, catalog.options);
     }
     const { verificationPhone, verificationEmail, ...propertyPatch } = patch;
     const update: Record<string, unknown> = { ...propertyPatch, updatedAt: FieldValue.serverTimestamp(), updatedBy: user.uid };

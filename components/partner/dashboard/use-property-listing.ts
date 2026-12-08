@@ -1,6 +1,7 @@
 "use client";
 import type { TieredCancellationPolicy } from "@/lib/booking/cancellation-policy";
 import type { RoomAmenityOption } from "@/lib/partner/room-amenities";
+import type { PropertyAmenityOption } from "@/lib/amenities/catalog";
 import type { GuestPolicies } from "@/lib/partner/guest-policies";
 
 import { eligiblePricing } from "@/lib/booking/duration-pricing";
@@ -116,6 +117,8 @@ export type RoomWithPrice = {
 
 export type ListingResponse = {
   amenityOptions?: RoomAmenityOption[];
+  propertyAmenityOptions?: PropertyAmenityOption[];
+  amenityLabels?: Record<string, string>;
   property: ListingProperty;
   roomTypes: ListingRoomType[];
   ratePlans: ListingRatePlan[];

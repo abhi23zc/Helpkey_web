@@ -16,7 +16,8 @@ import { publicRoomVideoUrl } from "@/lib/r2";
 import { amenityCodeMap } from "@/lib/customer/catalog";
 import { accommodationAmenityCodes, resolveAmenityCodes } from "@/lib/customer/amenities";
 import { roomAmenityOption } from "@/lib/partner/room-amenities";
-import { loadRoomAmenityOptions } from "@/lib/partner/room-amenities-server";
+import { loadRoomAmenityCatalog } from "@/lib/partner/room-amenities-server";
+import { amenityLabelsForCodes } from "@/lib/customer/amenities";
 import type { z } from "zod";
 import type { staySearchSchema } from "@/lib/customer/stay-search";
 
@@ -33,13 +34,14 @@ async function evaluateBookableProperty(slug: string, stay: Stay, configurationD
   const property = await publicPropertySource(slug);
   if (!property || property.data()?.status !== "active" || property.data()?.approvalStatus !== "approved" || property.data()?.isBookable !== true) return null;
 
-  const [roomsSnapshot, ratesSnapshot, policiesSnapshot, amenityCodesById, amenityOptions] = await Promise.all([
+  const [roomsSnapshot, ratesSnapshot, policiesSnapshot, amenityCodesById, roomAmenityCatalog] = await Promise.all([
     publicRoomSources(property.id),
     publicRateSources(property.id),
     adminDb.collection("cancellationPolicies").where("propertyId", "==", property.id).where("status", "==", "active").limit(50).get(),
     amenityCodeMap(),
-    loadRoomAmenityOptions(),
+    loadRoomAmenityCatalog({ categories: false }),
   ]);
+  const amenityOptions = roomAmenityCatalog.options;
   const rooms = roomsSnapshot.docs.filter((room) => {
     const data = room.data();
     if (property.get("childrenPolicy")?.allowed === false && (stay.children || stay.infants)) return false;
@@ -101,7 +103,8 @@ async function evaluateBookableProperty(slug: string, stay: Stay, configurationD
     const customAmenityCategories = Object.fromEntries(customAmenities.map((name: string) => [name, typeof data.customAmenityCategories?.[name] === "string" && data.customAmenityCategories[name].trim() ? data.customAmenityCategories[name] : "Other"]));
     const amenityCodes = accommodationAmenityCodes(resolveAmenityCodes(data.amenityIds, amenityCodesById));
     const amenityCategories = Object.fromEntries(amenityCodes.map(code => [code, roomAmenityOption(code, amenityOptions)?.category ?? "Other"]));
-    return { id: room.id, name: data.name ?? "Room", description: data.description ?? "", totalInventory: data.totalInventory ?? 0, maxAdults: data.maxAdults ?? 1, maxChildren: data.maxChildren ?? 0, maxInfants: data.maxInfants ?? 10, maxOccupancy: data.maxOccupancy ?? Number(data.maxAdults ?? 1) + Number(data.maxChildren ?? 0), roomSizeSqFt: data.roomSizeSqFt ?? null, bedConfigurations: data.bedConfigurations ?? [], amenityCodes, amenityCategories, customAmenities, customAmenityCategories, imageUrl: image?.imageUrl ?? null, imageSrcSet: image?.imageSrcSet ?? "", imageWidth: image?.width ?? 1, imageHeight: image?.height ?? 1, video, rates };
+    const amenityLabels = amenityLabelsForCodes(amenityCodes, roomAmenityCatalog.labels);
+    return { id: room.id, name: data.name ?? "Room", description: data.description ?? "", totalInventory: data.totalInventory ?? 0, maxAdults: data.maxAdults ?? 1, maxChildren: data.maxChildren ?? 0, maxInfants: data.maxInfants ?? 10, maxOccupancy: data.maxOccupancy ?? Number(data.maxAdults ?? 1) + Number(data.maxChildren ?? 0), roomSizeSqFt: data.roomSizeSqFt ?? null, bedConfigurations: data.bedConfigurations ?? [], amenityCodes, amenityCategories, amenityLabels, customAmenities, customAmenityCategories, imageUrl: image?.imageUrl ?? null, imageSrcSet: image?.imageSrcSet ?? "", imageWidth: image?.width ?? 1, imageHeight: image?.height ?? 1, video, rates };
   }));
   // Keep configured choices available even when the requested duration has no matching offer.
   const pricingDate = stay.checkIn ?? configurationDate;

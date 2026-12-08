@@ -1,7 +1,11 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import fixture from "./fixtures/search-parity.json";
 
-vi.mock("@/lib/firebase/admin", () => ({ adminDb: {} }));
+vi.mock("@/lib/firebase/admin", () => ({
+  adminDb: {
+    collection: () => ({ limit: () => ({ get: async () => ({ docs: [], size: 0 }) }) }),
+  },
+}));
 vi.mock("@/lib/media-resolver", () => ({ resolvePublicImage: vi.fn() }));
 // Isolated complete eligible availability snapshot, shared by both client requests.
 vi.mock("@/lib/customer/search-cache", async () => {

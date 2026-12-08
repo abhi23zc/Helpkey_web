@@ -3,7 +3,16 @@
 import { CancellationPolicyEditor } from "@/components/booking/cancellation-policy-editor";
 import { cancellationPolicyText } from "@/lib/booking/cancellation-policy";
 import { GuestPolicyFields } from "@/components/partner/guest-policy-fields";
-import { publicGuestPolicies } from "@/lib/partner/guest-policies";
+import { AmenityIcon } from "@/lib/amenities/icons";
+import {
+  PROPERTY_ESSENTIAL_CODES,
+  legacyPropertyAmenityOptions,
+  normalizePropertyAmenities,
+  propertyAmenityName,
+  propertyAmenityOption,
+  type PropertyAmenityOption,
+} from "@/lib/amenities/catalog";
+import { publicGuestPolicies, type GuestPolicies } from "@/lib/partner/guest-policies";
 /* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
 import { DurationPriceEditor } from "@/components/partner/duration-price-editor";
 import { eligiblePricing, validDurationPrices } from "@/lib/booking/duration-pricing";
@@ -12,12 +21,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowRight,
-  ArrowUpDown,
   BadgeCheck,
   BedDouble,
   Building,
   Building2,
-  Car,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -25,11 +32,8 @@ import {
   CircleCheck,
   CircleHelp,
   Clock,
-  ConciergeBell,
-  Droplets,
   Home,
   Hotel,
-  ImageIcon,
   IndianRupee,
   Info,
   Loader2,
@@ -38,17 +42,13 @@ import {
   Plus,
   Search,
   ShieldCheck,
-  Snowflake,
   Tag,
   Trash2,
   Trees,
   Upload,
   Users,
-  Utensils,
   Warehouse,
-  Wifi,
   X,
-  Zap,
 } from "lucide-react";
 import { formatPaise } from "@/lib/currency";
 import { loadGoogleMaps, placesLibrary } from "@/lib/google/maps-loader";
@@ -111,6 +111,8 @@ const kycDocumentTypes = [
 ] as const;
 type Listing = {
   property: any;
+  propertyAmenityOptions?: PropertyAmenityOption[];
+  amenityLabels?: Record<string, string>;
   roomTypes: any[];
   ratePlans: any[];
   policies: any[];
@@ -320,6 +322,8 @@ export function PropertySetup({ propertyId }: { propertyId: string }) {
         onSave={saveStep}
         saving={saving}
         selected={property.amenityIds ?? []}
+        options={listing.propertyAmenityOptions}
+        labels={listing.amenityLabels}
         childrenPolicy={property.childrenPolicy}
         petPolicy={property.petPolicy}
         smokingPolicy={property.smokingPolicy}
@@ -3282,45 +3286,6 @@ function internalRateCode(rateName: string) {
   return code.length >= 2 ? `${code}_HK` : "STANDARD_HK";
 }
 
-const facilityIcons: Record<
-  string,
-  React.ComponentType<{ className?: string }>
-> = {
-  "Wi-Fi": Wifi,
-  "Air conditioning": Snowflake,
-  "Power backup": Zap,
-  "Hot water": Droplets,
-  Restaurant: Utensils,
-  "Room service": ConciergeBell,
-  Parking: Car,
-  Lift: ArrowUpDown,
-};
-
-const essentialFacilities = [
-  "Wi-Fi",
-  "Air conditioning",
-  "Power backup",
-  "Hot water",
-];
-
-const facilityGroups = [
-  {
-    title: "Essentials",
-    description: "The practical comforts guests expect every day.",
-    items: ["Wi-Fi", "Air conditioning", "Power backup", "Hot water"],
-  },
-  {
-    title: "Food & drink",
-    description: "On-property food and in-room dining options.",
-    items: ["Restaurant", "Room service"],
-  },
-  {
-    title: "Services",
-    description: "Conveniences that make arrival and stays easier.",
-    items: ["Parking", "Lift"],
-  },
-] as const;
-
 function Facilities({
   selected,
   childrenPolicy,
@@ -3329,10 +3294,14 @@ function Facilities({
   identityRequirements,
   minimumCheckInAge,
   additionalHouseRules,
+  options,
+  labels,
   onSave,
   saving,
 }: {
   selected: string[];
+  options?: PropertyAmenityOption[];
+  labels?: Record<string, string>;
   childrenPolicy: unknown;
   petPolicy: unknown;
   smokingPolicy: unknown;
@@ -3342,27 +3311,57 @@ function Facilities({
   onSave: (value: any) => Promise<boolean>;
   saving: boolean;
 }) {
-  const [items, setItems] = useState(selected);
-  const [guestPolicies, setGuestPolicies] = useState(() =>
-    publicGuestPolicies({
+  const [items, setItems] = useState(() =>
+    normalizePropertyAmenities(
+      selected,
+      options?.length ? options : legacyPropertyAmenityOptions(),
+    ),
+  );
+  const [guestPolicies, setGuestPolicies] = useState<GuestPolicies>(() => {
+    const initial = publicGuestPolicies({
       childrenPolicy,
       petPolicy,
       smokingPolicy,
       identityRequirements,
       minimumCheckInAge,
       additionalHouseRules,
-    }),
-  );
+    });
+    return {
+      ...initial,
+      minimumCheckInAge: initial.minimumCheckInAge ?? 18,
+    };
+  });
 
-  const allEssentialsSelected = essentialFacilities.every((item) =>
-    items.includes(item),
-  );
+  const catalogOptions = options?.length ? options : legacyPropertyAmenityOptions();
+  const shownOptions = (() => {
+    const map = new Map(catalogOptions.map(option => [option.id, option]));
+    for (const value of items) {
+      if (!propertyAmenityOption(value, catalogOptions)) {
+        map.set(value, {
+          id: value,
+          code: value,
+          name: propertyAmenityName(value, catalogOptions, labels),
+          category: "Other",
+          categoryId: null,
+          iconKey: null,
+          aliases: [value],
+        });
+      }
+    }
+    return [...map.values()];
+  })();
+  const groups = [...shownOptions.reduce((map, option) => {
+    map.set(option.category, [...(map.get(option.category) ?? []), option]);
+    return map;
+  }, new Map<string, PropertyAmenityOption[]>())];
+  const essentials = shownOptions.filter(option => (PROPERTY_ESSENTIAL_CODES as readonly string[]).includes(option.code));
+  const allEssentialsSelected = essentials.length > 0 && essentials.every((option) => items.includes(option.id));
 
   const toggleAllEssentials = () => {
     setItems((current) =>
       allEssentialsSelected
-        ? current.filter((item) => !essentialFacilities.includes(item))
-        : [...new Set([...current, ...essentialFacilities])],
+        ? current.filter((item) => !essentials.some(option => option.id === item))
+        : [...new Set([...current, ...essentials.map(option => option.id)])],
     );
   };
 
@@ -3397,7 +3396,7 @@ function Facilities({
                 <Check className="h-3.5 w-3.5 text-emerald-600" />
                 {items.length} selected
               </span>
-              <button
+              {essentials.length > 0 ? <button
                 type="button"
                 disabled={saving}
                 onClick={toggleAllEssentials}
@@ -3406,41 +3405,40 @@ function Facilities({
                 {allEssentialsSelected
                   ? "Clear essentials"
                   : "Select all essentials"}
-              </button>
+              </button> : null}
             </div>
           </div>
 
           <div className="space-y-4">
-            {facilityGroups.map((group) => (
+            {groups.map(([category, groupOptions]) => (
               <fieldset
-                key={group.title}
+                key={category}
                 className="rounded-2xl border border-slate-200/90 bg-slate-50/50 p-4 sm:p-5"
               >
                 <div className="mb-3">
                   <legend className="text-sm font-extrabold text-[#071633]">
-                    {group.title}
+                    {category}
                   </legend>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    {group.description}
+                    {groupOptions.length} {groupOptions.length === 1 ? "facility" : "facilities"}
                   </p>
                 </div>
 
                 <div className="grid gap-2.5 sm:grid-cols-2">
-                  {group.items.map((option) => {
-                    const checked = items.includes(option);
-                    const Icon = facilityIcons[option] ?? Check;
+                  {groupOptions.map((option) => {
+                    const checked = items.includes(option.id);
                     return (
                       <button
                         type="button"
-                        key={option}
+                        key={option.id}
                         role="checkbox"
                         aria-checked={checked}
                         disabled={saving}
                         onClick={() =>
                           setItems((current) =>
                             checked
-                              ? current.filter((item) => item !== option)
-                              : [...current, option],
+                              ? current.filter((item) => item !== option.id)
+                              : [...current, option.id],
                           )
                         }
                         className={`flex min-h-12 items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#092442] disabled:cursor-not-allowed disabled:opacity-60 ${
@@ -3450,12 +3448,13 @@ function Facilities({
                         }`}
                       >
                         <span className="flex min-w-0 items-center gap-2.5">
-                          <Icon
+                          <AmenityIcon
+                            iconKey={option.iconKey}
                             className={`h-4 w-4 shrink-0 ${
                               checked ? "text-amber-300" : "text-slate-500"
                             }`}
                           />
-                          <span className="truncate">{option}</span>
+                          <span className="truncate">{option.name}</span>
                         </span>
                         <span
                           className={`grid h-5 w-5 shrink-0 place-items-center rounded border ${
@@ -4165,8 +4164,15 @@ function KycStep({
     <>
       <Heading
         title="Verification documents"
-        text="You can upload these documents now or continue without them. JPG, PNG, or PDF · up to 10 MB each · stored privately."
+        text="You can upload these documents now or fill them out later from your Partner Dashboard. JPG, PNG, or PDF · up to 10 MB each · stored privately."
       />
+      <div className="mb-4 flex items-start gap-3 rounded-2xl border border-[#e9ddc1] bg-[#fbf8f1] px-4 py-3 text-xs leading-5 text-[#5c4514] sm:text-sm">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#9a6b18]" aria-hidden="true" />
+        <p>
+          <span className="font-semibold text-[#061224]">You can fill this out later.</span>{" "}
+          Feel free to continue without uploading right now — you can add or update these documents anytime from your Partner Dashboard.
+        </p>
+      </div>
       <div className="space-y-3">
         {kycDocumentTypes.map((item) => {
           const existing = listing.documents.find(
@@ -4225,7 +4231,7 @@ function KycStep({
                       {existing.status || "pending"}
                     </p>
                   ) : (
-                    <p className="mt-1 text-sm text-amber-700">
+                    <p className="mt-1 text-sm text-slate-500">
                       Drop a file here or choose one
                     </p>
                   )}
@@ -4305,6 +4311,11 @@ function KycStep({
           );
         })}
       </div>
+      {listing.documents.length === 0 && (
+        <p className="mt-5 text-center text-xs text-slate-500">
+          No documents uploaded yet — you can skip this for now and upload them later.
+        </p>
+      )}
       <button
         data-step-primary
         disabled={
@@ -4319,7 +4330,7 @@ function KycStep({
             setContinuing(false);
           }
         }}
-        className={`mt-6 inline-flex w-full items-center justify-center gap-2 ${button}`}
+        className={`${listing.documents.length === 0 ? "mt-2.5" : "mt-6"} inline-flex w-full items-center justify-center gap-2 ${button}`}
       >
         {continuing ? (
           <>

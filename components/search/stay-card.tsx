@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { Heart, MapPin, Building2, Users, BedDouble, Check, BadgeCheck, Star } from "lucide-react";
 import { PublicMediaImage } from "@/components/shared/public-media-image";
 import type { CatalogProperty } from "@/lib/customer/catalog";
-import { amenityLabel, canonicalAmenityKey } from "@/lib/customer/amenities";
+import { amenityDisplayName, canonicalAmenityKey } from "@/lib/customer/amenities";
 import { cancellationLabel, formatMoney, guestScoreLabel } from "@/lib/customer/offer";
 
 export function hotelHref(property: CatalogProperty, query = "", reserve = false) {
@@ -54,7 +54,7 @@ export function StayCard({ property, query = "", saved, onSave, saving = false, 
           {property.ratingCount > 0 && property.ratingAverage > 0 && <span className="shrink-0 rounded bg-[var(--hk-navy)] px-2 py-1 text-xs font-bold text-white" aria-label={`Guest rating ${property.ratingAverage.toFixed(1)} out of 5`}>{property.ratingAverage.toFixed(1)}</span>}
         </div>
         <p className="mt-2 flex items-center gap-1 text-xs text-[var(--hk-muted)]">{property.ratingCount > 0 ? <><Star aria-hidden="true" className="h-3 w-3 fill-[var(--hk-rating)] text-[var(--hk-rating)]" /><b className="text-[var(--hk-ink)]">{guestScoreLabel(property.ratingAverage)}</b><span>({property.ratingCount} {property.ratingCount === 1 ? "review" : "reviews"})</span></> : "No guest reviews yet"}</p>
-        {amenities.length > 0 && <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-2 border-b border-[var(--hk-border)] pb-3 text-xs text-[var(--hk-muted)]" aria-label="Amenities">{amenities.map(code => <li key={code} className="flex items-center gap-1"><BadgeCheck aria-hidden="true" className="h-3.5 w-3.5 text-[var(--hk-success)]" />{amenityLabel(code)}</li>)}</ul>}
+        {amenities.length > 0 && <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-2 border-b border-[var(--hk-border)] pb-3 text-xs text-[var(--hk-muted)]" aria-label="Amenities">{amenities.map(code => <li key={code} className="flex items-center gap-1"><BadgeCheck aria-hidden="true" className="h-3.5 w-3.5 text-[var(--hk-success)]" />{amenityDisplayName(code, property.amenityLabels)}</li>)}</ul>}
         {offer && <div className="mt-3 space-y-3 text-xs">
           {(cancellation || offer.breakfastIncluded) && <div className="flex flex-wrap gap-x-4 gap-y-2">
             {cancellation && <p className="flex items-start gap-1 text-[var(--hk-success)]"><Check className="h-3.5 w-3.5 shrink-0" />{cancellation}</p>}

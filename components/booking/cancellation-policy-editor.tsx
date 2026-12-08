@@ -140,12 +140,16 @@ export function CancellationPolicyEditor({
   templateUrl,
   initial,
   disabled,
+  framed = true,
   onSave,
+  onCancel,
 }: {
   templateUrl?: string;
   initial?: TieredCancellationPolicy;
   disabled?: boolean;
+  framed?: boolean;
   onSave: (input: PolicyInput) => Promise<void>;
+  onCancel?: () => void;
 }) {
   const [name, setName] = useState(initial?.name ?? "");
   const [rows, setRows] = useState<DraftTier[]>(() =>
@@ -262,7 +266,11 @@ export function CancellationPolicyEditor({
   return (
     <fieldset
       disabled={busy || disabled}
-      className="min-w-0 space-y-5 rounded-2xl border border-slate-200/90 bg-white p-4 text-sm text-[#061224] shadow-2xs sm:p-6"
+      className={
+        framed
+          ? "min-w-0 space-y-5 rounded-2xl border border-slate-200/90 bg-white p-4 text-sm text-[#061224] shadow-2xs sm:p-6"
+          : "min-w-0 space-y-5 text-sm text-[#061224]"
+      }
     >
       {/* Policy source switcher when Helpkey templates are available */}
       {templates.length > 0 && (
@@ -643,7 +651,17 @@ export function CancellationPolicyEditor({
         </div>
       )}
 
-      <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:items-center sm:justify-end">
+      <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-end">
+        {onCancel && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onCancel}
+            className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 sm:w-auto"
+          >
+            Cancel
+          </button>
+        )}
         <button
           type="button"
           onClick={() => void save()}

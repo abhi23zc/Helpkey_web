@@ -30,6 +30,7 @@ export async function propertyAccess(
     u = user.data();
   if (
     !p ||
+    p.deletedAt ||
     m?.status !== "active" ||
     !isHotelRole(m.role) ||
     !u ||

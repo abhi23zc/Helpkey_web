@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import {
-  ROOM_AMENITY_CATEGORIES, normalizeRoomAmenities, roomAmenityOption, roomAmenitySelections, validateCustomRoomAmenities,
+  ROOM_AMENITY_CATEGORIES, normalizeRoomAmenities, roomAmenityCategories, roomAmenityOption, roomAmenitySelections, validateCustomRoomAmenities,
   type RoomAmenityOption, type RoomAmenityCategory,
 } from "@/lib/partner/room-amenities";
 import type { ListingRoomType } from "./use-property-listing";
@@ -69,7 +69,8 @@ export function RoomAmenitiesEditor({ room, rooms, options, value, onChange, cus
     return [...all.values()];
   }, [options, room.amenityIds]);
   const filtered = choices.filter(option => `${option.label} ${option.code}`.toLowerCase().includes(search.trim().toLowerCase()));
-  const categories = [...new Set([...ROOM_AMENITY_CATEGORIES, ...rooms.flatMap(item => Object.values(item.customAmenityCategories ?? {})), ...Object.values(customCategories), customCategory])];
+  const configuredCategories = roomAmenityCategories(options);
+  const categories = [...new Set([...(configuredCategories.length ? configuredCategories : ROOM_AMENITY_CATEGORIES), ...rooms.flatMap(item => Object.values(item.customAmenityCategories ?? {})), ...Object.values(customCategories), customCategory])];
   const sources = rooms.filter(source => source.id !== room.id);
   const addCustom = () => {
     try {

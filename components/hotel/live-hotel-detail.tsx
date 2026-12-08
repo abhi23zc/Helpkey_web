@@ -49,7 +49,7 @@ import {
   normalizedStay,
   type StaySearch,
 } from "@/lib/customer/stay-search";
-import { accommodationAmenityCodes, canonicalAmenityKey, amenityLabel } from "@/lib/customer/amenities";
+import { accommodationAmenityCodes, amenityDisplayName, canonicalAmenityKey } from "@/lib/customer/amenities";
 import {
   keepPreviousData,
   useQuery,
@@ -625,6 +625,7 @@ export function LiveHotelDetail({ slug }: { slug: string }) {
                         }
                         amenities={accommodationAmenityCodes(room.amenityCodes)}
                         amenityCategories={room.amenityCategories ?? {}}
+                        amenityLabels={room.amenityLabels ?? property.amenityLabels ?? {}}
                         customAmenities={room.customAmenities ?? []}
                         customAmenityCategories={room.customAmenityCategories ?? {}}
                         price={pricesUnavailable ? null : cheapest.totalPaise ?? cheapest.basePricePaise}
@@ -944,7 +945,7 @@ const HotelOverview = memo(function HotelOverview({ property }: { property: Prop
               </h2>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-y-5 gap-x-8 pt-1">
                 {amenities.map((amenity) => (
-                  <Amenity key={amenity} code={amenity} />
+                  <Amenity key={amenity} code={amenity} labels={property.amenityLabels} />
                 ))}
                 {!amenities.length && (
                   <div className="col-span-full rounded-xl border border-dashed border-slate-200 bg-white p-6 text-sm text-[var(--hk-muted)]">
@@ -957,7 +958,7 @@ const HotelOverview = memo(function HotelOverview({ property }: { property: Prop
   </>;
 });
 
-function Amenity({ code }: { code: string }) {
+function Amenity({ code, labels }: { code: string; labels?: Record<string, string> }) {
   const icons: Record<string, typeof Wifi> = {
     wifi: Wifi,
     fast_wifi: Wifi,
@@ -987,7 +988,7 @@ function Amenity({ code }: { code: string }) {
   };
   const key = canonicalAmenityKey(code);
   const Icon = icons[key] ?? Hotel;
-  const label = amenityLabel(code);
+  const label = amenityDisplayName(code, labels);
   return (
     <div className="flex items-center gap-3">
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e9edff] text-[#0b1f3a]">
@@ -1004,6 +1005,7 @@ function RoomCard({
   tags,
   amenities,
   amenityCategories = {},
+  amenityLabels = {},
   customAmenities = [],
   customAmenityCategories = {},
   price,
@@ -1029,6 +1031,7 @@ function RoomCard({
   tags: string[];
   amenities: string[];
   amenityCategories?: Record<string, string>;
+  amenityLabels?: Record<string, string>;
   customAmenities?: string[];
   customAmenityCategories?: Record<string, string>;
   price: number | null;
@@ -1113,11 +1116,11 @@ function RoomCard({
           </div>
           {(amenities.length > 0 || customAmenities.length > 0) && <div className="mt-3 text-xs text-slate-600">
             <p className="font-semibold text-slate-700">Room amenities</p>
-            <div className="mt-2 flex flex-wrap gap-1.5">{[...amenities.map(amenityLabel), ...customAmenities].slice(0, 4).map((name, index) => <span key={`${name}-${index}`} className="rounded-lg bg-slate-100 px-2.5 py-1">{name}</span>)}</div>
+            <div className="mt-2 flex flex-wrap gap-1.5">{[...amenities.map(code => amenityDisplayName(code, amenityLabels)), ...customAmenities].slice(0, 4).map((name, index) => <span key={`${name}-${index}`} className="rounded-lg bg-slate-100 px-2.5 py-1">{name}</span>)}</div>
             <details className="mt-2">
               <summary className="cursor-pointer font-semibold">Show all {amenities.length + customAmenities.length} room amenities</summary>
               {[...new Set([...ROOM_AMENITY_CATEGORIES, ...Object.values(customAmenityCategories)])].map(category => {
-                const names = [...amenities.filter(code => (amenityCategories[code] ?? roomAmenityOption(code, BUILTIN_ROOM_AMENITIES)?.category ?? "Other") === category).map(amenityLabel), ...customAmenities.filter(name => (customAmenityCategories[name] ?? "Other") === category)];
+                const names = [...amenities.filter(code => (amenityCategories[code] ?? roomAmenityOption(code, BUILTIN_ROOM_AMENITIES)?.category ?? "Other") === category).map(code => amenityDisplayName(code, amenityLabels)), ...customAmenities.filter(name => (customAmenityCategories[name] ?? "Other") === category)];
                 return names.length ? <div key={category} className="mt-3"><p className="font-semibold text-slate-700">{category}</p><ul className="mt-1 grid grid-cols-2 gap-2">{names.map((name, index) => <li key={`${name}-${index}`}>{name}</li>)}</ul></div> : null;
               })}
             </details>

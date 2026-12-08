@@ -1,4 +1,4 @@
-import { loadRoomAmenityOptions } from "@/lib/partner/room-amenities-server";
+import { loadRoomAmenityCatalog } from "@/lib/partner/room-amenities-server";
 import { customRoomAmenityCategories, validateCustomRoomAmenities, validateRoomAmenities } from "@/lib/partner/room-amenities";
 import { withApiHandler } from "@/lib/api/handler";
 import { getAuthenticatedUser } from "@/lib/auth/session";
@@ -36,7 +36,10 @@ const rawPATCH = async function PATCH(
       }
     }
 
-    const amenityOptions = input.amenityIds !== undefined || input.customAmenities !== undefined || input.customAmenityCategories !== undefined ? await loadRoomAmenityOptions() : [];
+    const amenityCatalog = input.amenityIds !== undefined || input.customAmenities !== undefined || input.customAmenityCategories !== undefined
+      ? await loadRoomAmenityCatalog()
+      : { options: [], reservedNames: [] as string[] };
+    const amenityOptions = amenityCatalog.options;
     const update: Record<string, unknown> = { ...input, updatedAt: FieldValue.serverTimestamp(), updatedBy: user.uid };
     // Keep denormalized maxOccupancy consistent when adult/child limits change.
     if (input.maxAdults !== undefined || input.maxChildren !== undefined || input.maxInfants !== undefined) {
@@ -69,7 +72,7 @@ const rawPATCH = async function PATCH(
       if (input.amenityIds !== undefined || input.customAmenities !== undefined || input.customAmenityCategories !== undefined) {
         const selected = input.amenityIds ?? (Array.isArray(current.amenityIds) ? current.amenityIds : []);
         const custom = input.customAmenities ?? (Array.isArray(current.customAmenities) ? current.customAmenities : []);
-        const validated = validateCustomRoomAmenities(custom, selected, amenityOptions, Array.isArray(current.customAmenities) ? current.customAmenities : []);
+        const validated = validateCustomRoomAmenities(custom, selected, amenityOptions, Array.isArray(current.customAmenities) ? current.customAmenities : [], amenityCatalog.reservedNames);
         update.customAmenities = validated;
         const categories = input.customAmenityCategories ?? current.customAmenityCategories ?? {};
         update.customAmenityCategories = customRoomAmenityCategories(categories, validated);

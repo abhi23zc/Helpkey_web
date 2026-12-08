@@ -145,7 +145,7 @@ test("returning partner sees draft progress and can toggle Add another property"
   await expect(
     page.getByRole("heading", { name: "Continue your listing" }),
   ).toBeVisible();
-  await expect(page.getByText("Draft · 4 of 7 complete")).toBeVisible();
+  await expect(page.getByText("Draft · 4 of 5 complete")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Lakeview Palace" })).toBeVisible();
   await expect(
     page.getByRole("link", { name: /Continue to Photos/i }),
@@ -495,4 +495,26 @@ test("verification documents are optional and can be skipped", async ({ page }) 
   await page.getByRole("button", { name: "Continue to review" }).click();
   await expect(page).toHaveURL(/step=8/);
   await expect(page.getByRole("heading", { name: "Continue to your dashboard" })).toBeVisible();
+});
+
+test("owners can confirm or cancel discarding an unsubmitted draft", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockOnboardingApi(page, [
+    { id: "draft-1", name: "Mistaken listing", role: "owner", status: "draft", approvalStatus: "not_submitted" },
+    { id: "live-1", name: "Live hotel", role: "owner", status: "active", approvalStatus: "approved" },
+  ]);
+  let requests = 0;
+  await page.route("**/api/partner/properties/draft-1/discard", async route => { requests++; await route.fulfill({ json: { ok: true } }); });
+  await page.goto("/partner/onboarding");
+  await page.getByRole("button", { name: "Discard draft" }).click();
+  const dialog = page.getByRole("dialog", { name: "Discard this draft?" });
+  await expect(dialog).toContainText("Mistaken listing");
+  await dialog.getByRole("button", { name: "Keep draft" }).click();
+  expect(requests).toBe(0);
+  await page.getByRole("button", { name: "Discard draft" }).click();
+  await dialog.getByRole("button", { name: "Discard draft" }).click();
+  await expect(page.getByText("Mistaken listing")).toHaveCount(0);
+  await expect(page.getByText("Live hotel")).toBeVisible();
+  expect(requests).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
 });

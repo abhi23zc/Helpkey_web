@@ -3,6 +3,7 @@ import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { catalogSearchFromParams, type CatalogSearch } from "./catalog-search-input";
 import { deriveCatalogResults } from "./catalog-selection";
 import { searchBaseKey, type ClientSearchSnapshot } from "./search-snapshot";
+import { amenityLabelsForCodes } from "./amenities";
 
 // Monotonic deadlines prevent clock adjustments from extending inventory life.
 const deadlines = new WeakMap<ClientSearchSnapshot, number>();
@@ -43,12 +44,12 @@ export function browserSearchPage(snapshot: ClientSearchSnapshot, query: string,
     // The complete offer set stays in the snapshot; individual cards expose only
     // the offer selected by the same reducer used on the server.
     void _offers;
-    return card;
+    return { ...card, amenityLabels: amenityLabelsForCodes(card.amenityCodes, snapshot.amenityLabels) };
   });
   const hasMore = offset + properties.length < derived.properties.length;
   return { properties, serverNow: Date.now(), availablePropertyTypes: derived.availablePropertyTypes, total: derived.properties.length, hasMore,
     nextCursor: hasMore ? `local:${offset + properties.length}` : null,
     evaluatedAt: snapshot.evaluatedAt,
     expiresAt: Date.now() + Math.max(0, (deadlines.get(snapshot) ?? 0) - performance.now()),
-    availableAmenities: derived.availableAmenities, clientSnapshot: snapshot };
+    availableAmenities: derived.availableAmenities, amenityLabels: snapshot.amenityLabels, clientSnapshot: snapshot };
 }

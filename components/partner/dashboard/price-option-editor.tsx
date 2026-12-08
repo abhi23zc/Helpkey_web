@@ -1,6 +1,6 @@
 "use client";
 
-import { CancellationPolicyEditor } from "@/components/booking/cancellation-policy-editor";
+import { CancellationPolicyModal } from "@/components/booking/cancellation-policy-modal";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronDown, Clock3, Edit3, Info, Moon, Plus } from "lucide-react";
 import { DurationPriceEditor } from "@/components/partner/duration-price-editor";
@@ -584,25 +584,28 @@ export function PriceOptionEditor({
               )}
               <button
                 type="button"
-                className="text-sm underline"
-                onClick={() => setCreatingPolicy(!creatingPolicy)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-50/70 px-3 py-1.5 text-xs font-semibold text-[#061224] transition hover:border-slate-300 hover:bg-slate-100"
+                onClick={() => setCreatingPolicy(true)}
               >
-                Create a cancellation policy
+                <Plus className="h-3.5 w-3.5 text-[#c89b3c]" />
+                <span>Create a cancellation policy</span>
               </button>
-              {creatingPolicy && (
-                <CancellationPolicyEditor
-                  templateUrl={`/api/partner/properties/${propertyId}/cancellation-policies`}
-                  onSave={async (input) => {
-                    const result = await requestJson<{ policy: ListingResponse["policies"][number] }>(
-                      `/api/partner/properties/${propertyId}/cancellation-policies`, input, "POST",
-                    );
-                    setLocalPolicies(current => [...current, result.policy]);
-                    update("policy", result.policy.id);
-                    setCreatingPolicy(false);
-                    onPricingReload();
-                  }}
-                />
-              )}
+              <CancellationPolicyModal
+                open={creatingPolicy}
+                onClose={() => setCreatingPolicy(false)}
+                templateUrl={`/api/partner/properties/${propertyId}/cancellation-policies`}
+                onSave={async (input) => {
+                  const result = await requestJson<{ policy: ListingResponse["policies"][number] }>(
+                    `/api/partner/properties/${propertyId}/cancellation-policies`,
+                    input,
+                    "POST",
+                  );
+                  setLocalPolicies((current) => [...current, result.policy]);
+                  update("policy", result.policy.id);
+                  setCreatingPolicy(false);
+                  onPricingReload();
+                }}
+              />
               <label className="block text-xs font-semibold text-slate-600">
                 When the guest pays
                 <select

@@ -54,7 +54,7 @@ const rawPOST = async (request: Request, context: Context) => {
       await adminDb.runTransaction(async tx => {
         const [pending, room, property, membership] = await Promise.all([tx.get(uploadRef), tx.get(roomRef), tx.get(adminDb.collection("properties").doc(propertyId)), tx.get(adminDb.collection("propertyMemberships").doc(`${propertyId}_${user.uid}`))]);
         if (!pending.exists || pending.get("expiresAt") < Date.now() || !room.exists || room.get("propertyId") !== propertyId || room.get("status") === "archived") throw new Error("Upload expired or room unavailable.");
-        if (!property.exists || membership.get("status") !== "active" || membership.get("role") !== "owner") throw new Error("FORBIDDEN");
+        if (!property.exists || property.get("deletedAt") || membership.get("status") !== "active" || membership.get("role") !== "owner") throw new Error("FORBIDDEN");
         if (room.get("pendingVideoId")) throw new Error("Remove the current pending video before uploading another.");
         tx.create(assetRef, { kind: "room_video", propertyId, roomTypeId, ownerId: user.uid, fileName: data.fileName, mimeType: data.mimeType, sizeBytes: data.sizeBytes, checksum: data.checksum.toLowerCase(), r2ObjectKey: originalKey, moderationStatus: "pending", publication: { status: "private", variants: {} }, createdAt: FieldValue.serverTimestamp(), createdBy: user.uid, updatedAt: FieldValue.serverTimestamp() });
         tx.update(roomRef, { pendingVideoId: assetRef.id, updatedAt: FieldValue.serverTimestamp() });

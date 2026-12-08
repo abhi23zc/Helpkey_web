@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   Building2,
   CalendarDays,
+  ConciergeBell,
   Headphones,
   LayoutDashboard,
   Menu,
@@ -118,6 +119,13 @@ const coreAdminNav = [
     href: "/admin/cancellation-templates",
     label: "Cancellation Policy",
     icon: CalendarDays,
+    exact: false,
+    disabled: false,
+  },
+  {
+    href: "/admin/amenities",
+    label: "Amenities",
+    icon: ConciergeBell,
     exact: false,
     disabled: false,
   },
