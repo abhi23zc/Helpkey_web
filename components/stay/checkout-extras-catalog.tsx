@@ -111,6 +111,20 @@ export function CheckoutExtrasCatalog({
     return () => clearInterval(timer);
   }, []);
 
+  useEffect(() => {
+    if (!selectedModalOffering) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedModalOffering(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [selectedModalOffering]);
+
   const selectedIds = new Set(selections.map((s) => s.offeringId));
   const sorted = offerings
     .filter((o) => o.status === "active")
@@ -209,6 +223,8 @@ export function CheckoutExtrasCatalog({
       <div className="relative">
         <Search className="pointer-events-none absolute left-4 top-3.5 h-4 w-4 text-slate-400" />
         <input
+          id="extras-search-input"
+          name="extrasSearch"
           aria-label="Search stay options"
           placeholder="Search extras (e.g. cake, room setup, snacks)"
           value={search}
@@ -221,7 +237,7 @@ export function CheckoutExtrasCatalog({
       </div>
 
       {/* 3. Category Tabs + Price Filter Segment */}
-      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between border-b border-[#e5e1d8] pb-3">
+      <div className="flex flex-col gap-2.5 border-b border-[#e5e1d8] pb-3 xl:flex-row xl:items-center xl:justify-between">
         {/* Category Pills */}
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {mainCategoryTabs.map(({ id, label, icon: Icon }) => {
@@ -288,7 +304,7 @@ export function CheckoutExtrasCatalog({
         </div>
 
         {/* Price / Quote Segments */}
-        <div className="flex items-center rounded-xl border border-[#e5e1d8] bg-[#fbf7ee] p-0.5 self-start lg:self-auto">
+        <div className="flex shrink-0 items-center self-start rounded-xl border border-[#e5e1d8] bg-[#fbf7ee] p-0.5 xl:self-auto">
           {priceFilters.map((f) => {
             const isSelected = priceFilter === f.value;
             return (
@@ -296,7 +312,7 @@ export function CheckoutExtrasCatalog({
                 key={f.value}
                 type="button"
                 onClick={() => setPriceFilter(f.value)}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                className={`whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                   isSelected
                     ? "bg-white text-[#141b2b] shadow-2xs font-bold"
                     : "text-slate-600 hover:text-[#141b2b]"
@@ -363,8 +379,10 @@ export function CheckoutExtrasCatalog({
             ? o.variants
             : [{ id: null, name: "Quantity" }];
 
-          const lowestPrice = Math.min(...variants.map((v) => variantPrice(o, v.id)));
-          const isComplimentary = lowestPrice === 0 && o.variants.length <= 1;
+          const variantPrices = variants.map((v) => variantPrice(o, v.id));
+          const lowestPrice = Math.min(...variantPrices);
+          const highestPrice = Math.max(...variantPrices);
+          const isComplimentary = lowestPrice === 0 && highestPrice === 0;
 
           let displayPrice = "";
           let priceUnitSuffix = "";
@@ -374,7 +392,10 @@ export function CheckoutExtrasCatalog({
           } else if (isComplimentary) {
             displayPrice = "Complimentary";
           } else if (o.variants.length > 1) {
-            displayPrice = `From ${priceText(lowestPrice, currency)}`;
+            displayPrice =
+              lowestPrice === 0
+                ? `Free – ${priceText(highestPrice, currency)}`
+                : `From ${priceText(lowestPrice, currency)}`;
             priceUnitSuffix = pricingUnitLabel(o.pricingUnit);
           } else {
             displayPrice = priceText(o.unitPricePaise, currency);
@@ -561,7 +582,7 @@ export function CheckoutExtrasCatalog({
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-offering-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-900/60 backdrop-blur-xs transition-opacity animate-in fade-in duration-200"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs transition-opacity animate-in fade-in duration-200 sm:p-6"
           onClick={(e) => {
             if (e.target === e.currentTarget) setSelectedModalOffering(null);
           }}

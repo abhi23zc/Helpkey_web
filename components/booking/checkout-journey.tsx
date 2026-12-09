@@ -109,7 +109,7 @@ export function CheckoutProgress({
               </p>
               {subtitle && (
                 <p
-                  className={`mt-0.5 truncate text-[11px] leading-tight ${
+                  className={`mt-0.5 hidden truncate text-[11px] leading-tight sm:block ${
                     isCurrent ? "text-slate-300" : "text-slate-400"
                   }`}
                 >
@@ -138,8 +138,11 @@ export function CheckoutReview({
   propertyName,
   roomName,
   stayLabel,
+  staySchedule,
+  stayGuestSummary,
   amenities,
   cancellation,
+  cancellationTitle,
   rules,
   propertyCoverImageUrl,
 }: {
@@ -156,8 +159,11 @@ export function CheckoutReview({
   propertyName: string;
   roomName: string;
   stayLabel: string;
+  staySchedule?: string;
+  stayGuestSummary?: string;
   amenities: string[];
   cancellation: string;
+  cancellationTitle?: string;
   rules: React.ReactNode;
   propertyCoverImageUrl?: string | null;
 }) {
@@ -174,8 +180,16 @@ export function CheckoutReview({
     </button>
   );
 
-  // Parse stayLabel for structured display
-  // "Wed, 11 Nov · 14:00 → Thu, 12 Nov · 11:00 · 2 guests"
+  const uniqueAmenities = Array.from(
+    new Map(
+      amenities
+        .map((item) => item.trim())
+        .filter(Boolean)
+        .map((item) => [item.toLowerCase(), item]),
+    ).values(),
+  );
+
+  // Parse stayLabel for structured display when explicit props are omitted
   const confirmedExtras = requests.filter(
     (r) => r.settlement !== "pending_hotel" && !r.priceOnRequest,
   );
@@ -206,9 +220,8 @@ export function CheckoutReview({
                 <h2 className="text-base font-bold text-white leading-snug">{propertyName}</h2>
                 <p className="text-xs text-white/80 mt-0.5">{roomName}</p>
               </div>
-              <span className="shrink-0 rounded-full bg-white/20 backdrop-blur-md px-2.5 py-1 text-[10px] font-semibold text-white flex items-center gap-1 border border-white/25">
-                <Check className="h-3 w-3 stroke-[2.5]" />
-                Confirmed
+              <span className="shrink-0 rounded-full border border-white/25 bg-white/20 px-2.5 py-1 text-[10px] font-semibold text-white backdrop-blur-md">
+                Ready to confirm
               </span>
             </div>
           </div>
@@ -220,29 +233,37 @@ export function CheckoutReview({
             <div className="flex items-start gap-2.5">
               <CalendarDays className="h-4 w-4 shrink-0 text-[#b48a3c] mt-0.5" />
               <div>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Dates</p>
-                <p className="text-xs font-semibold text-[#141b2b] leading-snug mt-0.5">{stayLabel.split("·").slice(0, 2).join("→").trim()}</p>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  Dates &amp; times
+                </p>
+                <p className="mt-0.5 text-xs font-semibold leading-snug text-[#141b2b]">
+                  {staySchedule ??
+                    stayLabel.split("·").slice(0, 2).join("→").trim()}
+                </p>
               </div>
             </div>
             <div className="flex items-start gap-2.5">
-              <Users className="h-4 w-4 shrink-0 text-[#b48a3c] mt-0.5" />
+              <Users className="mt-0.5 h-4 w-4 shrink-0 text-[#b48a3c]" />
               <div>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Guests</p>
-                <p className="text-xs font-semibold text-[#141b2b] mt-0.5">
-                  {stayLabel.split("·").pop()?.trim() ?? ""}
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  Guests
+                </p>
+                <p className="mt-0.5 text-xs font-semibold text-[#141b2b]">
+                  {stayGuestSummary ??
+                    (stayLabel.split("·").pop()?.trim() || "")}
                 </p>
               </div>
             </div>
           </div>
 
-          {amenities.length > 0 && (
+          {uniqueAmenities.length > 0 && (
             <details className="mt-4 border-t border-[#e5e1d8] pt-3">
-              <summary className="flex cursor-pointer items-center gap-1.5 py-1 text-xs font-semibold text-[#141b2b] hover:text-[#b48a3c] transition list-none">
+              <summary className="flex cursor-pointer list-none items-center gap-1.5 py-1 text-xs font-semibold text-[#141b2b] transition hover:text-[#b48a3c]">
                 <Info className="h-3.5 w-3.5 text-[#b48a3c]" />
-                What&apos;s included with your room
+                What&apos;s included with your room ({uniqueAmenities.length})
               </summary>
               <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {amenities.map((a, i) => (
+                {uniqueAmenities.map((a, i) => (
                   <span
                     key={i}
                     className="inline-flex items-center gap-1 rounded-full border border-[#e5e1d8] bg-[#fbf7ee] px-2.5 py-0.5 text-[10px] font-medium text-[#785d1c]"
@@ -358,8 +379,10 @@ export function CheckoutReview({
 
         {/* Cancellation — compact pill summary */}
         <div className="rounded-xl border border-[#e5e1d8] bg-[#fbf7ee] p-3.5">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-[#785d1c] mb-1">Cancellation policy</p>
-          <p className="text-xs text-slate-700 leading-relaxed">{cancellation}</p>
+          <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[#785d1c]">
+            {cancellationTitle ?? "Cancellation policy"}
+          </p>
+          <p className="text-xs leading-relaxed text-slate-700">{cancellation}</p>
         </div>
 
         {/* House rules */}

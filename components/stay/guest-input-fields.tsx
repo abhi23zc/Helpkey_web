@@ -25,6 +25,7 @@ export function GuestInputFields({
         <label className="block">
           When needed · hotel time ({timezone}) *
           <input
+            name="serviceAt"
             type="datetime-local"
             aria-label={`${o.name} service time`}
             className={field}
@@ -50,6 +51,7 @@ export function GuestInputFields({
             ? "*"
             : "(optional; defaults to all booked adults and children)"}
           <input
+            name="people"
             type="number"
             min={1}
             max={22}
@@ -69,6 +71,7 @@ export function GuestInputFields({
           Service hours (optional; defaults to the remaining booked stay
           duration)
           <input
+            name="hours"
             type="number"
             min={1}
             max={744}
@@ -88,6 +91,7 @@ export function GuestInputFields({
           {g.name} {g.required ? "*" : "(optional)"}
           <div className="relative">
             <select
+              name={`choice_${g.id}`}
               className={`${field} appearance-none pr-10`}
               value={value.choices?.[g.id] ?? ""}
               onChange={(e) =>
@@ -110,6 +114,7 @@ export function GuestInputFields({
           {o.noteLabel || "Request details"}{" "}
           {needsResponseText(o) ? "*" : "(optional)"}
           <textarea
+            name="note"
             maxLength={500}
             aria-required={!!needsResponseText(o)}
             value={value.note ?? ""}

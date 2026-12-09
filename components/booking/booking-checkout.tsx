@@ -1,6 +1,5 @@
 "use client";
 
-import { cancellationPolicyText } from "@/lib/booking/cancellation-policy";
 import {
   CheckoutProgress,
   CheckoutReview,
@@ -12,30 +11,24 @@ import {
   UnlistedRequestForm,
   type UnlistedDraft,
 } from "@/components/stay/unlisted-request";
-import { TravelerChips } from "@/components/stay/personalization-picker";
 import { CheckoutPersonalization } from "@/components/stay/checkout-personalization";
-import { getOfferingImageUrl } from "@/lib/stay/imagery";
 import type {
   Selection,
   TravelerCategory,
   Offering,
-  StayRequest,
 } from "@/lib/stay/contracts";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { GuestRules } from "@/components/hotel/guest-rules";
-import { formatMoney } from "@/lib/customer/offer";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api/client";
 import { queryKeys } from "@/lib/query/keys";
 import type { CheckoutDisplay, CheckoutInput } from "@/lib/booking/checkout";
 import { normalizeAadhaar } from "@/lib/aadhaar";
-import { GuestCounterRow } from "@/components/booking/guest-counter-row";
 import {
   clampGuests,
   guestLimits,
-  guestSummary,
   quoteTermsKey,
   sameGuests,
   searchWithGuests,
@@ -43,72 +36,29 @@ import {
 } from "@/lib/booking/checkout-state";
 import {
   ArrowLeft,
-  ArrowRight,
   BedDouble,
-  Briefcase,
-  Building2,
-  Cake,
   Check,
-  ChevronDown,
   Clock,
-  Lock,
-  Mail,
-  ShieldCheck,
   Info,
-  User,
+  Lock,
+  ShieldCheck,
   UserCheck,
-  Users,
 } from "lucide-react";
 import { SiteHeader } from "@/components/shared/site-header";
+import { SiteFooter } from "@/components/shared/site-footer";
 import { LoginModal } from "@/components/auth/login-modal";
 import { useAuth } from "@/components/auth/auth-provider";
-import { PublicMediaImage } from "@/components/shared/public-media-image";
+import { BookingSummary } from "./booking-summary";
+import { GuestDetailsStep } from "./guest-details-step";
+import { PriceBreakdown } from "./price-breakdown";
+import {
+  formatDurationStayLabel,
+  resolveCancellationDisplay,
+  shortCheckoutDate,
+  type CheckoutQuote,
+} from "./checkout-types";
 
-type Quote = {
-  availableCustomizations: Offering[];
-  customizations: StayRequest[];
-  extrasTotalPaise: number;
-  includedAmenities: {
-    roomAmenities: { code: string; label: string }[];
-    propertyAmenities: { code: string; label: string }[];
-    rateInclusions: { code: string; label: string }[];
-  };
-  bookingMode: "overnight" | "hourly";
-  pricingModel: "nightly" | "duration" | "package" | "per_hour";
-  durationMinutes: number;
-  billedHours: number;
-  startAt: string;
-  arrivalTime: string;
-  departureTime: string;
-  balanceDuePaise: number;
-  timezone: string;
-  currency: string;
-  roomType: { name: string };
-  ratePlan: {
-    name: string;
-    paymentMode: "full" | "deposit" | "pay_at_property";
-  };
-  checkIn: string;
-  checkOut: string;
-  nights: number;
-  adults: number;
-  children: number;
-  infants: number;
-  subtotalPaise: number;
-  taxPaise: number;
-  customerFeePaise: number;
-  totalPaise: number;
-  payableNowPaise: number;
-  cancellationPolicy: {
-    name: string;
-    description: string;
-    refundableUntilHours: number;
-    cancellationFeePercent: number;
-  } | null;
-  quotedAt: string;
-  expiresAt: string;
-  fingerprint: string;
-};
+type Quote = CheckoutQuote;
 
 declare global {
   interface Window {
@@ -127,25 +77,6 @@ declare global {
     }) => { open: () => void };
   }
 }
-
-const money = formatMoney;
-
-const shortDate = (value: string) => {
-  if (!value) return "-";
-  return new Date(`${value}T00:00:00`).toLocaleDateString("en-IN", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-  });
-};
-
-const displayTime = (value: string, prefix: string) => `${prefix} ${value}`;
-
-const formatAadhaar = (value: string) =>
-  value
-    .replace(/\D/g, "")
-    .slice(0, 12)
-    .replace(/(\d{4})(?=\d)/g, "$1 ");
 
 /** Checkout requires only a 12-digit numeric ID; it does not validate Aadhaar checksums. */
 const checkAadhaarValidity = (val: string) => {
@@ -438,14 +369,18 @@ export function BookingCheckout({
   }, [bookingForSomeoneElse, bookingContactName]);
 
   const gstError = useMemo(() => {
+    const hasAnyGstInput =
+      Boolean(taxId.trim()) ||
+      Boolean(companyName.trim()) ||
+      Object.values(billingAddress).some((val) => Boolean(val.trim()));
     if (!showGstForm && !taxId) return false;
+    if (showGstForm && !hasAnyGstInput) return false;
     return Boolean(
-      taxId &&
-      (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(
+      !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(
         taxId.toUpperCase(),
       ) ||
         !companyName.trim() ||
-        !Object.values(billingAddress).every(Boolean)),
+        !Object.values(billingAddress).every((val) => Boolean(val.trim())),
     );
   }, [billingAddress, companyName, showGstForm, taxId]);
 
@@ -824,11 +759,39 @@ export function BookingCheckout({
     }
   };
 
+  if (!initialInput || !initialDisplay) {
+    return (
+      <main className="flex min-h-screen flex-col bg-[#f8f7f3] text-[#141b2b]">
+        <SiteHeader showAudienceToggle={false} onLoginClick={() => setLogin(true)} />
+        <div className="mx-auto flex max-w-xl flex-1 flex-col items-center justify-center px-5 py-20 text-center">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50 text-[#000615] shadow-xs">
+            <BedDouble className="h-7 w-7" />
+          </div>
+          <h1 className="text-3xl font-extrabold text-[#000615]">
+            Your stay selection is incomplete
+          </h1>
+          <p className="mt-3 text-sm text-[#44474d]">
+            Please choose a room and dates from the hotel page before continuing to checkout.
+          </p>
+          <Link
+            href="/search"
+            className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#000615] px-6 py-3 text-sm font-bold text-white shadow-md transition hover:bg-[#0b1f3a]"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Browse Stays
+          </Link>
+        </div>
+        <SiteFooter />
+        <LoginModal isOpen={login} onClose={() => setLogin(false)} />
+      </main>
+    );
+  }
+
   if (error && !quote && !quoteLoading) {
     return (
-      <main className="min-h-screen bg-[#f8f7f3] text-[#141b2b]">
-        <SiteHeader onLoginClick={() => setLogin(true)} />
-        <div className="mx-auto max-w-xl px-5 py-20 text-center">
+      <main className="flex min-h-screen flex-col bg-[#f8f7f3] text-[#141b2b]">
+        <SiteHeader showAudienceToggle={false} onLoginClick={() => setLogin(true)} />
+        <div className="mx-auto flex max-w-xl flex-1 flex-col items-center justify-center px-5 py-20 text-center">
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50 text-[#000615] shadow-xs">
             <BedDouble className="h-7 w-7" />
           </div>
@@ -844,14 +807,47 @@ export function BookingCheckout({
             Browse Other Stays
           </Link>
         </div>
+        <SiteFooter />
         <LoginModal isOpen={login} onClose={() => setLogin(false)} />
       </main>
     );
   }
 
+  const handleToggleBookingForSomeoneElse = (checked: boolean) => {
+    setBookingForSomeoneElse(checked);
+    if (checked) {
+      if (appUser?.fullName && names[0]?.trim() === appUser.fullName.trim()) {
+        setNames((curr) => ["", ...curr.slice(1)]);
+      }
+    } else if (!names[0]?.trim() && appUser?.fullName) {
+      setNames((curr) => [appUser.fullName, ...curr.slice(1)]);
+    }
+  };
+
+  const reviewCheckIn = quote?.checkIn ?? initialDisplay.checkIn;
+  const reviewCheckOut = quote?.checkOut ?? initialDisplay.checkOut;
+  const reviewArrival = quote?.arrivalTime ?? initialDisplay.arrivalTime;
+  const reviewDeparture = quote?.departureTime ?? initialDisplay.departureTime;
+  const reviewDuration = quote?.durationMinutes ?? initialDisplay.durationMinutes;
+  const reviewNights = quote?.nights ?? initialDisplay.nights;
+  const reviewIsHourly = (quote?.bookingMode ?? initialDisplay.bookingMode) === "hourly";
+  const totalGuestCount = guests.adults + guests.children + guests.infants;
+  const staySchedule = reviewIsHourly
+    ? reviewCheckOut !== reviewCheckIn
+      ? `${shortCheckoutDate(reviewCheckIn)} ${reviewArrival} → ${shortCheckoutDate(reviewCheckOut)} ${reviewDeparture} (${formatDurationStayLabel(reviewDuration)})`
+      : `${shortCheckoutDate(reviewCheckIn)} · ${reviewArrival} → ${reviewDeparture} (${formatDurationStayLabel(reviewDuration)})`
+    : `${shortCheckoutDate(reviewCheckIn)} (${reviewArrival}) → ${shortCheckoutDate(reviewCheckOut)} (${reviewDeparture}) · ${reviewNights} ${reviewNights === 1 ? "night" : "nights"}`;
+  const stayGuestText = `${totalGuestCount} ${totalGuestCount === 1 ? "guest" : "guests"}`;
+  const policyDisplay = resolveCancellationDisplay(
+    quote?.cancellationPolicy ?? null,
+    quote?.currency ?? "INR",
+    quote?.startAt,
+    quote?.timezone ?? initialDisplay.timezone,
+  );
+
   return (
-    <main className="hk-checkout min-h-screen bg-[var(--hk-ivory)] pb-32 text-[var(--hk-ink)] lg:pb-12">
-      <SiteHeader onLoginClick={() => setLogin(true)} />
+    <main className="hk-checkout flex min-h-screen flex-col bg-[var(--hk-ivory)] pb-24 text-[var(--hk-ink)] lg:pb-0">
+      <SiteHeader showAudienceToggle={false} onLoginClick={() => setLogin(true)} />
 
       {quoteChanged && (
         <div className="bg-amber-50 border-b border-amber-200/80 px-4 py-3">
@@ -922,14 +918,10 @@ export function BookingCheckout({
 
           <div className="mt-4 rounded-xl border border-slate-200 bg-white p-3 text-xs lg:hidden">
             <p className="font-bold text-[#000615]">
-              {initialDisplay?.propertyName ?? "Your hotel"} ·{" "}
-              {initialDisplay?.roomType.name ?? "Your room"}
+              {initialDisplay.propertyName} · {initialDisplay.roomType.name}
             </p>
             <p className="mt-1 leading-5 text-slate-500">
-              {initialDisplay
-                ? `${shortDate(initialDisplay.checkIn)} · ${initialDisplay.arrivalTime} → ${shortDate(initialDisplay.checkOut)} · ${initialDisplay.departureTime}`
-                : ""}{" "}
-              · {guests.adults + guests.children + guests.infants} guests
+              {staySchedule} · {stayGuestText}
             </p>
           </div>
         </header>
@@ -962,712 +954,61 @@ export function BookingCheckout({
           {/* Left Column: Form Details & Trust Badges */}
           <section className="min-w-0 space-y-5 lg:col-span-8">
             {step === "details" && (
-              <>
-                {/* Trip Context Card */}
-                <div className="rounded-2xl border border-[#e5e1d8] bg-white p-5 sm:p-6 shadow-xs space-y-3">
-                  <div>
-                    <h3 className="text-sm font-bold text-[#141b2b]">
-                      Trip context (optional)
-                    </h3>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                      Helps the hotel personalize your stay additions and room
-                      preparation.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {[
-                      { id: "Couple", label: "Couple", icon: Users },
-                      { id: "Family", label: "Family", icon: Users },
-                      { id: "Business", label: "Business", icon: Briefcase },
-                      { id: "Friends / Group", label: "Friends", icon: Users },
-                      { id: "Solo", label: "Solo", icon: User },
-                      {
-                        id: "Special occasion",
-                        label: "Special occasion",
-                        icon: Cake,
-                      },
-                    ].map(({ id, label, icon: Icon }) => {
-                      const isSelected = preferences.includes(
-                        id as TravelerCategory,
-                      );
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          disabled={guestsLocked}
-                          onClick={() => {
-                            if (isSelected) {
-                              setPreferences(
-                                preferences.filter((p) => p !== id),
-                              );
-                            } else {
-                              setPreferences([
-                                ...preferences.filter((p) => p !== id),
-                                id as TravelerCategory,
-                              ]);
-                            }
-                          }}
-                          className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
-                            isSelected
-                              ? "border-[#b48a3c] bg-[#fbf6ee] text-[#785d1c] shadow-xs"
-                              : "border-[#e5e1d8] bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
-                          }`}
-                        >
-                          <Icon className="h-3.5 w-3.5 opacity-70" />
-                          <span>{label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-                {/* Sign-In Prompt Banner */}
-                {!loading && !appUser && (
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5 rounded-2xl border border-amber-200/50 bg-gradient-to-r from-amber-50/40 via-white to-blue-50/30 p-6 sm:p-7 shadow-xs">
-                    <div className="flex items-start gap-4">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#000615] text-white shadow-xs">
-                        <UserCheck className="h-5 w-5" />
-                      </div>
-                      <div>
-                        <h3 className="text-sm font-bold text-[#000615]">
-                          Fast-track your booking
-                        </h3>
-                        <p className="mt-1 text-xs text-slate-600 leading-relaxed max-w-md">
-                          Sign in to auto-fill saved guest names, earn Helpkey
-                          reward points, and manage bookings instantly.
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setLogin(true)}
-                      className="shrink-0 rounded-xl bg-[#000615] px-6 py-3 text-xs font-bold text-white transition hover:bg-[#0b1f3a] active:scale-[0.98] shadow-sm"
-                    >
-                      Sign In
-                    </button>
-                  </div>
-                )}
-
-                {/* CARD 1: Guest Information */}
-                <div className="rounded-2xl border border-[#c4c6ce]/40 bg-white p-6 sm:p-7 shadow-[0_4px_20px_rgba(11,31,58,0.04)] space-y-8">
-                  {/* Section Header */}
-                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#c4c6ce]/30 pb-6">
-                    <div>
-                      <h2 className="text-lg font-bold text-[#000615]">
-                        {bookingForSomeoneElse
-                          ? "Staying Guest Details"
-                          : "Primary Guest Details"}
-                      </h2>
-                      <p className="mt-1 text-xs sm:text-sm text-slate-500">
-                        Must match valid government photo ID presented at
-                        property check-in.
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Guest selector */}
-                  <div className="rounded-xl border border-slate-200 bg-white">
-                    <button
-                      type="button"
-                      aria-expanded={guestPanelOpen}
-                      aria-controls="checkout-guests-panel"
-                      onClick={() => setGuestPanelOpen((open) => !open)}
-                      className="flex w-full items-center justify-between gap-3 rounded-xl p-4 text-left transition hover:bg-slate-50"
-                    >
-                      <span className="flex items-center gap-3">
-                        <Users className="h-4 w-4 shrink-0 text-slate-400" />
-                        <span>
-                          <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-400">
-                            Guests
-                          </span>
-                          <span className="block text-sm font-semibold text-[#000615]">
-                            {guestSummary(guests)}
-                          </span>
-                        </span>
-                      </span>
-                      <span className="flex items-center gap-2">
-                        <span className="text-xs font-semibold text-[#000615] underline">
-                          {guestPanelOpen ? "Done" : "Change"}
-                        </span>
-                        <ChevronDown
-                          className={`h-4 w-4 text-slate-400 transition-transform ${guestPanelOpen ? "rotate-180" : ""}`}
-                        />
-                      </span>
-                    </button>
-
-                    {guestPanelOpen && (
-                      <div
-                        id="checkout-guests-panel"
-                        className="border-t border-slate-100 px-4 pb-4 pt-2"
-                      >
-                        <GuestCounterRow
-                          large
-                          label="Adults"
-                          note="Age 13+"
-                          limitNote="Room limit reached"
-                          value={guests.adults}
-                          min={limits.adults.min}
-                          max={limits.adults.max}
-                          disabled={guestsLocked}
-                          onChange={(adults) =>
-                            requestGuests({ ...guests, adults })
-                          }
-                        />
-                        {childrenAllowed ? (
-                          <>
-                            <GuestCounterRow
-                              large
-                              label="Children"
-                              note="Ages 2–12"
-                              limitNote="Room limit reached"
-                              value={guests.children}
-                              min={limits.children.min}
-                              max={limits.children.max}
-                              disabled={guestsLocked}
-                              onChange={(children) =>
-                                requestGuests({ ...guests, children })
-                              }
-                            />
-                            <GuestCounterRow
-                              large
-                              label="Infants"
-                              note="Under 2"
-                              limitNote="Room limit reached"
-                              value={guests.infants}
-                              min={limits.infants.min}
-                              max={limits.infants.max}
-                              disabled={guestsLocked}
-                              onChange={(infants) =>
-                                requestGuests({ ...guests, infants })
-                              }
-                            />
-                          </>
-                        ) : (
-                          <p className="py-2 text-[11px] text-slate-500">
-                            This property does not allow children or infants.
-                          </p>
-                        )}
-                        {capacity && (
-                          <p className="pt-2 text-[11px] text-slate-500">
-                            This room allows up to {capacity.maxOccupancy}{" "}
-                            {capacity.maxOccupancy === 1 ? "guest" : "guests"}
-                            {childrenAllowed && capacity.maxInfants > 0
-                              ? `, plus up to ${capacity.maxInfants} ${capacity.maxInfants === 1 ? "infant" : "infants"}`
-                              : ""}
-                            .
-                          </p>
-                        )}
-                        {guestsLocked && (
-                          <p className="pt-2 text-[11px] font-semibold text-amber-700">
-                            Guests can&apos;t be changed while your room is
-                            being held for payment.
-                          </p>
-                        )}
-                      </div>
-                    )}
-
-                    <p className="sr-only" aria-live="polite">
-                      {guestSummary(guests)}
-                    </p>
-
-                    {pendingRemoval && (
-                      <div
-                        role="alertdialog"
-                        aria-label="Confirm removing a guest"
-                        className="m-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs"
-                      >
-                        <p className="font-bold text-amber-900">
-                          Remove Guest {guests.adults}
-                          {(names[guests.adults - 1] ?? "").trim()
-                            ? ` (${(names[guests.adults - 1] ?? "").trim()})`
-                            : ""}
-                          ?
-                        </p>
-                        <p className="mt-1 text-amber-800">
-                          Their details will be taken off this booking. If you
-                          add the guest back during this visit, we&apos;ll
-                          restore what you entered.
-                        </p>
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={() => applyGuests(pendingRemoval)}
-                            className="rounded-lg bg-[#000615] px-4 py-2 font-bold text-white"
-                          >
-                            Remove guest
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setPendingRemoval(null)}
-                            className="rounded-lg border border-amber-300 bg-white px-4 py-2 font-bold text-amber-900"
-                          >
-                            Keep guest
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {guestsPending && !quoteQuery.isError && (
-                      <p
-                        role="status"
-                        className="flex items-center gap-2 border-t border-slate-100 px-4 py-2.5 text-[11px] font-semibold text-slate-600"
-                      >
-                        <span className="h-3 w-3 animate-spin rounded-full border-2 border-slate-400 border-t-transparent" />
-                        Updating your stay…
-                      </p>
-                    )}
-
-                    {quoteQuery.isError &&
-                      sameGuests(guests, committedGuests) && (
-                        <div
-                          role="alert"
-                          className="m-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs"
-                        >
-                          <p className="font-bold text-rose-900">
-                            {quoteQuery.error instanceof Error &&
-                            quoteQuery.error.message
-                              ? quoteQuery.error.message
-                              : "We couldn't confirm this stay for your guests."}
-                          </p>
-                          <div className="mt-3 flex flex-wrap gap-2">
-                            {lastGoodGuests &&
-                              !sameGuests(lastGoodGuests, committedGuests) && (
-                                <button
-                                  type="button"
-                                  onClick={restoreGuests}
-                                  className="rounded-lg bg-[#000615] px-4 py-2 font-bold text-white"
-                                >
-                                  Go back to {guestSummary(lastGoodGuests)}
-                                </button>
-                              )}
-                            <Link
-                              href={hotelHref}
-                              className="rounded-lg border border-rose-300 bg-white px-4 py-2 font-bold text-rose-900"
-                            >
-                              Choose another room
-                            </Link>
-                          </div>
-                        </div>
-                      )}
-                  </div>
-
-                  {/* Booking For Someone Else Toggle Row */}
-                  <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-[#f7f8ff] p-4">
-                    <input
-                      type="checkbox"
-                      checked={bookingForSomeoneElse}
-                      onChange={(event) =>
-                        setBookingForSomeoneElse(event.target.checked)
-                      }
-                      className="mt-0.5 h-4 w-4 accent-[#000615]"
-                    />
-                    <div className="flex items-center gap-3">
-                      <div>
-                        <p className="text-sm font-bold text-[#000615]">
-                          I am booking for someone else
-                        </p>
-                        <p className="mt-0.5 text-xs text-slate-500">
-                          Booking voucher and receipt will go to you; the
-                          staying guest will check in.
-                        </p>
-                      </div>
-                    </div>
-                  </label>
-
-                  {/* Booking Contact Details (if booking for someone else) */}
-                  {bookingForSomeoneElse && (
-                    <div className="rounded-2xl border border-blue-100 bg-blue-50/40 p-6 space-y-4">
-                      <div>
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-[#000615] flex items-center gap-2">
-                          <User className="h-4 w-4 text-blue-600" />
-                          Booking Contact Details (You)
-                        </h3>
-                        <p className="mt-0.5 text-xs text-slate-500">
-                          We will send the voucher and payment invoice to this
-                          contact.
-                        </p>
-                      </div>
-
-                      <div className="grid gap-5 sm:grid-cols-3 pt-1">
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                            Your Full Name{" "}
-                            <span className="text-rose-500">*</span>
-                          </label>
-                          <input
-                            value={bookingContactName}
-                            onChange={(e) =>
-                              setBookingContactName(e.target.value)
-                            }
-                            placeholder="Your Name"
-                            className={`w-full rounded-xl border bg-white px-4 py-3 text-sm outline-none transition focus:border-[#000615] focus:ring-2 focus:ring-[#000615]/5 ${
-                              hasAttemptedSubmit && bookingContactError
-                                ? "border-rose-400 bg-rose-50/20 hk-input-error"
-                                : "border-slate-200"
-                            }`}
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                            Email Address{" "}
-                            <span className="text-rose-500">*</span>
-                          </label>
-                          <input
-                            type="email"
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                            placeholder="you@example.com"
-                            className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-[#000615] focus:ring-2 focus:ring-[#000615]/5"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                            Mobile Number{" "}
-                            <span className="text-rose-500">*</span>
-                          </label>
-                          <input
-                            type="tel"
-                            value={phone}
-                            onChange={(e) => setPhone(e.target.value)}
-                            placeholder="9876543210"
-                            className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-[#000615] focus:ring-2 focus:ring-[#000615]/5"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Individual Guests */}
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    {activeNames.map((name, index) => {
-                      const isNameInvalid =
-                        hasAttemptedSubmit && nameErrors[index];
-                      const aadhaarValue = aadhaarNumbers[index] ?? "";
-                      const isAadhaarInvalid =
-                        hasAttemptedSubmit && aadhaarErrors[index];
-                      const isAadhaarComplete =
-                        normalizeAadhaar(aadhaarValue).length === 12;
-
-                      return (
-                        <div key={index} className="space-y-4">
-                          <div className="space-y-4">
-                            {/* Full Name */}
-                            <div>
-                              <label className="block text-xs font-bold uppercase tracking-wider text-[#44474d] mb-1.5">
-                                Adult guest {index + 1}{" "}
-                                <span className="text-rose-500">*</span>
-                              </label>
-                              <div className="relative flex items-center">
-                                <User className="absolute left-4 h-4 w-4 text-slate-400 pointer-events-none" />
-                                <input
-                                  aria-label={`Adult guest ${index + 1} full name`}
-                                  value={name}
-                                  onChange={(event) =>
-                                    setNames((curr) =>
-                                      curr.map((item, pos) =>
-                                        pos === index
-                                          ? event.target.value
-                                          : item,
-                                      ),
-                                    )
-                                  }
-                                  placeholder={
-                                    index === 0
-                                      ? "Full name as on ID"
-                                      : `Guest ${index + 1} full name`
-                                  }
-                                  className={`w-full rounded-xl border bg-white pl-11 pr-4 py-3 text-sm text-[#141b2b] outline-none transition focus:border-[#000615] focus:ring-2 focus:ring-[#000615]/10 placeholder:text-slate-400 ${
-                                    isNameInvalid
-                                      ? "border-rose-400 bg-rose-50/20 hk-input-error"
-                                      : "border-[#c4c6ce]/40 hover:border-slate-300"
-                                  }`}
-                                />
-                              </div>
-                              {isNameInvalid && (
-                                <p className="mt-1.5 text-xs font-medium text-rose-600">
-                                  Please enter full name (at least 2 letters)
-                                </p>
-                              )}
-                            </div>
-
-                            {/* Aadhaar / Government ID */}
-                            <div>
-                              <div className="flex items-center justify-between mb-2">
-                                <label
-                                  htmlFor={`aadhaar-${index}`}
-                                  className="block text-xs font-bold text-slate-700"
-                                >
-                                  Aadhaar Number{" "}
-                                  <span className="text-rose-500">*</span>
-                                </label>
-                                {isAadhaarComplete && (
-                                  <span className="text-[11px] font-semibold text-[#0b1f3a] flex items-center gap-1">
-                                    <Check className="h-3.5 w-3.5 text-[#b48a3c]" />{" "}
-                                    12 digits
-                                  </span>
-                                )}
-                              </div>
-                              <div className="relative flex items-center">
-                                <ShieldCheck className="absolute left-4 h-4 w-4 text-slate-400 pointer-events-none" />
-                                <input
-                                  id={`aadhaar-${index}`}
-                                  type={
-                                    visibleAadhaar[index] ? "text" : "password"
-                                  }
-                                  inputMode="numeric"
-                                  autoComplete="off"
-                                  value={aadhaarValue}
-                                  onChange={(event) =>
-                                    setAadhaarNumbers((curr) =>
-                                      curr.map((item, pos) =>
-                                        pos === index
-                                          ? formatAadhaar(event.target.value)
-                                          : item,
-                                      ),
-                                    )
-                                  }
-                                  placeholder="XXXX XXXX XXXX"
-                                  className={`w-full rounded-xl border bg-white pl-11 pr-16 py-3 text-sm tracking-wider font-mono text-[#141b2b] outline-none transition placeholder:tracking-normal placeholder:font-sans placeholder:text-slate-400 focus:border-[#000615] focus:ring-2 focus:ring-[#000615]/10 ${
-                                    isAadhaarInvalid
-                                      ? "border-rose-400 bg-rose-50/20 hk-input-error"
-                                      : "border-[#c4c6ce]/40 hover:border-slate-300"
-                                  }`}
-                                />
-                                <button
-                                  type="button"
-                                  aria-label={`${visibleAadhaar[index] ? "Hide" : "Show"} Aadhaar`}
-                                  onClick={() =>
-                                    setVisibleAadhaar((curr) => ({
-                                      ...curr,
-                                      [index]: !curr[index],
-                                    }))
-                                  }
-                                  className="absolute right-2 rounded-lg px-2 py-2 text-xs font-semibold text-[#000615] hover:bg-slate-100 transition"
-                                >
-                                  {visibleAadhaar[index] ? "Hide" : "Show"}
-                                </button>
-                              </div>
-                              {isAadhaarInvalid && (
-                                <p className="mt-1.5 text-xs font-medium text-rose-600">
-                                  Enter a valid 12-digit Aadhaar number
-                                </p>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="flex items-center gap-2.5 text-xs text-slate-400 pt-3 border-t border-[#c4c6ce]/30">
-                    <Lock className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                    <span>
-                      Your Aadhaar is processed securely with 256-bit
-                      encryption. Only the last 4 digits are retained on the
-                      booking voucher for validation at check-in.
-                    </span>
-                  </div>
-                </div>
-
-                {/* CARD 2: Contact Information (when not booking for someone else) */}
-                {!bookingForSomeoneElse && (
-                  <div className="rounded-2xl border border-[#c4c6ce]/40 bg-white p-6 sm:p-7 shadow-[0_4px_20px_rgba(11,31,58,0.04)] space-y-7">
-                    <div className="border-b border-[#c4c6ce]/30 pb-5">
-                      <h2 className="text-lg font-bold text-[#000615] flex items-center gap-2.5">
-                        <Mail className="h-5 w-5 text-[#000615]" />
-                        Contact Information
-                      </h2>
-                      <p className="mt-1 text-xs sm:text-sm text-slate-500">
-                        Use these details to contact you about your booking.
-                      </p>
-                    </div>
-
-                    <div className="grid gap-6 sm:grid-cols-2 pt-1">
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-2">
-                          Email Address <span className="text-rose-500">*</span>
-                        </label>
-                        <div className="relative flex items-center">
-                          <Mail className="absolute left-4 h-4 w-4 text-slate-400 pointer-events-none" />
-                          <input
-                            type="email"
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                            placeholder="you@example.com"
-                            className={`w-full rounded-xl border bg-white pl-11 pr-4 py-3 text-sm text-[#141b2b] outline-none transition focus:border-[#000615] focus:ring-2 focus:ring-[#000615]/10 placeholder:text-slate-400 ${
-                              hasAttemptedSubmit && emailError
-                                ? "border-rose-400 bg-rose-50/20 hk-input-error"
-                                : "border-[#c4c6ce]/40 hover:border-slate-300"
-                            }`}
-                          />
-                        </div>
-                        <p className="mt-2 text-xs text-slate-400">
-                          Booking voucher and receipt will be delivered to this
-                          address.
-                        </p>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-2">
-                          Mobile Number <span className="text-rose-500">*</span>
-                        </label>
-                        <div className="flex items-center rounded-xl border border-[#c4c6ce]/40 bg-white overflow-hidden transition hover:border-slate-300 focus-within:border-[#000615] focus-within:ring-4 focus-within:ring-blue-500/10">
-                          <span className="flex items-center gap-1.5 bg-slate-50 border-r border-slate-200 px-3.5 py-3.5 text-xs font-bold text-slate-600 select-none">
-                            <span>🇮🇳</span> +91
-                          </span>
-                          <input
-                            type="tel"
-                            value={phone}
-                            onChange={(e) => setPhone(e.target.value)}
-                            placeholder="9876543210"
-                            className={`w-full bg-white px-4 py-3 text-sm text-[#141b2b] outline-none placeholder:text-slate-400 ${
-                              hasAttemptedSubmit && phoneError
-                                ? "hk-input-error"
-                                : ""
-                            }`}
-                          />
-                        </div>
-                        <p className="mt-2 text-xs text-slate-400">
-                          For check-in alerts and hotel property directions.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                <div>
-                  {/* Collapsible Corporate & GST Billing Details */}
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => setShowGstForm(!showGstForm)}
-                      className="flex w-full items-center justify-between rounded-2xl border border-[var(--hk-border)] bg-white p-5 text-left transition hover:bg-slate-100/70"
-                    >
-                      <div className="flex items-center gap-3.5">
-                        <div className="grid h-10 w-10 place-items-center rounded-xl bg-white border border-slate-200 text-[#000615] shadow-xs">
-                          <Building2 className="h-5 w-5" />
-                        </div>
-                        <div>
-                          <p className="text-sm font-bold text-[#000615]">
-                            Corporate &amp; GST Billing Details{" "}
-                            <span className="font-normal text-slate-400">
-                              (Optional)
-                            </span>
-                          </p>
-                          <p className="mt-0.5 text-xs text-slate-500">
-                            Add GSTIN if you need an official business tax
-                            invoice for your company.
-                          </p>
-                        </div>
-                      </div>
-                      <ChevronDown
-                        className={`h-4.5 w-4.5 text-slate-400 transition-transform duration-200 ${
-                          showGstForm ? "rotate-180" : ""
-                        }`}
-                      />
-                    </button>
-
-                    {showGstForm && (
-                      <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-6 space-y-5 animate-in fade-in duration-150">
-                        <div className="grid gap-5 sm:grid-cols-2">
-                          <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                              Registered Company Name
-                            </label>
-                            <input
-                              value={companyName}
-                              onChange={(e) => setCompanyName(e.target.value)}
-                              placeholder="e.g. Acme Technologies Pvt Ltd"
-                              className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-[#000615]"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                              GST / Tax ID Number
-                            </label>
-                            <input
-                              value={taxId}
-                              onChange={(e) =>
-                                setTaxId(e.target.value.toUpperCase())
-                              }
-                              placeholder="22AAAAA0000A1Z5"
-                              className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none uppercase font-mono focus:border-[#000615]"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="grid gap-5 sm:grid-cols-2 pt-3 border-t border-[#c4c6ce]/30">
-                          <div>
-                            <label className="block text-xs font-bold text-slate-600 mb-1.5">
-                              Billing Address Line
-                            </label>
-                            <input
-                              value={billingAddress.line1}
-                              onChange={(e) =>
-                                setBillingAddress((c) => ({
-                                  ...c,
-                                  line1: e.target.value,
-                                }))
-                              }
-                              placeholder="Street / Office Address"
-                              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#000615]"
-                            />
-                          </div>
-                          <div className="grid grid-cols-3 gap-2.5">
-                            <div>
-                              <label className="block text-xs font-bold text-slate-600 mb-1.5">
-                                City
-                              </label>
-                              <input
-                                value={billingAddress.city}
-                                onChange={(e) =>
-                                  setBillingAddress((c) => ({
-                                    ...c,
-                                    city: e.target.value,
-                                  }))
-                                }
-                                placeholder="City"
-                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#000615]"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-xs font-bold text-slate-600 mb-1.5">
-                                State
-                              </label>
-                              <input
-                                value={billingAddress.state}
-                                onChange={(e) =>
-                                  setBillingAddress((c) => ({
-                                    ...c,
-                                    state: e.target.value,
-                                  }))
-                                }
-                                placeholder="State"
-                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#000615]"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-xs font-bold text-slate-600 mb-1.5">
-                                PIN
-                              </label>
-                              <input
-                                value={billingAddress.postalCode}
-                                onChange={(e) =>
-                                  setBillingAddress((c) => ({
-                                    ...c,
-                                    postalCode: e.target.value,
-                                  }))
-                                }
-                                placeholder="PIN"
-                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#000615]"
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </>
+              <GuestDetailsStep
+                preferences={preferences}
+                setPreferences={setPreferences}
+                guestsLocked={guestsLocked}
+                authLoading={loading}
+                isSignedIn={Boolean(appUser)}
+                onOpenLogin={() => setLogin(true)}
+                bookingForSomeoneElse={bookingForSomeoneElse}
+                onToggleBookingForSomeoneElse={handleToggleBookingForSomeoneElse}
+                guestPanelOpen={guestPanelOpen}
+                setGuestPanelOpen={setGuestPanelOpen}
+                guests={guests}
+                committedGuests={committedGuests}
+                limits={limits}
+                childrenAllowed={childrenAllowed}
+                capacity={capacity}
+                requestGuests={requestGuests}
+                pendingRemoval={pendingRemoval}
+                setPendingRemoval={setPendingRemoval}
+                applyGuests={applyGuests}
+                guestsPending={guestsPending}
+                quoteError={quoteQuery.isError ? (quoteQuery.error instanceof Error ? quoteQuery.error.message : "We could not confirm this stay for your guests.") : null}
+                lastGoodGuests={lastGoodGuests}
+                restoreGuests={restoreGuests}
+                hotelHref={hotelHref}
+                activeNames={activeNames}
+                names={names}
+                setNames={setNames}
+                aadhaarNumbers={aadhaarNumbers}
+                setAadhaarNumbers={setAadhaarNumbers}
+                visibleAadhaar={visibleAadhaar}
+                setVisibleAadhaar={setVisibleAadhaar}
+                nameErrors={nameErrors}
+                aadhaarErrors={aadhaarErrors}
+                hasAttemptedSubmit={hasAttemptedSubmit}
+                bookingContactName={bookingContactName}
+                setBookingContactName={setBookingContactName}
+                bookingContactError={bookingContactError}
+                email={email}
+                setEmail={setEmail}
+                emailError={emailError}
+                phone={phone}
+                setPhone={setPhone}
+                phoneError={phoneError}
+                showGstForm={showGstForm}
+                setShowGstForm={setShowGstForm}
+                companyName={companyName}
+                setCompanyName={setCompanyName}
+                taxId={taxId}
+                setTaxId={setTaxId}
+                billingAddress={billingAddress}
+                setBillingAddress={setBillingAddress}
+                gstError={gstError}
+                onSubmitForm={() => goToStep("extras")}
+              />
             )}
             {step === "extras" && (
               <>
@@ -1730,6 +1071,8 @@ export function BookingCheckout({
                   </summary>
                   {/* Preset Pills */}
                   <textarea
+                    id="special-requests-note"
+                    name="specialRequest"
                     value={request}
                     onChange={(e) => setRequest(e.target.value)}
                     rows={3}
@@ -1760,22 +1103,19 @@ export function BookingCheckout({
                   billing={taxId ? `${companyName} · ${taxId}` : null}
                   onEdit={goToStep}
                   locked={guestsLocked}
-                  propertyName={initialDisplay?.propertyName ?? "Your hotel"}
-                  roomName={initialDisplay?.roomType.name ?? "Your room"}
-                  propertyCoverImageUrl={
-                    initialDisplay?.propertyCoverImageUrl ?? null
-                  }
-                  stayLabel={`${initialDisplay ? shortDate(initialDisplay.checkIn) : ""} · ${initialDisplay?.arrivalTime ?? ""} → ${initialDisplay ? shortDate(initialDisplay.checkOut) : ""} · ${initialDisplay?.departureTime ?? ""} · ${guests.adults + guests.children + guests.infants} guests`}
+                  propertyName={initialDisplay.propertyName}
+                  roomName={initialDisplay.roomType.name}
+                  propertyCoverImageUrl={initialDisplay.propertyCoverImageUrl}
+                  stayLabel={`${staySchedule} · ${stayGuestText}`}
+                  staySchedule={staySchedule}
+                  stayGuestSummary={stayGuestText}
                   amenities={[
                     ...(quote?.includedAmenities.roomAmenities ?? []),
                     ...(quote?.includedAmenities.propertyAmenities ?? []),
                     ...(quote?.includedAmenities.rateInclusions ?? []),
                   ].map((a) => a.label)}
-                  cancellation={
-                    quote?.cancellationPolicy
-                      ? `${quote.cancellationPolicy.name}: ${cancellationPolicyText(quote.cancellationPolicy, quote.currency, quote.startAt, quote.timezone)}`
-                      : "This booking and its paid extras are non-refundable on customer cancellation."
-                  }
+                  cancellationTitle={policyDisplay.title}
+                  cancellation={policyDisplay.text}
                   rules={
                     initialDisplay?.propertyRules ? (
                       <GuestRules property={initialDisplay.propertyRules} />
@@ -1834,6 +1174,8 @@ export function BookingCheckout({
                     >
                       <div className="relative mt-0.5 shrink-0">
                         <input
+                          id="checkout-terms-checkbox"
+                          name="termsAccepted"
                           type="checkbox"
                           checked={termsAccepted}
                           onChange={(e) => setTermsAccepted(e.target.checked)}
@@ -1860,7 +1202,15 @@ export function BookingCheckout({
                           target="_blank"
                           className="font-bold text-[#0b1f3a] underline hover:text-[#b48a3c]"
                         >
-                          Terms of Service and Privacy Policy
+                          Terms of Service
+                        </Link>{" "}
+                        and{" "}
+                        <Link
+                          href="/privacy-policy"
+                          target="_blank"
+                          className="font-bold text-[#0b1f3a] underline hover:text-[#b48a3c]"
+                        >
+                          Privacy Policy
                         </Link>{" "}
                         and acknowledge the property cancellation policy.
                       </span>
@@ -1878,6 +1228,8 @@ export function BookingCheckout({
                     >
                       <div className="relative mt-0.5 shrink-0">
                         <input
+                          id="checkout-rules-checkbox"
+                          name="rulesAccepted"
                           type="checkbox"
                           checked={rulesAccepted}
                           onChange={(e) => setRulesAccepted(e.target.checked)}
@@ -1961,6 +1313,7 @@ export function BookingCheckout({
               (sum, selection) => sum + selection.quantity,
               0,
             )}
+            unlistedCount={unlistedRequests.length}
             onSubmit={() =>
               step === "details"
                 ? goToStep("extras")
@@ -1976,373 +1329,9 @@ export function BookingCheckout({
         </div>
       </div>
 
+      <SiteFooter />
       <LoginModal isOpen={login} onClose={() => setLogin(false)} />
     </main>
   );
 }
 
-function PriceBreakdown({ quote }: { quote: Quote }) {
-  return (
-    <div className="space-y-3 text-sm text-[var(--hk-muted)]">
-      <div className="flex justify-between gap-3">
-        <span>Room charges</span>
-        <span className="font-medium text-[var(--hk-navy)]">
-          {money(quote.subtotalPaise, quote.currency)}
-        </span>
-      </div>
-      <div className="flex justify-between gap-3">
-        <span>Room GST</span>
-        <span>{money(quote.taxPaise, quote.currency)}</span>
-      </div>
-      {quote.customerFeePaise > 0 && (
-        <div className="flex justify-between gap-3">
-          <span>Helpkey service fee</span>
-          <span>{money(quote.customerFeePaise, quote.currency)}</span>
-        </div>
-      )}
-      <div className="flex justify-between gap-3">
-        <span>Stay additions</span>
-        <span>
-          {quote.extrasTotalPaise
-            ? money(quote.extrasTotalPaise, quote.currency)
-            : quote.customizations.some((r) => r.settlement === "pending_hotel")
-              ? "Pending requests"
-              : "Free"}
-        </span>
-      </div>
-      {quote.customizations.some((r) => r.settlement === "pending_hotel") && (
-        <p className="text-xs">
-          Pending extras are not charged at checkout. After hotel approval,
-          review and accept any final price, then pay separately from your
-          booking. Free extras require no payment.
-        </p>
-      )}
-      <div className="flex items-center justify-between gap-3 border-t border-[var(--hk-border)] pt-4 font-bold text-[var(--hk-navy)]">
-        <span>Booking total</span>
-        <span className="text-xl">
-          {money(quote.totalPaise, quote.currency)}
-        </span>
-      </div>
-      <p className="text-xs">Includes all applicable taxes and charges.</p>
-      <div className="flex justify-between rounded-xl bg-[var(--hk-surface-soft)] px-3 py-3 font-semibold text-[var(--hk-navy)]">
-        <span>Pay now</span>
-        <span>{money(quote.payableNowPaise, quote.currency)}</span>
-      </div>
-      {quote.balanceDuePaise > 0 && (
-        <div className="flex justify-between gap-3 text-xs">
-          <span>Pay at property</span>
-          <span className="font-semibold text-[var(--hk-navy)]">
-            {money(quote.balanceDuePaise, quote.currency)}
-          </span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function BookingSummary({
-  display,
-  quote,
-  busy,
-  appUserReady,
-  guestCount,
-  updating,
-  onSubmit,
-  quoteError,
-  onRetry,
-  actionLabel,
-  actionBlocked,
-  selectedCount,
-  step,
-  onSkipExtras,
-}: {
-  display: CheckoutDisplay | null;
-  quote: Quote | null;
-  busy: boolean;
-  appUserReady: boolean;
-  guestCount: number;
-  updating: boolean;
-  onSubmit: () => void;
-  quoteError: string;
-  onRetry: () => void;
-  actionLabel?: string;
-  actionBlocked: boolean;
-  selectedCount: number;
-  step?: CheckoutStep;
-  onSkipExtras?: () => void;
-}) {
-  const cta =
-    actionLabel ??
-    (!appUserReady
-      ? "Sign in to confirm"
-      : quote?.ratePlan.paymentMode === "pay_at_property"
-        ? "Confirm & pay at property"
-        : `Pay ${money(quote?.payableNowPaise ?? 0, quote?.currency)} & confirm`);
-  const disabled = busy || !quote || updating || actionBlocked;
-  const buttonText = busy
-    ? "Securing reservation…"
-    : updating
-      ? "Updating your stay…"
-      : quoteError
-        ? "Refresh price to continue"
-        : cta;
-
-  const stayNights = quote?.nights ?? display?.nights ?? 1;
-  const stayDates = display
-    ? `${shortDate(display.checkIn)}–${shortDate(display.checkOut)}`
-    : "";
-
-  return (
-    <>
-      <aside
-        aria-label="Booking summary"
-        className="hidden self-start lg:sticky lg:top-24 lg:col-span-4 lg:block"
-      >
-        <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm">
-          {/* 1. Hotel Header */}
-          <div className="flex items-center gap-3.5 border-b border-slate-100 p-5">
-            <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-slate-100">
-              {display?.propertyCoverImageUrl ? (
-                <PublicMediaImage
-                  src={display.propertyCoverImageUrl}
-                  alt=""
-                  sizes="64px"
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <div className="grid h-full w-full place-items-center text-slate-400">
-                  <BedDouble className="h-6 w-6" />
-                </div>
-              )}
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-base font-bold text-[#000615] leading-snug truncate">
-                {display?.propertyName ?? "Your hotel"}
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500 truncate">
-                {display?.roomType.name ?? "Room"}
-                {display?.propertyCity ? ` · ${display.propertyCity}` : ""}
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                {stayDates ? `${stayDates} · ` : ""}
-                {quote?.bookingMode === "hourly"
-                  ? `${quote.durationMinutes / 60}h stay`
-                  : `${stayNights} ${stayNights === 1 ? "night" : "nights"}`}{" "}
-                · {guestCount} {guestCount === 1 ? "guest" : "guests"}
-              </p>
-            </div>
-          </div>
-
-          {/* 2. Visual Selected Extras (Direct Feedback) */}
-          {quote && Boolean(quote.customizations.length) && (
-            <div className="border-b border-slate-100 p-5">
-              <h3 className="mb-3 text-sm font-bold text-[#000615]">
-                Your selected extras
-              </h3>
-              <div className="space-y-3">
-                {quote.customizations.map((r) => {
-                  const isApproval =
-                    r.settlement === "pending_hotel" || r.priceOnRequest;
-                  return (
-                    <div key={r.id} className="flex items-center gap-3">
-                      <img
-                        src={getOfferingImageUrl(r)}
-                        alt={r.name}
-                        className="h-11 w-11 shrink-0 rounded-lg object-cover bg-slate-100"
-                        loading="lazy"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs font-semibold text-[#000615] truncate">
-                          {r.name}
-                          {r.variantName ? ` · ${r.variantName}` : ""} ×{" "}
-                          {r.quantity}
-                        </p>
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium mt-0.5 ${
-                            isApproval
-                              ? "bg-amber-50 text-amber-800"
-                              : "bg-[#fbf7ee] text-[#785d1c] border border-[#e8d9b5]"
-                          }`}
-                        >
-                          {isApproval ? (
-                            <>
-                              <Clock className="h-2.5 w-2.5" />
-                              Awaiting hotel confirmation
-                            </>
-                          ) : (
-                            <>
-                              <Check className="h-2.5 w-2.5" />
-                              Confirmed
-                            </>
-                          )}
-                        </span>
-                      </div>
-                      <span className="shrink-0 text-xs font-bold text-[#000615]">
-                        {r.source === "unlisted" || r.priceOnRequest
-                          ? "Quote"
-                          : r.totalPaise
-                            ? money(r.totalPaise, quote.currency)
-                            : "Free"}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* 3. Price Breakdown */}
-          <div className="p-5">
-            {step !== "extras" && (
-              <h3 className="mb-3 text-sm font-bold text-[#000615]">
-                Your booking summary
-              </h3>
-            )}
-
-            {quote ? (
-              <div className="space-y-2.5 text-xs sm:text-sm text-slate-600">
-                <div className="flex justify-between gap-3">
-                  <span>Room charges</span>
-                  <span className="font-semibold text-[#000615]">
-                    {money(quote.subtotalPaise, quote.currency)}
-                  </span>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <span>Room GST</span>
-                  <span className="font-semibold text-[#000615]">
-                    {money(quote.taxPaise, quote.currency)}
-                  </span>
-                </div>
-                {Boolean(quote.extrasTotalPaise) && (
-                  <div className="flex justify-between gap-3">
-                    <span>Confirmed extras</span>
-                    <span className="font-semibold text-[#000615]">
-                      {money(quote.extrasTotalPaise, quote.currency)}
-                    </span>
-                  </div>
-                )}
-                {quote.customerFeePaise > 0 && (
-                  <div className="flex justify-between gap-3">
-                    <span>Helpkey service fee</span>
-                    <span>{money(quote.customerFeePaise, quote.currency)}</span>
-                  </div>
-                )}
-
-                <div className="flex justify-between gap-3 border-t border-slate-100 pt-3 font-semibold text-[#000615]">
-                  <span>Booking total</span>
-                  <span>{money(quote.totalPaise, quote.currency)}</span>
-                </div>
-
-                {/* Highlighted Pay Now Bar */}
-                <div className="mt-3 flex items-center justify-between rounded-xl bg-[#fbf7ee] px-4 py-3 font-bold text-[#000615]">
-                  <span className="text-sm">Pay now</span>
-                  <span className="text-lg">
-                    {money(quote.payableNowPaise, quote.currency)}
-                  </span>
-                </div>
-
-                {quote.balanceDuePaise > 0 && (
-                  <div className="flex justify-between text-xs text-slate-500 pt-1">
-                    <span>Pay at property</span>
-                    <span className="font-semibold text-[#000615]">
-                      {money(quote.balanceDuePaise, quote.currency)}
-                    </span>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <p role="status" className="text-sm text-slate-500">
-                Preparing your price…
-              </p>
-            )}
-
-            {quote?.cancellationPolicy && (
-              <details className="mt-3 text-xs text-slate-500 border-t border-slate-100 pt-2">
-                <summary className="min-h-8 cursor-pointer py-1 font-medium text-[#000615]">
-                  {quote.cancellationPolicy.name} cancellation
-                </summary>
-                <p className="mt-1 leading-5">
-                  {cancellationPolicyText(quote.cancellationPolicy, quote.currency, quote.startAt, quote.timezone)}
-                </p>
-              </details>
-            )}
-
-            {quoteError && (
-              <div
-                role="alert"
-                className="mt-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-900"
-              >
-                {quoteError}
-                <button
-                  type="button"
-                  onClick={onRetry}
-                  className="block min-h-8 font-semibold underline mt-1"
-                >
-                  Refresh price
-                </button>
-              </div>
-            )}
-
-            {/* Primary Action CTA */}
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={onSubmit}
-              className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#000615] px-4 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50"
-            >
-              <span>{buttonText}</span>
-              <ArrowRight className="h-4 w-4 shrink-0" />
-            </button>
-
-            {/* Secondary Exit Link (Continue without extras) */}
-            {step === "extras" && onSkipExtras && (
-              <button
-                type="button"
-                onClick={onSkipExtras}
-                className="mt-2.5 w-full text-center text-xs font-semibold text-slate-600 underline hover:text-[#000615] py-1 transition"
-              >
-                Continue without extras
-              </button>
-            )}
-
-            <p className="mt-3 flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
-              <Lock className="h-3 w-3" />
-              Secure booking · Your details are safe with Helpkey.
-            </p>
-          </div>
-        </div>
-      </aside>
-
-      {/* Mobile Bottom Fixed Bar */}
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] shadow-lg lg:hidden">
-        <div className="mx-auto flex max-w-2xl items-center gap-3">
-          <div className="min-w-0 flex-1">
-            <p className="text-[10px] font-medium text-slate-500">
-              Pay now
-              {selectedCount
-                ? ` · ${selectedCount} ${selectedCount === 1 ? "addition" : "additions"}`
-                : ""}
-            </p>
-            <p className="text-lg font-extrabold text-[#000615]">
-              {money(quote?.payableNowPaise ?? 0, quote?.currency)}
-            </p>
-            {quote && quote.balanceDuePaise > 0 && (
-              <p className="text-[10px] text-slate-500">
-                {money(quote.balanceDuePaise, quote.currency)} at property
-              </p>
-            )}
-          </div>
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={onSubmit}
-            className="min-h-12 max-w-[65%] rounded-xl bg-[#000615] px-4 py-3 text-xs font-semibold text-white disabled:opacity-50 flex items-center gap-1.5 justify-center"
-          >
-            <span>{buttonText}</span>
-            <ArrowRight className="h-3.5 w-3.5 shrink-0" />
-          </button>
-        </div>
-      </div>
-    </>
-  );
-}

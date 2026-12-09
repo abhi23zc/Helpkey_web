@@ -39,6 +39,7 @@ export function UnlistedRequestForm({
           <label className="block text-xs text-slate-600">
             Item or service *
             <input
+              name="unlistedItemName"
               aria-label="Requested item or service"
               maxLength={120}
               value={name}
@@ -49,6 +50,7 @@ export function UnlistedRequestForm({
           <label className="block text-xs text-slate-600">
             Short note
             <textarea
+              name="unlistedItemNote"
               maxLength={500}
               value={note}
               onChange={(e) => setNote(e.target.value)}
@@ -58,6 +60,7 @@ export function UnlistedRequestForm({
           <label className="block text-xs text-slate-600">
             When needed · hotel time ({timezone}) *
             <input
+              name="unlistedItemWhen"
               type="datetime-local"
               aria-label="Request needed time"
               value={when}
