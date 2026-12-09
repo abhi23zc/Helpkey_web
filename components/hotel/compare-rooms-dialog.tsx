@@ -259,8 +259,11 @@ export function CompareRoomsDialog({
               const rate = activeRates.get(room.id);
               const choice = rate ? `${room.id}:${rate.id}` : "";
               const isSelected = Boolean(choice) && selectedChoice === choice;
-              const price = rate
+              const totalPrice = rate
                 ? (rate.totalPaise ?? rate.basePricePaise)
+                : null;
+              const displayPrice = rate
+                ? (rate.subtotalPaise ?? rate.totalPaise ?? rate.basePricePaise)
                 : null;
               const fees =
                 rate && rate.totalPaise != null
@@ -268,7 +271,7 @@ export function CompareRoomsDialog({
                   : null;
               const isBestPrice =
                 lowestPrice !== null &&
-                price === lowestPrice &&
+                totalPrice === lowestPrice &&
                 !pricesUnavailable;
               const pricePeriod =
                 bookingMode === "hourly"
@@ -395,14 +398,14 @@ export function CompareRoomsDialog({
                           {from && "From "}
                           {pricesUnavailable
                             ? "—"
-                            : formatMoney(price, currency)}{" "}
+                            : formatMoney(displayPrice, currency)}{" "}
                           <span className="text-xs font-normal text-slate-400">
                             {pricePeriod}
                           </span>
                         </p>
                         <p className="mt-1 text-[11px] text-slate-500">
-                          {!pricesUnavailable && rate?.subtotalPaise != null
-                            ? `${formatMoney(rate.subtotalPaise, currency)} room + ${formatMoney(fees, currency)} taxes & fees`
+                          {!pricesUnavailable && totalPrice != null && fees != null
+                            ? `+${formatMoney(fees, currency)} taxes & fees · Total ${formatMoney(totalPrice, currency)}`
                             : rate
                               ? paymentModeLabel(rate.paymentMode)
                               : ""}

@@ -29,6 +29,7 @@ export function RoomCard({
   selectedChoice = "",
   onSelectRate,
   price,
+  feesPaise = null,
   currency,
   timezone = "Asia/Kolkata",
   image,
@@ -61,6 +62,7 @@ export function RoomCard({
   selectedChoice?: string;
   onSelectRate?: (rateId: string) => void;
   price: number | null;
+  feesPaise?: number | null;
   currency: string;
   timezone?: string;
   image: string | null;
@@ -351,7 +353,9 @@ export function RoomCard({
                         <span className="shrink-0 text-xs font-extrabold text-[var(--hk-navy)]">
                           {from && "From "}
                           {formatMoney(
-                            rate.totalPaise ?? rate.basePricePaise,
+                            rate.subtotalPaise ??
+                              rate.totalPaise ??
+                              rate.basePricePaise,
                             currency,
                           )}
                         </span>
@@ -379,6 +383,9 @@ export function RoomCard({
             )}{" "}
             <span className="text-xs font-normal text-slate-400">
               {priceLabel}
+              {!checking && feesPaise != null && feesPaise > 0
+                ? ` · +${formatMoney(feesPaise, currency)} taxes & fees`
+                : ""}
             </span>
           </p>
           {cancellation ? (

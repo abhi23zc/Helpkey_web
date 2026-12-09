@@ -729,7 +729,15 @@ export function LiveHotelDetail({ slug }: { slug: string }) {
                       price={
                         pricesUnavailable
                           ? null
-                          : (cheapest.totalPaise ?? cheapest.basePricePaise)
+                          : (cheapest.subtotalPaise ??
+                            cheapest.totalPaise ??
+                            cheapest.basePricePaise)
+                      }
+                      feesPaise={
+                        pricesUnavailable || cheapest.totalPaise == null
+                          ? null
+                          : (cheapest.taxPaise ?? 0) +
+                            (cheapest.customerFeePaise ?? 0)
                       }
                       checking={checking}
                       disabled={pricesUnavailable}

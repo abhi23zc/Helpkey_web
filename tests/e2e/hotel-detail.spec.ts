@@ -328,7 +328,7 @@ test("rapid guest edits stay responsive and keep the picker open while one reque
 
 test("late availability cannot replace a newer stay and fresh mode caches are reused", async ({ page }) => {
   await fixture(page);
-  await expect(page.locator("#rooms")).toContainText("₹277.52");
+  await expect(page.locator("#rooms")).toContainText("₹246.90");
   const requests: string[] = [];
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
@@ -343,7 +343,7 @@ test("late availability cannot replace a newer stay and fresh mode caches are re
   await expect.poll(() => requests.length).toBe(1);
   await expect(page.getByLabel("Arrival date", { exact: true })).toBeVisible();
   await page.locator("#reserve").getByRole("button", { name: "Overnight stay", exact: true }).click();
-  await expect(page.locator("#rooms")).toContainText("₹277.52");
+  await expect(page.locator("#rooms")).toContainText("₹246.90");
   release();
   await expect(page.locator("#rooms")).not.toContainText("₹999.99");
   await expect(page.locator("#reserve").getByRole("button", { name: "Overnight stay", exact: true })).toHaveAttribute("aria-pressed", "true");
