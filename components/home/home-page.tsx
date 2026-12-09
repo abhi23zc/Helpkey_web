@@ -7,6 +7,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { TravelSearch } from "@/components/search/travel-search";
 import { PublicMediaImage } from "@/components/shared/public-media-image";
 import { SiteHeader } from "@/components/shared/site-header";
+import { SiteFooter } from "@/components/shared/site-footer";
 import { LoginModal } from "../auth/login-modal";
 import { GlobalReachSection } from "./global-reach-map";
 import { DestinationsCarousel } from "./destinations-carousel";
@@ -181,17 +182,6 @@ const collections: Collection[] = [
     image: "/images/luxury-escapes.png",
   },
 ];
-
-const footerColumns = {
-  Company: ["About Us", "Careers", "Press & Media", "Sustainability"],
-  Services: [
-    "Helpkey for Business",
-    "Travel Agents",
-    "Meeting Spaces",
-    "Concierge API",
-  ],
-  Support: ["Help Center", "Contact Us", "Privacy Policy", "Terms of Service"],
-};
 
 export function HomePage() {
   const [isLoginOpen, setIsLoginOpen] = useState(false);
@@ -538,82 +528,6 @@ function StoreButton({
 function NewsletterSection() {
   return (
     <section className="mx-auto mb-16 max-w-[1280px] px-4 sm:px-6 lg:mb-20 lg:px-10"></section>
-  );
-}
-
-function SiteFooter() {
-  return (
-    <footer className="border-t border-[rgba(196,198,206,0.7)] bg-white">
-      <div className="mx-auto grid max-w-[1280px] grid-cols-1 gap-10 px-4 py-14 sm:px-6 md:grid-cols-2 lg:grid-cols-5 lg:px-10">
-        <div className="lg:col-span-2">
-          <Link
-            href="/"
-            className="flex items-center gap-2 text-[21px] font-bold tracking-[-0.03em] text-[var(--hk-navy-strong)]"
-          >
-            <KeyIcon className="h-4 w-4 text-[var(--hk-gold-strong)]" />
-            Helpkey
-          </Link>
-          <p className="mt-6 max-w-[360px] text-[15px] leading-7 text-[var(--hk-muted)]">
-            Premium business travel solutions for the modern executive. Find,
-            book, and manage your corporate stays with ease.
-          </p>
-          <div className="mt-6 flex gap-4">
-            <FooterIconButton icon={ShareIcon} />
-            <FooterIconButton icon={GlobeIcon} />
-            <FooterIconButton icon={BriefcaseIcon} />
-          </div>
-        </div>
-
-        {Object.entries(footerColumns).map(([title, links]) => (
-          <div key={title}>
-            <h4 className="mb-6 text-[16px] font-bold text-[var(--hk-ink)]">
-              {title}
-            </h4>
-            <div className="flex flex-col gap-4">
-              {links.map((link) => (
-                <Link
-                  key={link}
-                  href="/help"
-                  className="text-[14px] text-[var(--hk-muted)] hover:text-[var(--hk-navy-strong)]"
-                >
-                  {link}
-                </Link>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div className="border-t border-[rgba(196,198,206,0.7)] py-6">
-        <div className="mx-auto flex max-w-[1280px] flex-col items-center justify-between gap-4 px-4 sm:px-6 md:flex-row lg:px-10">
-          <p className="text-[12px] text-[var(--hk-muted)]">
-            © 2024 Helpkey International. All rights reserved.
-          </p>
-          <div className="flex gap-6">
-            <Link
-              href="/help"
-              className="text-[12px] text-[var(--hk-muted)] hover:text-[var(--hk-navy-strong)]"
-            >
-              Cookie Settings
-            </Link>
-            <Link
-              href="/help"
-              className="text-[12px] text-[var(--hk-muted)] hover:text-[var(--hk-navy-strong)]"
-            >
-              Site Map
-            </Link>
-          </div>
-        </div>
-      </div>
-    </footer>
-  );
-}
-
-function FooterIconButton({ icon: Icon }: { icon: IconComponent }) {
-  return (
-    <button className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--hk-surface-soft)] text-[var(--hk-navy-strong)] transition-colors hover:bg-[var(--hk-navy-strong)] hover:text-white">
-      <Icon className="h-5 w-5" />
-    </button>
   );
 }
 

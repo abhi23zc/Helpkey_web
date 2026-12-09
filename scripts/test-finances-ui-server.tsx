@@ -337,6 +337,10 @@ async function main() {
     }
     if (reqUrl.pathname === "/api/partner/properties/hotel-1/finances/activity") {
       res.setHeader("Content-Type", "application/json");
+      if (reqUrl.searchParams.get("summary") === "true") {
+        res.end(JSON.stringify({ onlinePaise: 0, hotelPaise: 0, refundsPaise: 0, payoutsPaise: 300000, methods: {} }));
+        return;
+      }
       res.end(JSON.stringify({
         timezone: "Asia/Kolkata",
         items: [

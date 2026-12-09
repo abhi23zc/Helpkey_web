@@ -497,7 +497,7 @@ export function classifyBookingFinance(params: {
     awaitingClearanceAmountPaise =
       actual.pendingOnlinePaise + actual.pendingHotelPaise;
     ownerSummary =
-      "Collections stay pending until guest checkout is completed and reconciled.";
+      "Payout clearance begins after guest checkout is completed and reconciled.";
     pendingReasons = ["Stay checkout has not been completed yet."];
   } else {
     if (

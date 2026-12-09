@@ -25,7 +25,7 @@ export const ownerFinanceCollections = {
   overview: "hotelOwnerFinanceOverviewV1",
 } as const;
 
-export const PROJECTION_VERSION = 2;
+export const PROJECTION_VERSION = 3;
 
 export type OwnerFinanceBookingDoc = ClassifiedBookingFinance & {
   searchTokens: string[];
@@ -492,6 +492,12 @@ export async function syncOwnerActivityForProperty(
     (d) => ({ ...d.data(), id: d.id }) as RecordData,
   );
   const groupedPayments = paymentHistory(journal, bookingDocs, refunds);
+  const collectionPaths = [...new Set(journal.filter((entry) => ["hotel_collection", "hotel_reversal", "capture"].includes(entry.type) && /^(propertyPayments|paymentAttempts)\/[^/]+$/.test(entry.sourcePath)).map((entry) => entry.sourcePath))];
+  const collectionDocs: FirebaseFirestore.DocumentSnapshot[] = [];
+  for (let index = 0; index < collectionPaths.length; index += 100) {
+    collectionDocs.push(...await db.getAll(...collectionPaths.slice(index, index + 100).map((path) => db.doc(path))));
+  }
+  const collectionSources = new Map(collectionDocs.filter((doc) => doc.exists).map((doc) => [doc.ref.path, doc.data()]));
   const correctionByPaymentId = new Map(
     corrections.map((c) => [c.paymentId, c]),
   );
@@ -552,7 +558,8 @@ export async function syncOwnerActivityForProperty(
       (receiptId ? `HKD-${receiptId.slice(0, 16).toUpperCase()}` : null);
     const transactionReference =
       receipt?.transactionReference ?? payout?.payment?.reference ?? null;
-    const paymentMethod = receipt?.method ?? payout?.payment?.method ?? null;
+    const collectionSource = collectionSources.get(sourcePath);
+    const paymentMethod = receipt?.method ?? payout?.payment?.method ?? collectionSource?.method ?? null;
 
     const docId = hash([propertyId, row.id]);
     return {

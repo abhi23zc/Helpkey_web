@@ -166,6 +166,7 @@ function TravelerHeader({
   const partnerEntry = usePartnerEntry(appUser?.uid, Boolean(appUser?.roles.includes("partner")));
   const [mounted, setMounted] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -207,7 +208,7 @@ function TravelerHeader({
           <Link href="/" className="text-[var(--hk-navy-strong)]">
             <BrandMark />
           </Link>
-          <nav className="hidden items-center gap-6 md:flex">
+          <nav className="hidden items-center gap-6 lg:flex">
             {visibleNavItems.map((item) => (
               <Link
                 key={item.label}
@@ -259,11 +260,28 @@ function TravelerHeader({
           </div>
         ) : null}
 
-        <div className="flex items-center gap-3">
-          <button className="hidden items-center gap-1 text-[14px] font-medium text-[var(--hk-ink)] sm:flex">
-            <GlobeIcon className="h-5 w-5" />
+        <div className="flex items-center gap-2 sm:gap-3">
+          <span
+            aria-label="Currency: Indian Rupee"
+            className="hidden items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-[13px] font-semibold text-[var(--hk-ink)] sm:flex"
+          >
+            <GlobeIcon className="h-4 w-4 text-[var(--hk-muted)]" />
             INR
-            <ChevronDownIcon className="h-4 w-4" />
+          </span>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((open) => !open)}
+            aria-expanded={mobileMenuOpen}
+            aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-[var(--hk-navy-strong)] transition hover:bg-slate-50 lg:hidden"
+          >
+            <svg viewBox="0 0 24 24" fill="none" className="h-5 w-5" aria-hidden="true">
+              {mobileMenuOpen ? (
+                <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              ) : (
+                <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              )}
+            </svg>
           </button>
           {showUser ? (
             <div ref={profileMenuRef} className="relative">
@@ -362,6 +380,65 @@ function TravelerHeader({
           )}
         </div>
       </div>
+
+      {mobileMenuOpen && (
+        <div className="border-t border-slate-200 bg-white px-4 py-4 lg:hidden">
+          <nav aria-label="Mobile navigation" className="flex flex-col gap-1">
+            {visibleNavItems.map((item) => (
+              <Link
+                key={item.label}
+                href={item.href}
+                onClick={() => setMobileMenuOpen(false)}
+                className={`rounded-xl px-3 py-2.5 text-sm font-semibold ${
+                  activeHref === item.href
+                    ? "bg-[var(--hk-surface-soft)] text-[var(--hk-navy-strong)]"
+                    : "text-[var(--hk-ink)] hover:bg-slate-50"
+                }`}
+              >
+                {item.label}
+              </Link>
+            ))}
+          </nav>
+          {showAudienceToggle && (
+            <div className="mt-3 border-t border-slate-100 pt-3">
+              <div className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--hk-border-strong)] bg-[var(--hk-surface-soft)] p-1">
+                <button
+                  type="button"
+                  disabled={availableStayTypes && !availableStayTypes.includes("overnight")}
+                  onClick={() => {
+                    handleStayTypeChange("overnight");
+                    setMobileMenuOpen(false);
+                  }}
+                  aria-pressed={currentStayType === "overnight"}
+                  className={`rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-40 ${
+                    currentStayType === "overnight"
+                      ? "bg-[var(--hk-navy-strong)] text-white shadow-sm"
+                      : "text-[var(--hk-ink)]"
+                  }`}
+                >
+                  Overnight Stays
+                </button>
+                <button
+                  type="button"
+                  disabled={availableStayTypes && !availableStayTypes.includes("dayuse")}
+                  onClick={() => {
+                    handleStayTypeChange("dayuse");
+                    setMobileMenuOpen(false);
+                  }}
+                  aria-pressed={currentStayType === "dayuse"}
+                  className={`rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-40 ${
+                    currentStayType === "dayuse"
+                      ? "bg-[var(--hk-navy-strong)] text-white shadow-sm"
+                      : "text-[var(--hk-ink)]"
+                  }`}
+                >
+                  Hourly Stays
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </header>
   );
 }

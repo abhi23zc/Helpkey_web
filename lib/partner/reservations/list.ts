@@ -5,6 +5,7 @@ import { FieldPath } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
 import { ApiException } from "@/lib/api/errors";
 import { decodeCursor, encodeCursor } from "@/lib/api/pagination";
+import { stayFinancials } from "@/lib/stay/domain";
 import { serializeBooking } from "@/lib/bookings";
 import { localParts } from "@/lib/booking/domain";
 import { matchesView, reservationFilters, type Filters, views } from "./domain";
@@ -66,7 +67,7 @@ export async function listReservations(
     }
     // Equality index plus bounded date query avoids downloading a property's history.
     const v = filters.view;
-    if (["requests", "balances"].includes(v))
+    if (["requests", "balances", "due_at_checkout"].includes(v))
       query = query.where("bookingStatus", "in", ["confirmed", "checked_in"]);
     else if (v === "overdue")
       query = query.where("bookingStatus", "==", "confirmed");
@@ -84,7 +85,7 @@ export async function listReservations(
     // Keep the departure-date constraint as a closed range. An equality on
     // checkOut after ordering by checkIn produces a different cloud index plan,
     // even though both predicates select exactly the same YYYY-MM-DD date.
-    if (v === "departures")
+    if (v === "departures" || v === "due_at_checkout")
       query = query
         .where("checkOut", ">=", filters.scope === "range" ? filters.from : filters.date)
         .where("checkOut", "<=", filters.scope === "range" ? filters.to : filters.date);
@@ -122,6 +123,7 @@ export async function listReservations(
     [
       "arrivals",
       "departures",
+      "due_at_checkout",
       "requests",
       "balances",
       "overdue",
@@ -233,6 +235,7 @@ export async function listReservations(
   const daily = {
     ...base,
     q: "",
+    date: f.scope === "all" ? localParts(now, timezone).date : f.date,
     scope: f.scope === "range" ? "range" as const : "day" as const,
     from: f.scope === "range" ? f.from : undefined,
     to: f.scope === "range" ? f.to : undefined,
@@ -264,6 +267,11 @@ export async function listReservations(
         ] as const,
     ),
   );
+  const dueBookings = await scan({ ...daily, view: "due_at_checkout" });
+  const dueAtCheckout = {
+    amountPaise: dueBookings.reduce((sum, doc) => sum + stayFinancials(doc.data()).balanceDuePaise, 0),
+    bookingCount: dueBookings.length,
+  };
   const [rooms, rates] = await Promise.all([
     adminDb
       .collection("roomTypes")
@@ -286,6 +294,7 @@ export async function listReservations(
           })
         : null,
     metrics: Object.fromEntries(metricEntries),
+    dueAtCheckout,
     tabCounts: Object.fromEntries(tabEntries),
     timezone,
     date: f.date,

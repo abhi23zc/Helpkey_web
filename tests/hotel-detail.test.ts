@@ -86,6 +86,13 @@ describe("hotel detail contracts and evaluation", () => {
     const result = (await loadBookableProperty("garden", { adults: 2, children: 0, infants: 0 }))!;
     expect(result.rooms[0].imageUrl).toBe("/media/room-photo");
   });
+  it("returns all assigned room images ordered with cover first and ignores unassigned photos", async () => {
+    fixture.records.set("roomTypes/room", { ...room, coverMediaId: "room-photo", mediaIds: ["room-photo-2", "room-photo", "other-prop-photo"] });
+    fixture.records.set("mediaAssets/room-photo-2", { propertyId: "hotel", roomTypeId: "room" });
+    fixture.records.set("mediaAssets/other-prop-photo", { propertyId: "other-hotel", roomTypeId: "room" });
+    const result = (await loadBookableProperty("garden", { adults: 2, children: 0, infants: 0 }))!;
+    expect(result.rooms[0].images?.map((img) => img.id)).toEqual(["room-photo", "room-photo-2"]);
+  });
   it("exposes only the approved published video belonging to the room", async () => {
     const oldBase = process.env.PUBLIC_MEDIA_BASE_URL;
     process.env.PUBLIC_MEDIA_BASE_URL = "https://media.example.test";

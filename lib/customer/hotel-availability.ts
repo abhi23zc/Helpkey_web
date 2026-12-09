@@ -20,6 +20,14 @@ export type BookableRoom = {
   imageSrcSet?: string;
   imageWidth?: number;
   imageHeight?: number;
+  images?: Array<{
+    id: string;
+    imageUrl: string;
+    imageSrcSet: string;
+    width?: number;
+    height?: number;
+    altText: string;
+  }>;
   video?: { url: string; posterUrl: string } | null;
   rates: Array<{
     id: string;

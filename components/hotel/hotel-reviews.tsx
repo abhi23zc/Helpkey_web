@@ -328,17 +328,19 @@ export const Reviews = memo(function Reviews({
             Real feedback from verified guests
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setSelectedPhoto(null);
-            setAllReviewsOpen(true);
-          }}
-          className="group inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[var(--hk-navy)] hover:text-slate-600 transition"
-        >
-          Read {totalCount ? `all ${totalCount} ${totalCount === 1 ? "review" : "reviews"}` : "guest reviews"}
-          <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-        </button>
+        {totalCount > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedPhoto(null);
+              setAllReviewsOpen(true);
+            }}
+            className="group inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[var(--hk-navy)] hover:text-slate-600 transition"
+          >
+            Read all {totalCount} {totalCount === 1 ? "review" : "reviews"}
+            <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+          </button>
+        )}
       </header>
 
       {/* Rating Scorecard */}
@@ -402,7 +404,7 @@ export const Reviews = memo(function Reviews({
             Try again
           </button>
         </p>
-      ) : (
+      ) : totalCount === 0 && !query.isLoading ? null : (
         <div className="rounded-2xl border border-slate-200/90 bg-white px-6 shadow-xs">
           {shownReviews.length ? (
             shownReviews.map((review) => <ReviewItem key={review.id} review={review} compact />)

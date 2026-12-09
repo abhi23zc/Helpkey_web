@@ -17,6 +17,15 @@ const booking = {
   refundedPaise: 1000,
 };
 describe("reservation operations rules", () => {
+  it("identifies active departures with an outstanding guest balance", () => {
+    const matches = (data: typeof booking, day = "2026-11-01") =>
+      matchesView(data, "due_at_checkout", day, "Asia/Kolkata", Date.now());
+    expect(matches(booking)).toBe(true);
+    expect(matches({ ...booking, paidPaise: 11000 })).toBe(false);
+    expect(matches({ ...booking, bookingStatus: "checked_out" })).toBe(false);
+    expect(matches({ ...booking, bookingStatus: "cancelled" })).toBe(false);
+    expect(matches(booking, "2026-11-02")).toBe(false);
+  });
   it("separates overdue arrivals from a recorded no-show", () => {
     expect(
       matchesView(

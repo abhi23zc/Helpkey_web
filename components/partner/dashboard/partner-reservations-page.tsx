@@ -56,6 +56,7 @@ type Result = ReservationChoices & {
   totalCount: number;
   nextCursor: string | null;
   metrics: Record<string, number>;
+  dueAtCheckout: { amountPaise: number; bookingCount: number };
   tabCounts: Record<string, number>;
   generatedAt: string;
   timezone: string;
@@ -420,6 +421,13 @@ function Reservations({
       iconColor: "text-blue-700 bg-blue-50 border-blue-200/60",
     },
     {
+      id: "due_at_checkout",
+      text: "Due at checkout",
+      sub: data ? `${data.dueAtCheckout?.bookingCount ?? 0} bookings with balance due` : "Departing bookings with balance due",
+      icon: LogOut,
+      iconColor: "text-amber-700 bg-amber-50 border-amber-200/60",
+    },
+    {
       id: "in_house",
       text: "In-house guests",
       sub:
@@ -551,7 +559,7 @@ function Reservations({
         </p>
       )}
       {/* 2. Interactive Operational KPI Cards */}
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-6">
         {metricsConfig.map(({ id, text, sub, icon: Icon, iconColor }) => {
           const isActive = view === id;
           const count = data?.metrics[id] ?? 0;
@@ -563,6 +571,7 @@ function Reservations({
               onClick={() =>
                 update({
                   view: id,
+                  ...(id === "due_at_checkout" ? { q: null, status: null, roomTypeId: null, paymentStatus: null, bookingMode: null, dateBasis: null, ...(scope === "all" ? { date: today } : {}) } : {}),
                   scope:
                     id === "overdue"
                       ? "all"
@@ -572,7 +581,7 @@ function Reservations({
                 })
               }
               className={`group relative flex flex-col justify-between rounded-2xl border p-3.5 text-left transition-all duration-200 active:scale-[0.98] ${
-                id === "overdue" ? "col-span-2 sm:col-span-1" : ""
+                ""
               } ${
                 isActive
                   ? "border-[#061224] bg-white ring-2 ring-[#061224]/10 shadow-sm"
@@ -602,7 +611,7 @@ function Reservations({
                         : "text-slate-800"
                   }`}
                 >
-                  {data ? count : "—"}
+                  {data ? id === "due_at_checkout" ? new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format((data.dueAtCheckout?.amountPaise ?? 0) / 100) : count : "—"}
                 </span>
                 {isActive && (
                   <span className="rounded-full bg-[#061224] px-1.5 py-0.5 text-[10px] font-bold text-white">

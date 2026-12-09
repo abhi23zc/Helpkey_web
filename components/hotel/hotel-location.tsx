@@ -115,21 +115,30 @@ export const HotelLocation = memo(function HotelLocation({
       {/* Map Display & Interactive Trigger */}
       <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-[0_12px_28px_rgba(11,31,58,0.10)]">
         {property.coordinates && status !== "ready" && (
-          <div className="flex flex-col items-center justify-center bg-radial from-slate-50 to-slate-100 px-6 py-12 text-center">
-            <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-white shadow-md text-[var(--hk-navy)]">
-              <MapIcon className="h-7 w-7 text-[var(--hk-navy)]" />
+          <div
+            className="relative flex flex-col items-center justify-center px-6 py-12 text-center"
+            style={{
+              backgroundImage:
+                "linear-gradient(to right, rgba(148,163,184,0.16) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,163,184,0.16) 1px, transparent 1px), radial-gradient(circle at 50% 45%, #f8fafc 0%, #e2e8f0 100%)",
+              backgroundSize: "32px 32px, 32px 32px, 100% 100%",
+            }}
+          >
+            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full border-4 border-white bg-[var(--hk-navy)] text-white shadow-lg">
+              <MapIcon className="h-5 w-5" />
             </div>
             <h3 className="text-base font-bold text-[var(--hk-navy)]">
-              Interactive Google Map
+              {property.name}
             </h3>
-            <p className="mt-1 max-w-sm text-xs text-slate-500">
-              View exact street location, surrounding landmarks, and driving
-              directions
-            </p>
+            {address && (
+              <p className="mt-1 max-w-md text-xs font-medium text-slate-600">
+                {address}
+              </p>
+            )}
             <button
+              type="button"
               disabled={status === "loading"}
               onClick={() => void showMap()}
-              className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[var(--hk-navy)] px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-slate-800 disabled:opacity-50 transition"
+              className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[var(--hk-navy)] px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-50"
             >
               {status === "loading"
                 ? "Loading map…"

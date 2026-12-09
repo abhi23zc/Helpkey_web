@@ -68,6 +68,8 @@ type PaginatedActivity = {
   nextCursor: string | null;
 };
 
+type PaymentSummary = { onlinePaise: number; hotelPaise: number; refundsPaise: number; payoutsPaise: number; methods: Record<string, number> };
+
 type PaginatedReports = {
   items: OwnerDuesReportDto[];
   nextCursor: string | null;
@@ -144,6 +146,7 @@ export function OwnerFinancesWorkspace({
     searchParams.get("awaitingCategory") || "all";
   const directionFilter = searchParams.get("direction") || "all";
   const typeFilter = searchParams.get("type") || "all";
+  const paymentStatusFilter = searchParams.get("paymentStatus") || "all";
   const reportStatusFilter = searchParams.get("reportStatus") || "all";
   const qParam = searchParams.get("q") || "";
   const fromParam = searchParams.get("from") || "";
@@ -211,6 +214,23 @@ export function OwnerFinancesWorkspace({
     refetchInterval: 30_000,
   });
 
+  useEffect(() => {
+    if (tab !== "payments" || fromParam || toParam || searchParams.has("period") || searchParams.has("type") || selectedActivityId || !overviewQuery.data) return;
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: overviewQuery.data.hotel.timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    updateUrl({ from: today, to: today, period: "today" }, "replace");
+  }, [tab, fromParam, toParam, searchParams, selectedActivityId, overviewQuery.data, updateUrl]);
+
+  const paymentSummaryQuery = useQuery({
+    queryKey: ["owner-payment-summary", propertyId, fromParam, toParam],
+    enabled: tab === "payments" && ((!fromParam && !toParam) || (!!fromParam && !!toParam && fromParam <= toParam)),
+    queryFn: () => {
+      const params = new URLSearchParams({ summary: "true" });
+      if (fromParam && toParam) { params.set("from", fromParam); params.set("to", toParam); }
+      return apiFetch<PaymentSummary>(`/api/partner/properties/${encodeURIComponent(propertyId)}/finances/activity?${params}`, { cache: "no-store" });
+    },
+    refetchInterval: 30_000,
+  });
+
   const validDatePair =
     (!fromParam && !toParam) ||
     (!!fromParam && !!toParam && fromParam <= toParam);
@@ -256,6 +276,7 @@ export function OwnerFinancesWorkspace({
       "owner-finances-activity",
       propertyId,
       typeFilter,
+      paymentStatusFilter,
       qParam,
       fromParam,
       toParam,
@@ -265,6 +286,7 @@ export function OwnerFinancesWorkspace({
     queryFn: ({ pageParam }) => {
       const params = new URLSearchParams({
         type: typeFilter,
+        status: paymentStatusFilter,
         limit: "20",
       });
       if (qParam) params.set("q", qParam);
@@ -368,6 +390,7 @@ export function OwnerFinancesWorkspace({
     awaitingCategoryFilter !== "all" ||
     directionFilter !== "all" ||
     typeFilter !== "all" ||
+    paymentStatusFilter !== "all" ||
     reportStatusFilter !== "all";
 
   function clearAllFilters() {
@@ -380,6 +403,7 @@ export function OwnerFinancesWorkspace({
       direction: null,
       type: null,
       reportStatus: null,
+      paymentStatus: null,
       q: null,
       from: null,
       to: null,
@@ -399,11 +423,14 @@ export function OwnerFinancesWorkspace({
       q: searchInput.trim() || null,
       from: fromInput || null,
       to: toInput || null,
+      period: tab === "payments" ? (fromInput ? "range" : "all_time") : null,
+      activityId: null,
     });
   }
 
   async function refreshAll() {
     await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["owner-payment-summary", propertyId] }),
       queryClient.invalidateQueries({ queryKey: ["owner-finances-detail", propertyId] }),
       queryClient.invalidateQueries({
         queryKey: ["owner-finances-overview", propertyId],
@@ -529,6 +556,61 @@ export function OwnerFinancesWorkspace({
         </div>
       </header>
 
+      <div className="rounded-2xl border border-[#ede7dc] bg-white">        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 pt-3 sm:px-6">
+          <div
+            role="tablist"
+            aria-label="Finances sections"
+            onKeyDown={(event) => {
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+              event.preventDefault();
+              const tabs: Tab[] = ["bookings", "payments", "reports"];
+              const index = tabs.indexOf(tab);
+              const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+              updateUrl({ tab: tabs[next] });
+              event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+            }}
+            className="flex flex-wrap gap-2"
+          >
+            {(
+              [
+                ["bookings", "Overview"],
+                ["payments", "Payments"],
+                [
+                  "reports",
+                  overview.youOweHelpkey.pendingReportsCount > 0
+                    ? `Reported payments (${overview.youOweHelpkey.pendingReportsCount})`
+                    : "Reported payments",
+                ],
+              ] as const
+            ).map(([key, label]) => {
+              const active = tab === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  id={`finance-tab-${key}`}
+                  aria-controls={`finance-panel-${key}`}
+                  aria-selected={active}
+                  tabIndex={active ? 0 : -1}
+                  onClick={() => {
+                    const today = new Intl.DateTimeFormat("en-CA", { timeZone: overview.hotel.timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+                    updateUrl({ tab: key, from: key === "payments" ? today : null, to: key === "payments" ? today : null, type: null, q: null, paymentStatus: null, period: key === "payments" ? "today" : null, bookingId: null, activityId: null, reportId: null });
+                  }}
+                  className={`min-h-11 border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
+                    active
+                      ? "border-[#c89b3c] text-[#061224]"
+                      : "border-transparent text-slate-500 hover:text-[#061224]"
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
       {/* Freshness / Stale-data Notice */}
       {overview.freshness.message && (
         <div
@@ -565,6 +647,7 @@ export function OwnerFinancesWorkspace({
         </div>
       )}
 
+      {tab === "bookings" && <>
       <section aria-label="Payout progress" className="grid gap-3.5 md:grid-cols-3">
         <article className="rounded-2xl border border-[#ede7dc] bg-white p-5 shadow-2xs">
           <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Awaiting clearance</p>
@@ -608,43 +691,17 @@ export function OwnerFinancesWorkspace({
         </article>
       </section>
 
-      <section aria-label="Financial totals" className="grid gap-3.5 md:grid-cols-3">
-        <article className="rounded-2xl border border-[#ede7dc] bg-white p-5 shadow-2xs">
-          <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Paid out · all time</p>
-          <p className="mt-2 text-2xl font-bold tabular-nums">{formatCurrency(overview.summaryTotals.paidOutTotalPaise)}</p>
-          <p className="mt-1 text-xs leading-5 text-slate-500">Confirmed payouts to your hotel.</p>
-          <button type="button" onClick={() => updateUrl({ tab: "payments", type: "payouts" })} className="mt-3 text-xs font-semibold text-[#755a1a] hover:underline">View payouts →</button>
-        </article>
+      <section aria-label="Financial totals">
         <article className="rounded-2xl border border-[#ede7dc] bg-white p-5 shadow-2xs">
           <p className="text-xs font-bold uppercase tracking-wide text-slate-500">You owe Helpkey</p>
           <p className="mt-2 text-2xl font-bold tabular-nums">{formatCurrency(overview.youOweHelpkey.amountPaise)}</p>
           <p className="mt-1 text-xs leading-5 text-slate-500">{overview.youOweHelpkey.bookingsCount ? `${overview.youOweHelpkey.bookingsCount} booking${overview.youOweHelpkey.bookingsCount === 1 ? "" : "s"} with dues` : "Commission on pay-at-hotel stays appears here."}</p>
           {overview.youOweHelpkey.pendingReportsCount > 0 && <p className="mt-2 text-xs font-semibold text-amber-800">{overview.youOweHelpkey.pendingReportsCount} report(s) awaiting verification · {formatCurrency(overview.youOweHelpkey.pendingReportsAmountPaise)}</p>}
           {overview.youOweHelpkey.bookingsCount > 0 && <button type="button" onClick={() => updateUrl({ tab: "bookings", status: "dues", awaitingCategory: null })} className="mt-3 text-xs font-semibold text-[#755a1a] hover:underline">View dues bookings →</button>}
-        </article>
-        <article className="rounded-2xl border border-[#ede7dc] bg-white p-5 shadow-2xs">
-          <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Guest refunds · all time</p>
-          <p className="mt-2 text-2xl font-bold tabular-nums">
-            {overview.summaryTotals.completedRefundsPaise == null ? "Updating…" : formatCurrency(overview.summaryTotals.completedRefundsPaise)}
-          </p>
-          <p className="mt-1 text-xs leading-5 text-slate-500">Completed refunds to guests.</p>
-          <button
-            type="button"
-            onClick={() => {
-              setSearchDraft(null);
-              setFromDraft(null);
-              setToDraft(null);
-              updateUrl({
-                tab: "payments", type: "refunds",
-                q: null, from: null, to: null, direction: null,
-                bookingId: null, activityId: null, reportId: null, action: null,
-              });
-              document.getElementById("finance-activity")?.focus();
-            }}
-            className="mt-3 text-xs font-semibold text-[#755a1a] hover:underline"
-          >
-            View refunds →
-          </button>
+          <div className="mt-3 flex flex-wrap gap-4 text-xs font-semibold text-[#755a1a]">
+            <button type="button" onClick={() => updateUrl({ tab: "payments", type: "payouts", from: null, to: null, period: "all_time", q: null, activityId: null })} className="hover:underline">View payouts →</button>
+            <button type="button" onClick={() => updateUrl({ tab: "payments", type: "refunds", from: null, to: null, period: "all_time", q: null, activityId: null })} className="hover:underline">View refunds →</button>
+          </div>
         </article>
       </section>
 
@@ -732,6 +789,9 @@ export function OwnerFinancesWorkspace({
               )}
             </div>
           )}
+          {!overview.actionPanel.primaryAction && ["Business details need attention", "Payout terms need setup"].includes(overview.actionPanel.title) && (
+            <Link href="/help" className="inline-flex min-h-10 shrink-0 items-center rounded-xl border border-slate-200 px-4 text-xs font-semibold text-[#061224] hover:bg-slate-50">Contact Helpkey</Link>
+          )}
         </section>
 
         {/* Payout Bank Account */}
@@ -774,72 +834,41 @@ export function OwnerFinancesWorkspace({
         </aside>
       </div>
 
+      </>}
+
+      {tab === "payments" && (
+        <section className="space-y-3" aria-label="Payment summary">
+          <div className="flex flex-wrap items-center gap-2">
+            {([["Today", 1], ["Last 7 days", 7], ["Last 30 days", 30]] as const).map(([label, days]) => (
+              <button key={label} type="button" onClick={() => {
+                const today = new Intl.DateTimeFormat("en-CA", { timeZone: overview.hotel.timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+                const start = new Date(Date.parse(today + "T12:00:00Z") - (days - 1) * 86400000).toISOString().slice(0, 10);
+                setFromDraft(null); setToDraft(null);
+                updateUrl({ from: start, to: today, period: "range", activityId: null });
+              }} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold hover:border-[#c89b3c]">{label}</button>
+            ))}
+            <button type="button" onClick={() => { setFromDraft(null); setToDraft(null); updateUrl({ from: null, to: null, period: "all_time", activityId: null }); }} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold hover:border-[#c89b3c]">All time</button>
+            <span className="text-xs text-slate-500">{fromParam && toParam ? `${formatHotelDate(fromParam, timezone)} – ${formatHotelDate(toParam, timezone)}` : "All time"}</span>
+          </div>
+          {paymentSummaryQuery.error ? <p role="alert" className="text-sm text-rose-700">Unable to load payment totals. <button type="button" className="underline" onClick={() => void paymentSummaryQuery.refetch()}>Retry</button></p> : (
+            <div className="grid gap-3 md:grid-cols-3">
+              {([
+                ["Guest payments collected", paymentSummaryQuery.data ? paymentSummaryQuery.data.onlinePaise + paymentSummaryQuery.data.hotelPaise : null],
+                ["Guest refunds completed", paymentSummaryQuery.data?.refundsPaise],
+                ["Helpkey payouts paid", paymentSummaryQuery.data?.payoutsPaise],
+              ] as const).map(([label, amount]) => <article key={label} className="rounded-2xl border border-[#ede7dc] bg-white p-5"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">{label}</p><p className="mt-2 text-2xl font-bold tabular-nums">{amount == null ? "—" : formatCurrency(amount)}</p>{label === "Guest payments collected" && paymentSummaryQuery.data && <p className="mt-2 text-xs text-slate-500">Online via Helpkey {formatCurrency(paymentSummaryQuery.data.onlinePaise)} · Collected at hotel {formatCurrency(paymentSummaryQuery.data.hotelPaise)}</p>}</article>)}
+            </div>
+          )}
+          {paymentSummaryQuery.data && Object.keys(paymentSummaryQuery.data.methods).length > 0 && <div className="rounded-2xl border border-[#ede7dc] bg-white px-5 py-4"><h2 className="text-sm font-bold">Payment methods</h2><div className="mt-2 flex flex-wrap gap-x-6 gap-y-2 text-xs text-slate-600">{Object.entries(paymentSummaryQuery.data.methods).map(([method, amount]) => <span key={method}>{method === "Online via Helpkey" || method === "Method unavailable" ? method : formatMethod(method)} <strong className="ml-1 text-[#061224]">{formatCurrency(amount)}</strong></span>)}</div></div>}
+        </section>
+      )}
+
       {/* Tabs + Filters */}
       <div className="rounded-2xl border border-[#ede7dc] bg-white shadow-2xs">
         <div className="px-4 pt-5 sm:px-6"><h2 id="finance-activity" tabIndex={-1} className="scroll-mt-24 text-lg font-bold tracking-tight">Finance activity</h2><p className="mt-1 text-xs text-slate-500">Track bookings, payments and reports in one place.</p></div>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 pt-3 sm:px-6">
-          <div
-            role="tablist"
-            aria-label="Finances sections"
-            onKeyDown={(event) => {
-              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-              event.preventDefault();
-              const tabs: Tab[] = ["bookings", "payments", "reports"];
-              const index = tabs.indexOf(tab);
-              const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
-              updateUrl({ tab: tabs[next] });
-              event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
-            }}
-            className="flex flex-wrap gap-2"
-          >
-            {(
-              [
-                ["bookings", "Bookings"],
-                ["payments", "Payments"],
-                [
-                  "reports",
-                  overview.youOweHelpkey.pendingReportsCount > 0
-                    ? `Reported payments (${overview.youOweHelpkey.pendingReportsCount})`
-                    : "Reported payments",
-                ],
-              ] as const
-            ).map(([key, label]) => {
-              const active = tab === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  role="tab"
-                  id={`finance-tab-${key}`}
-                  aria-controls={`finance-panel-${key}`}
-                  aria-selected={active}
-                  tabIndex={active ? 0 : -1}
-                  onClick={() => updateUrl({ tab: key })}
-                  className={`min-h-11 border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
-                    active
-                      ? "border-[#c89b3c] text-[#061224]"
-                      : "border-transparent text-slate-500 hover:text-[#061224]"
-                  }`}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-          <div className="pb-2 text-xs text-slate-500">
-            Confirmed paid out:{" "}
-            <strong className="text-[#061224]">
-              {formatCurrency(overview.summaryTotals.paidOutTotalPaise)}
-            </strong>{" "}
-            · Dues cleared:{" "}
-            <strong className="text-[#061224]">
-              {formatCurrency(overview.summaryTotals.duesClearedTotalPaise)}
-            </strong>
-          </div>
-        </div>
 
         {/* Shared Filter Bar */}
-        {(hasActiveFilters || (tab === "bookings" ? bookingItems.length > 0 : tab === "payments" ? activityItems.length > 0 : reportItems.length > 0)) && (
+        {(tab === "payments" || hasActiveFilters || (tab === "bookings" ? bookingItems.length > 0 : reportItems.length > 0)) && (
           <form
             onSubmit={applySearchAndDates}
             className="space-y-3 border-b border-slate-100 bg-[#fbfbf9] px-4 py-3.5 sm:px-6"
@@ -925,7 +954,7 @@ export function OwnerFinancesWorkspace({
                 <select
                   aria-label="Filter by payment type"
                   value={typeFilter}
-                  onChange={(e) => updateUrl({ type: e.target.value })}
+                  onChange={(e) => updateUrl({ type: e.target.value, activityId: null })}
                   className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-[#061224] outline-none focus:border-[#c89b3c]"
                 >
                   <option value="all">All payment types</option>
@@ -1001,6 +1030,9 @@ export function OwnerFinancesWorkspace({
                       <option value="dues">Owed to Helpkey</option>
                     </select>
                   )}
+                  {tab === "payments" && <select aria-label="Filter by payment status" value={paymentStatusFilter} onChange={(e) => updateUrl({ paymentStatus: e.target.value, activityId: null })} className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-[#061224]">
+                    <option value="all">All statuses</option><option value="Received">Received</option><option value="Refunded">Refunded</option><option value="Awaiting refund">Awaiting refund</option><option value="Paid">Paid</option><option value="Corrected">Corrected</option>
+                  </select>}
                   <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
                     <span>From</span>
                     <input
@@ -1029,8 +1061,7 @@ export function OwnerFinancesWorkspace({
                     </span>
                   ) : (
                     <span>
-                      Dates filter the list below ({timezone}), not all-time
-                      overview balances.
+                      Dates use the hotel’s local time ({timezone}).
                     </span>
                   )}
                 </div>
@@ -1136,6 +1167,7 @@ export function OwnerFinancesWorkspace({
                           </span>
                         </div>
                         <p className="text-xs leading-5 text-slate-600">
+                          {b.stage === "awaiting_checkout" && b.amounts.guestOutstandingPaise === 0 && <span className="font-semibold text-emerald-700">Guest paid · </span>}
                           {b.ownerSummary}
                         </p>
                       </div>
@@ -1153,7 +1185,7 @@ export function OwnerFinancesWorkspace({
                                   ? "Settled"
                                   : b.direction === "excluded"
                                     ? "Excluded"
-                                    : "Pending"}
+                                    : b.stage === "awaiting_checkout" ? "Awaiting clearance" : "Pending"}
                           </p>
                           <p className="text-base font-bold text-[#061224]">
                             {primaryAmount}

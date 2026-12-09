@@ -100,7 +100,7 @@ export function stagePresentation(stage: FinanceStage): {
       };
     case "awaiting_checkout":
       return {
-        label: "Awaiting checkout",
+        label: "Payout awaiting checkout",
         tone: "border-sky-200 bg-sky-50 text-sky-900",
         icon: "waiting",
       };

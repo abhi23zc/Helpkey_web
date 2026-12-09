@@ -13,6 +13,7 @@ export const views = [
   "all",
   "arrivals",
   "departures",
+  "due_at_checkout",
   "in_house",
   "requests",
   "overdue",
@@ -123,6 +124,8 @@ export function matchesView(
           b.bookingStatus,
         )
       );
+    case "due_at_checkout":
+      return live && b.checkOut === date && stayFinancials(b).balanceDuePaise > 0;
     case "in_house":
       return (
         b.bookingStatus === "checked_in" &&

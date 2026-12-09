@@ -160,6 +160,37 @@ export type OwnerActivityRowDto = {
   replacedByReceiptId: string | null;
 };
 
+export async function readOwnerPaymentSummary(uid: string, propertyId: string, from?: string, to?: string) {
+  await authorizeCurrentOwner(uid, propertyId);
+  if ((from && !to) || (!from && to) || (from && to && (!validFinanceDate(from) || !validFinanceDate(to) || from > to))) {
+    throw new ApiException("INVALID_DATE_RANGE", 422, "Provide a valid hotel-local date range.");
+  }
+  await ensureFreshOwnerProjections(db, propertyId);
+  let query: FirebaseFirestore.Query = db.collection(ownerFinanceCollections.activity).where("propertyId", "==", propertyId);
+  if (from && to) {
+    query = query
+      .where("localDate", ">=", from)
+      .where("localDate", "<=", to)
+      .orderBy("localDate", "desc")
+      .orderBy("sortAt", "desc")
+      .orderBy(FieldPath.documentId(), "desc");
+  }
+  const snapshot = await query.get();
+  const result = { onlinePaise: 0, hotelPaise: 0, refundsPaise: 0, payoutsPaise: 0, methods: {} as Record<string, number> };
+  for (const doc of snapshot.docs) {
+    const row = doc.data() as OwnerFinanceActivityDoc;
+    if (row.type === "capture" || row.type === "hotel_collection" || row.type === "hotel_reversal") {
+      const amount = row.type === "hotel_reversal" ? -row.amountPaise : row.amountPaise;
+      if (row.type === "capture") result.onlinePaise += amount;
+      else result.hotelPaise += amount;
+      const method = row.type === "capture" ? "Online via Helpkey" : row.paymentMethod || "Method unavailable";
+      result.methods[method] = (result.methods[method] ?? 0) + amount;
+    } else if (row.typeGroup === "refunds" && row.status === "Refunded") result.refundsPaise += row.amountPaise;
+    else if (row.type === "payout" && row.status === "Paid") result.payoutsPaise += row.amountPaise;
+  }
+  return result;
+}
+
 function buildActionPanel(params: {
   propertyId: string;
   youOweHelpkeyPaise: number;
@@ -672,6 +703,7 @@ export async function listOwnerFinanceBookings(
 }
 
 const activityQuerySchema = z.object({
+  status: z.enum(["all", "Received", "Refunded", "Awaiting refund", "Paid", "Corrected"]).default("all"),
   detailId: z.string().min(1).max(200).refine((v) => !v.includes("/")).optional(),
   type: z
     .enum(["all", "collections", "refunds", "payouts", "dues_receipts"])
@@ -711,6 +743,7 @@ export async function listOwnerFinanceActivity(
   const filterFingerprint = hash({
     propertyId,
     type: f.type,
+    status: f.status,
     q: qNorm,
     from: f.from ?? null,
     to: f.to ?? null,
@@ -752,7 +785,7 @@ export async function listOwnerFinanceActivity(
 
   const { items: collected, nextCursor } = await scanFinancePage<OwnerFinanceActivityDoc>({
     query, cursor, fingerprint: filterFingerprint, limit: f.limit,
-    matches: (a) => f.type === "all" || a.typeGroup === f.type,
+    matches: (a) => (f.type === "all" || a.typeGroup === f.type) && (f.status === "all" || a.status === f.status),
     sortValues: (a) => hasRange ? [a.localDate, a.sortAt] : [a.sortAt],
   });
 

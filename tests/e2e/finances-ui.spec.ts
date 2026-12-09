@@ -17,7 +17,7 @@ test("unified owner finances desktop/mobile UI, drawers, filters, hotel switchin
   await expect(page.getByText(/below the hotel's ₹1,500\.00 minimum payout/i)).toBeVisible();
   await expect(page.getByText(/Includes amounts before unassessed deductions/i)).toBeVisible();
   await expect(page.getByText("Queued for payout")).toBeVisible();
-  await expect(page.getByText("Paid out · all time")).toBeVisible();
+  await expect(page.getByRole("button", { name: /View payouts/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Finance activity" })).toBeVisible();
   await page.getByText("View breakdown").click();
   await expect(page.getByRole("button", { name: "Deduction review", exact: true })).toBeVisible();
@@ -46,6 +46,7 @@ test("unified owner finances desktop/mobile UI, drawers, filters, hotel switchin
 
   // 5. Payments tab shows multi-booking payout once with statement link
   await page.getByRole("tab", { name: "Payments", exact: true }).click();
+  await expect(page.getByText("Guest payments collected")).toBeVisible();
   await expect(page.getByText("Hotel payout recorded")).toBeVisible();
   await expect(page.getByText("₹3,000.00").first()).toBeVisible();
   await page.getByRole("button", { name: /Inspect payment/i }).click();

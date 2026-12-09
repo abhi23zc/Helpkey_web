@@ -50,9 +50,14 @@ async function evaluateBookableProperty(slug: string, stay: Stay, configurationD
       && stay.infants <= Number(data.maxInfants ?? 10)
       && stay.adults + stay.children <= Number(data.maxOccupancy ?? Number(data.maxAdults ?? 1) + Number(data.maxChildren ?? 0));
   });
-  const coverIds = [...new Set(rooms.map((room) => room.data().coverMediaId).filter((id): id is string => typeof id === "string" && Boolean(id)))];
-  const videoIds = [...new Set(rooms.map(room => room.data().videoId).filter((id): id is string => typeof id === "string" && Boolean(id)))];
-  const coversPromise = getAllBounded([...new Set([...coverIds, ...videoIds])].map((id) => adminDb.collection("mediaAssets").doc(id)));
+  const coverIds = rooms.map((room) => room.data().coverMediaId).filter((id): id is string => typeof id === "string" && Boolean(id));
+  const allRoomMediaIds = rooms.flatMap((room) =>
+    Array.isArray(room.data().mediaIds)
+      ? room.data().mediaIds.filter((id: unknown): id is string => typeof id === "string" && Boolean(id))
+      : [],
+  );
+  const videoIds = rooms.map(room => room.data().videoId).filter((id): id is string => typeof id === "string" && Boolean(id));
+  const coversPromise = getAllBounded([...new Set([...coverIds, ...allRoomMediaIds, ...videoIds])].map((id) => adminDb.collection("mediaAssets").doc(id)));
   const policies = new Map(policiesSnapshot.docs.map((doc) => [doc.id, doc.data()]));
   let inventoryDocumentsRead = 0;
   const [coverDocuments, offers] = await Promise.all([coversPromise, stay.checkIn ? availableOffers(adminDb, property, { ...stay, checkIn: stay.checkIn }, {
@@ -73,10 +78,20 @@ async function evaluateBookableProperty(slug: string, stay: Stay, configurationD
     // in mediaIds (the room editor allows choosing an existing property photo).
     // Never fall back to an unrelated property-level cover.
     const roomMediaIds: string[] = Array.isArray(data.mediaIds)
-      ? data.mediaIds.filter((id: unknown): id is string => typeof id === "string")
+      ? data.mediaIds.filter((id: unknown): id is string => typeof id === "string" && Boolean(id))
       : [];
     const coverAssignedToRoom = coverData?.roomTypeId === room.id || Boolean(cover && roomMediaIds.includes(cover.id));
     const image = cover && coverData?.propertyId === property.id && coverAssignedToRoom ? await resolvePublicImage(cover.id, coverData, typeof coverData.altText === "string" ? coverData.altText : "") : null;
+    const orderedRoomImageIds = [...new Set([...(typeof data.coverMediaId === "string" && data.coverMediaId ? [data.coverMediaId] : []), ...roomMediaIds])];
+    const images = (await Promise.all(orderedRoomImageIds.map(async (mediaId) => {
+      if (image && mediaId === image.id) return image;
+      const assetDoc = coverById.get(mediaId);
+      const assetData = assetDoc?.data();
+      if (!assetDoc || !assetData || assetData.propertyId !== property.id) return null;
+      const assigned = assetData.roomTypeId === room.id || roomMediaIds.includes(assetDoc.id);
+      if (!assigned) return null;
+      return resolvePublicImage(assetDoc.id, assetData, typeof assetData.altText === "string" ? assetData.altText : "");
+    }))).filter((item): item is NonNullable<typeof item> => Boolean(item));
     const videoDoc = typeof data.videoId === "string" ? coverById.get(data.videoId) : null;
     const videoData = videoDoc?.data();
     let video: { url: string; posterUrl: string } | null = null;
@@ -104,7 +119,7 @@ async function evaluateBookableProperty(slug: string, stay: Stay, configurationD
     const amenityCodes = accommodationAmenityCodes(resolveAmenityCodes(data.amenityIds, amenityCodesById));
     const amenityCategories = Object.fromEntries(amenityCodes.map(code => [code, roomAmenityOption(code, amenityOptions)?.category ?? "Other"]));
     const amenityLabels = amenityLabelsForCodes(amenityCodes, roomAmenityCatalog.labels);
-    return { id: room.id, name: data.name ?? "Room", description: data.description ?? "", totalInventory: data.totalInventory ?? 0, maxAdults: data.maxAdults ?? 1, maxChildren: data.maxChildren ?? 0, maxInfants: data.maxInfants ?? 10, maxOccupancy: data.maxOccupancy ?? Number(data.maxAdults ?? 1) + Number(data.maxChildren ?? 0), roomSizeSqFt: data.roomSizeSqFt ?? null, bedConfigurations: data.bedConfigurations ?? [], amenityCodes, amenityCategories, amenityLabels, customAmenities, customAmenityCategories, imageUrl: image?.imageUrl ?? null, imageSrcSet: image?.imageSrcSet ?? "", imageWidth: image?.width ?? 1, imageHeight: image?.height ?? 1, video, rates };
+    return { id: room.id, name: data.name ?? "Room", description: data.description ?? "", totalInventory: data.totalInventory ?? 0, maxAdults: data.maxAdults ?? 1, maxChildren: data.maxChildren ?? 0, maxInfants: data.maxInfants ?? 10, maxOccupancy: data.maxOccupancy ?? Number(data.maxAdults ?? 1) + Number(data.maxChildren ?? 0), roomSizeSqFt: data.roomSizeSqFt ?? null, bedConfigurations: data.bedConfigurations ?? [], amenityCodes, amenityCategories, amenityLabels, customAmenities, customAmenityCategories, imageUrl: image?.imageUrl ?? null, imageSrcSet: image?.imageSrcSet ?? "", imageWidth: image?.width ?? 1, imageHeight: image?.height ?? 1, images, video, rates };
   }));
   // Keep configured choices available even when the requested duration has no matching offer.
   const pricingDate = stay.checkIn ?? configurationDate;
