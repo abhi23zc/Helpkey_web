@@ -1,4 +1,5 @@
 "use client";
+import { ReservationGuestIds } from "@/components/guest-ids/reservation-guest-ids";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api/client";
@@ -217,6 +218,7 @@ function GuestForm({
 
   return (
     <section className="space-y-4 rounded-2xl border border-[#ede7dc] bg-white p-4 sm:p-5 text-[#061224] shadow-xs">
+      <ReservationGuestIds key={bookingId} bookingId={bookingId} audience="partner" />
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#f3efe8] pb-3.5">
         <div className="flex items-center gap-2.5">

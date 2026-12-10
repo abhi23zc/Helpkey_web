@@ -98,8 +98,9 @@ export function HotelGalleryDialog({
         {activeImage.kind === "video" && activeImage.videoUrl ? (
           <video
             key={activeImage.id}
-            controls
             autoPlay
+            muted
+            loop
             playsInline
             poster={activeImage.posterUrl}
             src={activeImage.videoUrl}

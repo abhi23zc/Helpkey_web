@@ -1,15 +1,21 @@
 "use client";
 import { useState } from "react";
+import { ChevronDown, MessageSquarePlus } from "lucide-react";
 import { unlistedRequestSchema } from "@/lib/stay/contracts";
 import type { z } from "zod";
 import { hotelTimeIso } from "./guest-input-fields";
+import { DateTimeField } from "@/components/shared/date-picker";
 export type UnlistedDraft = z.infer<typeof unlistedRequestSchema>;
 export function UnlistedRequestForm({
   timezone,
+  minDateTime,
+  maxDateTime,
   disabled,
   onAdd,
 }: {
   timezone: string;
+  minDateTime?: string;
+  maxDateTime?: string;
   disabled: boolean;
   onAdd: (v: UnlistedDraft) => void | Promise<void>;
 }) {
@@ -20,22 +26,41 @@ export function UnlistedRequestForm({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   return (
-    <div className="rounded-2xl border border-[var(--hk-border,#e7e4dc)] bg-white p-5">
+    <div className="overflow-hidden rounded-2xl border border-[var(--hk-border,#e7e4dc)] bg-white shadow-xs">
       <button
         type="button"
         disabled={disabled}
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        className="min-h-11 text-left text-sm font-semibold text-[#0b1f3a]"
+        aria-controls="unlisted-request-panel"
+        className="flex w-full items-center justify-between gap-4 p-5 text-left transition hover:bg-slate-50/70 disabled:cursor-not-allowed disabled:opacity-50"
       >
-        Ask the hotel for something else
+        <div className="flex items-start gap-3">
+          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[#e8d9b5] bg-[#fbf7ee] text-[#785d1c]">
+            <MessageSquarePlus className="h-4 w-4" />
+          </div>
+          <div>
+            <span className="block text-sm font-bold text-[#0b1f3a]">
+              Ask the hotel for something else
+            </span>
+            <span className="mt-0.5 block text-xs leading-5 text-slate-500">
+              The hotel reviews requests manually. Availability and price are not
+              confirmed.
+            </span>
+          </div>
+        </div>
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200 ${
+            open ? "rotate-180 text-[#0b1f3a]" : ""
+          }`}
+          aria-hidden="true"
+        />
       </button>
-      <p className="text-xs leading-5 text-slate-500">
-        The hotel reviews requests manually. Availability and price are not
-        confirmed.
-      </p>
       {open && (
-        <div className="mt-4 space-y-3">
+        <div
+          id="unlisted-request-panel"
+          className="space-y-3 border-t border-slate-100 px-5 pt-4 pb-5"
+        >
           <label className="block text-xs text-slate-600">
             Item or service *
             <input
@@ -57,17 +82,16 @@ export function UnlistedRequestForm({
               className="mt-1 w-full rounded-xl border border-slate-200 p-3 text-sm"
             />
           </label>
-          <label className="block text-xs text-slate-600">
-            When needed · hotel time ({timezone}) *
-            <input
-              name="unlistedItemWhen"
-              type="datetime-local"
-              aria-label="Request needed time"
-              value={when}
-              onChange={(e) => setWhen(e.target.value)}
-              className="mt-1 min-h-11 w-full rounded-xl border border-slate-200 p-3 text-sm"
-            />
-          </label>
+          <DateTimeField
+            id="unlisted-request-when"
+            label={`When needed · hotel time (${timezone}) *`}
+            ariaLabel="Request needed time"
+            value={when}
+            minDateTime={minDateTime}
+            maxDateTime={maxDateTime}
+            disabled={disabled || busy}
+            onChange={setWhen}
+          />
           {error && (
             <p role="alert" className="text-sm text-red-700">
               {error}

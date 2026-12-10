@@ -439,7 +439,7 @@ async function completeGuestDetails(page: Page) {
     page.getByRole("heading", { level: 1, name: "Guest details", exact: true }),
   ).toBeVisible();
   await page.getByPlaceholder("Full name as on ID").fill("Test Guest");
-  await page.getByLabel("Aadhaar Number").fill("123456789012");
+
   await page.getByPlaceholder("you@example.com").fill("guest@example.com");
   await page.getByPlaceholder("9876543210").fill("9876543210");
   await page
@@ -833,9 +833,7 @@ for (const width of [390, 768, 1366]) {
     await expect(page.getByPlaceholder("Full name as on ID")).toHaveValue(
       "Test Guest",
     );
-    await expect(page.getByLabel("Aadhaar Number")).toHaveValue(
-      "1234 5678 9012",
-    );
+    await expect(page.getByLabel("Guest ID").first()).toHaveValue("in-person");
     await page
       .getByRole("button", { name: "Continue to personalize", exact: true })
       .filter({ visible: true })
@@ -854,7 +852,7 @@ for (const width of [390, 768, 1366]) {
     expect(page.url()).not.toContain("1234");
     await page.reload();
     await expect(page).toHaveURL(/step=details/);
-    await expect(page.getByLabel("Aadhaar Number")).toHaveValue("");
+    await expect(page.getByLabel("Guest ID").first()).toHaveValue("in-person");
   });
 }
 
@@ -863,6 +861,7 @@ test("empty extras and failed options never require a Skip action", async ({
 }) => {
   await fixture(page, []);
   await page.goto("/checkout-fixture");
+  await page.getByPlaceholder("Full name as on ID").fill("");
   await page
     .getByRole("button", { name: "Continue to personalize", exact: true })
     .filter({ visible: true })
@@ -870,7 +869,7 @@ test("empty extras and failed options never require a Skip action", async ({
   await expect(
     page.getByRole("heading", { level: 1, name: "Guest details" }),
   ).toBeVisible();
-  await expect(page.getByLabel("Aadhaar Number")).toBeFocused();
+  await expect(page.getByPlaceholder("Full name as on ID")).toBeFocused();
   await completeGuestDetails(page);
   await expect(
     page.getByText("Your stay is ready as it is", { exact: true }),
@@ -1774,4 +1773,61 @@ test("existing requests edit universal responses once without changing arrival",
   await row("Extra pillows").getByRole("button", { name: "Save request" }).click();
   expect(edits.at(-1)).toMatchObject({ selection: { quantity: 2 } });
   await expect(page.locator("summary").filter({ hasText: "Room Aroma" })).toHaveCount(1);
+});
+
+test("saved Aadhaar fills the adult name and clears when the name changes", async ({ page }) => {
+  await fixture(page, []);
+  const savedId = "be235625-8b4a-4f91-b20f-3506a905aa80";
+  await page.route("**/api/guest-ids", route => route.fulfill({ json: { guests: [{ id: savedId, name: "Saved Adult" }] } }));
+  await page.goto("/checkout-fixture");
+  const picker = page.getByLabel("Guest ID").first();
+  await picker.selectOption(savedId);
+  await expect(page.getByPlaceholder("Full name as on ID")).toHaveValue("Saved Adult");
+  await expect(page.getByRole("checkbox", { name: /gave me permission/i })).toBeVisible();
+  await page.getByPlaceholder("Full name as on ID").fill("Different Adult");
+  await expect(picker).toHaveValue("in-person");
+  await expect(page.getByRole("checkbox", { name: /gave me permission/i })).toHaveCount(0);
+  await picker.selectOption("upload");
+  await expect(page.getByLabel("Front", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Back", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Save for future bookings")).toBeChecked();
+});
+
+test("booking submits an uploaded Aadhaar pair by reference after permission", async ({ page }) => {
+  await fixture(page, []);
+  const pairId = "be235625-8b4a-4f91-b20f-3506a905aa80";
+  let bookingBody: Record<string, unknown> | undefined;
+  let uploadRequests = 0;
+  await page.route("**/api/guest-ids", async route => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { guests: [] } });
+    const multipart = route.request().postData() ?? "";
+    expect(multipart).toContain('name="front"');
+    expect(multipart).toContain('name="back"');
+    uploadRequests++;
+    return route.fulfill({ status: 201, json: { id: pairId, name: "Test Guest" } });
+  });
+  await page.route("**/api/bookings", route => {
+    bookingBody = route.request().postDataJSON();
+    return route.fulfill({ status: 422, json: { error: "Fixture captured the booking request." } });
+  });
+  await page.goto("/checkout-fixture");
+  await page.getByPlaceholder("Full name as on ID").fill("Test Guest");
+  await page.getByPlaceholder("you@example.com").fill("guest@example.com");
+  await page.getByPlaceholder("9876543210").fill("9876543210");
+  await page.getByLabel("Guest ID").first().selectOption("upload");
+  const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+mpsQAAAAASUVORK5CYII=", "base64");
+  await page.getByLabel("Front", { exact: true }).setInputFiles({ name: "front.png", mimeType: "image/png", buffer: image });
+  await page.getByLabel("Back", { exact: true }).setInputFiles({ name: "back.png", mimeType: "image/png", buffer: image });
+  await page.getByRole("checkbox", { name: /gave me permission/i }).check();
+  await page.getByRole("button", { name: "Continue to personalize", exact: true }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "Continue to review", exact: true }).filter({ visible: true }).click();
+  expect(uploadRequests).toBe(0);
+  await page.getByRole("checkbox", { name: /I agree to the Helpkey/ }).check();
+  await page.getByRole("checkbox", { name: /I confirm that all staying guests/ }).check();
+  await page.getByRole("button", { name: /Pay .* & confirm/ }).filter({ visible: true }).click();
+  await expect.poll(() => bookingBody).toMatchObject({
+    guestIds: { authorized: true, adults: [{ source: "upload", pairId, save: true }] },
+  });
+  expect(uploadRequests).toBe(1);
+  expect(bookingBody).not.toHaveProperty("adultAadhaarLastFour");
 });

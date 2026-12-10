@@ -1,3 +1,4 @@
+import { cleanupGuestIds } from "./guest-id-cleanup";
 import { safeJobId } from "../../lib/background/jobs";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { db } from "./firebase";
@@ -65,6 +66,7 @@ async function cleanup() {
     // cleanup container or prevent expired private-upload cleanup.
     console.error("legacy media lease recovery skipped", error);
   }
-  console.log(JSON.stringify({ pendingUploadsDeleted: expired.size - failures, objectsDeleted, cleanupFailures: failures, discardedDraftsCleaned: discardedCleaned, discardedDraftCleanupFailures: discardedFailures, aadhaarLabDeleted: aadhaarDeleted, aadhaarLabFailures: aadhaarFailures, expiredLegacyLeasesRecovered: recoveredLeases }));
+  const guestIds = await cleanupGuestIds();
+  console.log(JSON.stringify({ guestIds, pendingUploadsDeleted: expired.size - failures, objectsDeleted, cleanupFailures: failures, discardedDraftsCleaned: discardedCleaned, discardedDraftCleanupFailures: discardedFailures, aadhaarLabDeleted: aadhaarDeleted, aadhaarLabFailures: aadhaarFailures, expiredLegacyLeasesRecovered: recoveredLeases }));
 }
 void cleanup().catch((error) => { console.error(error); process.exitCode = 1; });

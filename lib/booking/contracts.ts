@@ -1,3 +1,4 @@
+import { guestIdSelections } from "@/lib/guest-ids/contracts";
 import { z } from "zod";
 import { selectionsSchema, travelerPreferencesSchema, unlistedRequestSchema } from "@/lib/stay/contracts";
 import { validDate } from "./domain";
@@ -30,6 +31,7 @@ export const createBookingInput = bookingInput.extend({
   adultGuestNames: z.array(z.string().trim().min(2).max(120)).min(1).max(12),
   // Do not accept or persist full Aadhaar numbers in a booking record. The
   // checkout validates locally and submits only the final four digits.
+  guestIds: guestIdSelections.optional(),
   adultAadhaarLastFour: z.array(z.string().regex(/^\d{4}$/)).min(1).max(12).optional(),
   bookingContact: z.object({
     name: z.string().trim().min(2).max(120),

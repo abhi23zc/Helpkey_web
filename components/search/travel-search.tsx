@@ -15,6 +15,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api/client";
 import { queryKeys } from "@/lib/query/keys";
+import { UniversalCalendar } from "@/components/shared/date-picker";
 import {
   Building2,
   Calendar,
@@ -861,9 +862,16 @@ function TravelSearchContent({
                   </span>
                 </button>
                 {open === "dayDate" && (
-                  <DayDatePopover
+                  <UniversalCalendar
+                    mode="single"
                     value={checkIn}
-                    onPick={(day) => {
+                    minDate={plusDays(0)}
+                    maxDate={plusDays(365)}
+                    align="left"
+                    dialogLabel="Choose arrival date"
+                    className="w-[min(22rem,calc(100vw-2rem))] p-5"
+                    onClose={() => setOpen(null)}
+                    onSelect={(day) => {
                       setCheckIn(day);
                       setOpen(null);
                     }}
@@ -927,10 +935,18 @@ function TravelSearchContent({
                   </span>
                 </button>
                 {open === "dates" && (
-                  <CalendarPopover
+                  <UniversalCalendar
+                    mode="range"
                     checkIn={checkIn}
                     checkOut={checkOut}
+                    minDate={plusDays(0)}
+                    maxDate={plusDays(365)}
+                    align="left"
+                    dialogLabel="Choose travel dates"
+                    showFooterDone={false}
+                    className="md:w-[min(44rem,calc(100vw-2rem))] p-5"
                     onPick={pickDate}
+                    onClose={() => setOpen(null)}
                     onClear={() => {
                       setCheckIn("");
                       setCheckOut("");
@@ -1285,221 +1301,6 @@ function Counter({
         >
           <Plus className="h-3.5 w-3.5" />
         </button>
-      </div>
-    </div>
-  );
-}
-
-function CalendarPopover({
-  checkIn,
-  checkOut,
-  onPick,
-  onClear,
-}: {
-  checkIn: string;
-  checkOut: string;
-  onPick: (date: string) => void;
-  onClear: () => void;
-}) {
-  const [month, setMonth] = useState(() => {
-    const d = new Date();
-    d.setDate(1);
-    return d;
-  });
-  const today = plusDays(0);
-  const max = plusDays(365);
-  const months = [
-    month,
-    new Date(month.getFullYear(), month.getMonth() + 1, 1),
-  ];
-
-  return (
-    <div
-      role="dialog"
-      aria-label="Choose travel dates"
-      className="absolute left-0 top-[calc(100%+8px)] z-50 w-[min(44rem,calc(100vw-2rem))] rounded-[20px] border border-slate-200/80 bg-white p-5 shadow-[0_20px_45px_rgba(11,31,58,0.18)]"
-    >
-      <div className="mb-4 flex items-center justify-between">
-        <button
-          type="button"
-          onClick={() =>
-            setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))
-          }
-          aria-label="Previous month"
-          className="rounded-full p-1.5 hover:bg-slate-100 text-slate-700"
-        >
-          <ChevronLeft className="h-5 w-5" />
-        </button>
-        <b className="text-sm font-bold text-slate-800">
-          Select check-in, then check-out
-        </b>
-        <button
-          type="button"
-          onClick={() =>
-            setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))
-          }
-          aria-label="Next month"
-          className="rounded-full p-1.5 hover:bg-slate-100 text-slate-700"
-        >
-          <ChevronRight className="h-5 w-5" />
-        </button>
-      </div>
-
-      <div className="grid gap-6 sm:grid-cols-2">
-        {months.map((m) => (
-          <Month
-            key={m.toISOString()}
-            month={m}
-            today={today}
-            max={max}
-            checkIn={checkIn}
-            checkOut={checkOut}
-            onPick={onPick}
-          />
-        ))}
-      </div>
-
-      <div className="mt-4 border-t border-slate-100 pt-3 text-right">
-        <button
-          type="button"
-          onClick={onClear}
-          className="text-xs font-bold text-slate-600 underline hover:text-slate-900"
-        >
-          Clear dates
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function Month({ month, today, max, checkIn, checkOut, onPick }: any) {
-  const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
-  const leading = new Date(month.getFullYear(), month.getMonth(), 1).getDay();
-
-  return (
-    <div>
-      <p className="mb-3 text-center font-bold text-sm text-slate-800">
-        {month.toLocaleString("en-IN", { month: "long", year: "numeric" })}
-      </p>
-      <div className="mb-2 grid grid-cols-7 text-center text-xs font-semibold text-slate-400">
-        {"SMTWTFS".split("").map((x, i) => (
-          <span key={i}>{x}</span>
-        ))}
-      </div>
-      <div className="grid grid-cols-7 gap-1">
-        {Array.from({ length: leading }).map((_, i) => (
-          <span key={`e${i}`} />
-        ))}
-        {Array.from({ length: days }).map((_, i) => {
-          const key = `${month.getFullYear()}-${pad(month.getMonth() + 1)}-${pad(i + 1)}`;
-          const disabled = key < today || key > max;
-          const selected = key === checkIn || key === checkOut;
-          const between =
-            checkIn && checkOut && key > checkIn && key < checkOut;
-
-          return (
-            <button
-              key={key}
-              type="button"
-              disabled={disabled}
-              onClick={() => onPick(key)}
-              className={`h-8 rounded-full text-xs font-semibold transition disabled:text-slate-300 disabled:hover:bg-transparent ${
-                selected
-                  ? "bg-[var(--hk-navy-strong)] text-white"
-                  : between
-                    ? "bg-slate-100 text-slate-900 rounded-none"
-                    : "hover:bg-slate-100 text-slate-700"
-              }`}
-            >
-              {i + 1}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-// Single-date calendar used by hourly stays (one arrival day, no range).
-function DayDatePopover({
-  value,
-  onPick,
-}: {
-  value: string;
-  onPick: (date: string) => void;
-}) {
-  const [month, setMonth] = useState(() => {
-    const d = value ? new Date(`${value}T00:00:00`) : new Date();
-    d.setDate(1);
-    return d;
-  });
-  const today = plusDays(0);
-  const max = plusDays(365);
-  const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
-  const leading = new Date(month.getFullYear(), month.getMonth(), 1).getDay();
-
-  return (
-    <div
-      role="dialog"
-      aria-label="Choose arrival date"
-      className="absolute left-0 top-[calc(100%+8px)] z-50 w-[min(22rem,calc(100vw-2rem))] rounded-[20px] border border-slate-200/80 bg-white p-5 shadow-[0_20px_45px_rgba(11,31,58,0.18)]"
-    >
-      <div className="mb-4 flex items-center justify-between">
-        <button
-          type="button"
-          onClick={() =>
-            setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))
-          }
-          aria-label="Previous month"
-          className="rounded-full p-1.5 hover:bg-slate-100 text-slate-700"
-        >
-          <ChevronLeft className="h-5 w-5" />
-        </button>
-        <b className="text-sm font-bold text-slate-800">
-          {month.toLocaleString("en-IN", { month: "long", year: "numeric" })}
-        </b>
-        <button
-          type="button"
-          onClick={() =>
-            setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))
-          }
-          aria-label="Next month"
-          className="rounded-full p-1.5 hover:bg-slate-100 text-slate-700"
-        >
-          <ChevronRight className="h-5 w-5" />
-        </button>
-      </div>
-
-      <div className="mb-2 grid grid-cols-7 text-center text-xs font-semibold text-slate-400">
-        {"SMTWTFS".split("").map((x, i) => (
-          <span key={i}>{x}</span>
-        ))}
-      </div>
-      <div className="grid grid-cols-7 gap-1">
-        {Array.from({ length: leading }).map((_, i) => (
-          <span key={`e${i}`} />
-        ))}
-        {Array.from({ length: days }).map((_, i) => {
-          const key = `${month.getFullYear()}-${pad(month.getMonth() + 1)}-${pad(i + 1)}`;
-          const disabled = key < today || key > max;
-          const selected = key === value;
-
-          return (
-            <button
-              key={key}
-              type="button"
-              disabled={disabled}
-              onClick={() => onPick(key)}
-              className={`h-9 rounded-full text-xs font-semibold transition disabled:text-slate-300 disabled:hover:bg-transparent ${
-                selected
-                  ? "bg-[var(--hk-navy-strong)] text-white"
-                  : "hover:bg-slate-100 text-slate-700"
-              }`}
-            >
-              {i + 1}
-            </button>
-          );
-        })}
       </div>
     </div>
   );

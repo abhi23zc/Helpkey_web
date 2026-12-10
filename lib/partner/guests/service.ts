@@ -7,6 +7,7 @@ import { z } from "zod";
 import { adminDb, adminAuth } from "@/lib/firebase/admin";
 import { operationalAccess } from "@/lib/partner/pms/access";
 import { ApiException } from "@/lib/api/errors";
+import { prepareEditedGuestShareRevocation } from "@/lib/guest-ids/lifecycle";
 import { searchableTokens } from "@/lib/partner/guests/tokens";
 const name = z.string().trim().min(2).max(120);
 const people = z
@@ -99,6 +100,8 @@ export async function guestRegistration(
         )
       )
         throw new ApiException("GUEST_COUNT_MISMATCH", 422);
+    const revokeGuestShares = await prepareEditedGuestShareRevocation(adminDb, tx, id, registrationFacts(b).occupants.filter(guest => guest.ageGroup === "adult").map(guest => guest.name), input.occupants.filter(guest => guest.ageGroup === "adult").map(guest => guest.name));
+    revokeGuestShares?.();
     tx.update(ref, {
       occupants: input.occupants,
       registrationVersion: 1,

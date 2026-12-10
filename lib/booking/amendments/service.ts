@@ -1,3 +1,4 @@
+import { prepareEditedGuestShareRevocation } from "@/lib/guest-ids/lifecycle";
 import { stayFinancials } from "@/lib/stay/domain";
 import "server-only";
 import { randomUUID } from "node:crypto";
@@ -337,7 +338,9 @@ export async function prepareApplication(
     ),
   };
   const finance = await prepareAmendmentAgreement(tx, id, a.id, b, revised);
+  const revokeGuestShares = await prepareEditedGuestShareRevocation(adminDb, tx, id, b.leadGuest?.adultGuestNames ?? [], r.patch.leadGuest.adultGuestNames);
   return () => {
+    revokeGuestShares?.();
     finance();
     // Original + additional are currently reserved. Release only original-only slots.
     const retainedKeys = new Set(
@@ -673,6 +676,8 @@ export async function patchGuests(uid: string, id: string, raw: unknown) {
     const property = (
       await tx.get(adminDb.collection("properties").doc(b.propertyId))
     ).data();
+    const revokeGuestShares = await prepareEditedGuestShareRevocation(adminDb, tx, id, b.leadGuest?.adultGuestNames ?? [], input.occupants.filter(guest => guest.ageGroup === "adult").map(guest => guest.name));
+    revokeGuestShares?.();
     tx.update(bookingRef(id), {
       ...guestPatch(b, input),
       searchTokens: guestSearchTokens(b, input, b.roomType.name),

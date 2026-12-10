@@ -1,3 +1,4 @@
+import { prepareGuestIdShares } from "@/lib/guest-ids/service";
 import { policySnapshot, readTieredPolicy, cancellationTierIndex, tieredRoomRefund } from "@/lib/booking/cancellation-policy";
 import { approvedRule, priceRoomTax, priceBookingExtras, taxCalculationFacts } from "@/lib/finance-settings/booking-tax";
 import { enforceMarketplaceDues } from "@/lib/dues/enforcement";
@@ -454,6 +455,7 @@ async function holdInventoryAndCreateBooking(uid: string, input: CreateBookingIn
     const confirmationCode = generateBookingReference(configuredCity, property.slug ?? quoteData.propertySlug);
     const referenceRef = adminDb.collection("bookingReferences").doc(confirmationCode);
     if ((await tx.get(referenceRef)).exists) throw new Error("BOOKING_REFERENCE_COLLISION");
+    const attachGuestIds = !manual && input.guestIds ? await prepareGuestIdShares(tx, uid, id, input.adultGuestNames, input.guestIds.adults) : null;
     const initialCash = manual && manual.collectedPaise > 0 && manual.collectionMethod === "cash" ? await prepareCash(tx, quoteData.propertyId, uid, "collection", manual.collectedPaise) : null;
     const allocations = allocateIntervals(current.startAt, current.inventoryEndAt, current.timezone);
     const assign = manual?.physicalUnitId ? await prepareCreationAssignment(tx, id, { ...current, propertyId: propertyRef.id, roomType: { id: roomRef.id } }, manual.physicalUnitId, manual.purpose === "walk_in") : undefined;
@@ -476,6 +478,7 @@ async function holdInventoryAndCreateBooking(uid: string, input: CreateBookingIn
       for (const ref of refs) tx.set(ref, { propertyId: propertyRef.id, roomTypeId: roomRef.id, reserved: FieldValue.increment(1), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     }
 
+    attachGuestIds?.();
     initialCash?.apply();
     saveAgreement();
     const initialStatus = input.paymentMethod === "pay_at_property" ? "confirmed" : "pending_payment";

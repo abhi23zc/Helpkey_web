@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api/client";
+import { localTodayIso, SingleDateField } from "@/components/shared/date-picker";
 import type { Proposal } from "@/lib/booking/amendments/domain";
 import type {
   editOptions,
@@ -428,16 +429,13 @@ function BookingEditor({
                         ))}
                       </select>
                     </label>
-                    <label className="text-sm">
-                      Arrival date
-                      <input
-                        required
-                        type="date"
-                        className={field}
-                        value={draft.checkIn}
-                        onChange={(e) => change({ checkIn: e.target.value })}
-                      />
-                    </label>
+                    <SingleDateField
+                      label="Arrival date"
+                      value={draft.checkIn}
+                      minDate={localTodayIso(0)}
+                      dialogLabel="Choose arrival date"
+                      onChange={(val) => change({ checkIn: val })}
+                    />
                     {options.current.bookingMode === "hourly" ? (
                       <>
                         <label className="text-sm">
@@ -471,16 +469,13 @@ function BookingEditor({
                         </label>
                       </>
                     ) : (
-                      <label className="text-sm">
-                        Departure date
-                        <input
-                          required
-                          type="date"
-                          className={field}
-                          value={draft.checkOut}
-                          onChange={(e) => change({ checkOut: e.target.value })}
-                        />
-                      </label>
+                      <SingleDateField
+                        label="Departure date"
+                        value={draft.checkOut ?? ""}
+                        minDate={draft.checkIn || localTodayIso(0)}
+                        dialogLabel="Choose departure date"
+                        onChange={(val) => change({ checkOut: val })}
+                      />
                     )}
                     {(["adults", "children", "infants"] as const).map((k) => (
                       <label key={k} className="text-sm capitalize">

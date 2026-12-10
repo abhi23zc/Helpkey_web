@@ -1,5 +1,6 @@
 "use client";
 import { ChevronDown } from "lucide-react";
+import { DateTimeField } from "@/components/shared/date-picker";
 import { needsResponseText, resolveResponse } from "@/lib/stay/response";
 import type { Offering, Selection } from "@/lib/stay/contracts";
 const field =
@@ -10,37 +11,38 @@ export function GuestInputFields({
   onChange,
   disabled,
   timezone,
+  minDateTime,
+  maxDateTime,
 }: {
   offering: Offering;
   value?: Selection["inputs"];
   onChange: (v: NonNullable<Selection["inputs"]>) => void;
   disabled: boolean;
   timezone: string;
+  minDateTime?: string;
+  maxDateTime?: string;
 }) {
   const patch = (v: Partial<NonNullable<Selection["inputs"]>>) =>
     onChange({ ...value, ...v });
   return (
     <fieldset disabled={disabled} className="space-y-3 text-xs text-slate-600">
       {(o.formType === "scheduled" || o.timeRequired) && (
-        <label className="block">
-          When needed · hotel time ({timezone}) *
-          <input
-            name="serviceAt"
-            type="datetime-local"
-            aria-label={`${o.name} service time`}
-            className={field}
-            value={
-              value.serviceAt ? localHotelTime(value.serviceAt, timezone) : ""
-            }
-            onChange={(e) =>
-              patch({
-                serviceAt: e.target.value
-                  ? hotelTimeIso(e.target.value, timezone)
-                  : undefined,
-              })
-            }
-          />
-        </label>
+        <DateTimeField
+          id={`extra-time-${o.id}`}
+          label={`When needed · hotel time (${timezone}) *`}
+          ariaLabel={`${o.name} service time`}
+          disabled={disabled}
+          minDateTime={minDateTime}
+          maxDateTime={maxDateTime}
+          value={
+            value.serviceAt ? localHotelTime(value.serviceAt, timezone) : ""
+          }
+          onChange={(next) =>
+            patch({
+              serviceAt: next ? hotelTimeIso(next, timezone) : undefined,
+            })
+          }
+        />
       )}
       {(o.formType === "scheduled" ||
         o.pricingUnit === "person" ||

@@ -1,3 +1,4 @@
+import { SavedGuestIds } from "@/components/guest-ids/saved-guest-ids";
 import Link from "next/link";
 import type { AppUser } from "@/types/auth";
 import { SiteHeader } from "@/components/shared/site-header";
@@ -42,6 +43,7 @@ export function ProfilePage({ user }: { user: AppUser }) {
         <AccountSidebar />
         <section className="space-y-6 md:col-span-9">
           <ProfileHero user={user} />
+          <SavedGuestIds />
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
             <PersonalDetailsCard user={user} />
             <PreferencesCard />

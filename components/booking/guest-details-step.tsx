@@ -5,17 +5,13 @@ import {
   Briefcase,
   Building2,
   Cake,
-  Check,
   ChevronDown,
-  Lock,
   Mail,
-  ShieldCheck,
   User,
   UserCheck,
   Users,
 } from "lucide-react";
 import { GuestCounterRow } from "@/components/booking/guest-counter-row";
-import { normalizeAadhaar } from "@/lib/aadhaar";
 import {
   guestSummary,
   sameGuests,
@@ -24,12 +20,6 @@ import {
   type GuestLimits,
 } from "@/lib/booking/checkout-state";
 import type { TravelerCategory } from "@/lib/stay/contracts";
-
-const formatAadhaar = (value: string) =>
-  value
-    .replace(/\D/g, "")
-    .slice(0, 12)
-    .replace(/(\d{4})(?=\d)/g, "$1 ");
 
 export type BillingAddress = {
   line1: string;
@@ -214,12 +204,10 @@ export function GuestDetailsStep({
   activeNames,
   names,
   setNames,
-  aadhaarNumbers,
-  setAadhaarNumbers,
-  visibleAadhaar,
-  setVisibleAadhaar,
+  guestIdControl,
+  guestIdConfirmation,
+  onGuestNameEdited,
   nameErrors,
-  aadhaarErrors,
   hasAttemptedSubmit,
   bookingContactName,
   setBookingContactName,
@@ -268,14 +256,10 @@ export function GuestDetailsStep({
   activeNames: string[];
   names: string[];
   setNames: (fn: (curr: string[]) => string[]) => void;
-  aadhaarNumbers: string[];
-  setAadhaarNumbers: (fn: (curr: string[]) => string[]) => void;
-  visibleAadhaar: Record<number, boolean>;
-  setVisibleAadhaar: (
-    fn: (curr: Record<number, boolean>) => Record<number, boolean>,
-  ) => void;
+  guestIdControl: (index: number) => React.ReactNode;
+  guestIdConfirmation: React.ReactNode;
+  onGuestNameEdited: (index: number) => void;
   nameErrors: boolean[];
-  aadhaarErrors: boolean[];
   hasAttemptedSubmit: boolean;
   bookingContactName: string;
   setBookingContactName: (v: string) => void;
@@ -667,11 +651,6 @@ export function GuestDetailsStep({
         <div className="grid gap-4 sm:grid-cols-2">
           {activeNames.map((name, index) => {
             const isNameInvalid = hasAttemptedSubmit && nameErrors[index];
-            const aadhaarValue = aadhaarNumbers[index] ?? "";
-            const isAadhaarInvalid = hasAttemptedSubmit && aadhaarErrors[index];
-            const isAadhaarComplete =
-              normalizeAadhaar(aadhaarValue).length === 12;
-
             return (
               <div key={index} className="space-y-4">
                 <div>
@@ -690,13 +669,10 @@ export function GuestDetailsStep({
                       aria-label={`Adult guest ${index + 1} full name`}
                       aria-invalid={isNameInvalid}
                       value={name}
-                      onChange={(event) =>
-                        setNames((curr) =>
-                          curr.map((item, pos) =>
-                            pos === index ? event.target.value : item,
-                          ),
-                        )
-                      }
+                      onChange={(event) => {
+                        onGuestNameEdited(index);
+                        setNames(curr => curr.map((item, pos) => pos === index ? event.target.value : item));
+                      }}
                       placeholder={
                         index === 0
                           ? "Full name as on ID"
@@ -716,80 +692,13 @@ export function GuestDetailsStep({
                   )}
                 </div>
 
-                <div>
-                  <div className="mb-2 flex items-center justify-between">
-                    <label
-                      htmlFor={`aadhaar-${index}`}
-                      className="block text-xs font-bold text-slate-700"
-                    >
-                      Aadhaar Number <span className="text-rose-500">*</span>
-                    </label>
-                    {isAadhaarComplete && (
-                      <span className="flex items-center gap-1 text-[11px] font-semibold text-[#0b1f3a]">
-                        <Check className="h-3.5 w-3.5 text-[#b48a3c]" /> 12
-                        digits
-                      </span>
-                    )}
-                  </div>
-                  <div className="relative flex items-center">
-                    <ShieldCheck className="pointer-events-none absolute left-4 h-4 w-4 text-slate-400" />
-                    <input
-                      id={`aadhaar-${index}`}
-                      name={`adultGuestAadhaar_${index}`}
-                      type={visibleAadhaar[index] ? "text" : "password"}
-                      inputMode="numeric"
-                      autoComplete="off"
-                      aria-invalid={isAadhaarInvalid}
-                      value={aadhaarValue}
-                      onChange={(event) =>
-                        setAadhaarNumbers((curr) =>
-                          curr.map((item, pos) =>
-                            pos === index
-                              ? formatAadhaar(event.target.value)
-                              : item,
-                          ),
-                        )
-                      }
-                      placeholder="XXXX XXXX XXXX"
-                      className={`w-full rounded-xl border bg-white py-3 pr-16 pl-11 font-mono text-sm tracking-wider text-[#141b2b] outline-none transition placeholder:font-sans placeholder:tracking-normal placeholder:text-slate-400 focus:border-[#000615] focus:ring-2 focus:ring-[#000615]/10 ${
-                        isAadhaarInvalid
-                          ? "hk-input-error border-rose-400 bg-rose-50/20"
-                          : "border-[#c4c6ce]/40 hover:border-slate-300"
-                      }`}
-                    />
-                    <button
-                      type="button"
-                      aria-label={`${visibleAadhaar[index] ? "Hide" : "Show"} Aadhaar`}
-                      onClick={() =>
-                        setVisibleAadhaar((curr) => ({
-                          ...curr,
-                          [index]: !curr[index],
-                        }))
-                      }
-                      className="absolute right-2 rounded-lg px-2 py-2 text-xs font-semibold text-[#000615] transition hover:bg-slate-100"
-                    >
-                      {visibleAadhaar[index] ? "Hide" : "Show"}
-                    </button>
-                  </div>
-                  {isAadhaarInvalid && (
-                    <p className="mt-1.5 text-xs font-medium text-rose-600">
-                      Enter a valid 12-digit Aadhaar number
-                    </p>
-                  )}
-                </div>
+                {guestIdControl(index)}
               </div>
             );
           })}
         </div>
 
-        <div className="flex items-center gap-2.5 border-t border-[#c4c6ce]/30 pt-3 text-xs text-slate-400">
-          <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-          <span>
-            Your Aadhaar is processed securely with 256-bit encryption. Only the
-            last 4 digits are retained on the booking voucher for validation at
-            check-in.
-          </span>
-        </div>
+        {guestIdConfirmation}
       </div>
 
       {/* CARD 2: Contact Information (when not booking for someone else) */}

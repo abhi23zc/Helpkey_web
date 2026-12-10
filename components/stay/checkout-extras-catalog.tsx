@@ -75,6 +75,8 @@ export function CheckoutExtrasCatalog({
   preferences,
   startAt,
   timezone,
+  minDateTime,
+  maxDateTime,
   currency,
   disabled,
   roomTypeId,
@@ -89,6 +91,8 @@ export function CheckoutExtrasCatalog({
   onPreferences: (value: TravelerCategory[]) => void;
   startAt: string;
   timezone: string;
+  minDateTime?: string;
+  maxDateTime?: string;
   currency: string;
   disabled: boolean;
   roomTypeId: string;
@@ -728,6 +732,8 @@ export function CheckoutExtrasCatalog({
                           <GuestInputFields
                             offering={selectedModalOffering}
                             timezone={timezone}
+                            minDateTime={minDateTime}
+                            maxDateTime={maxDateTime}
                             disabled={disabled}
                             value={
                               inputDrafts[

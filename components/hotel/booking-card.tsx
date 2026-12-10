@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Calendar, ChevronDown, Clock, Star, Users } from "lucide-react";
 import { GuestCounterRow } from "@/components/booking/guest-counter-row";
 import { CalendarPopoverModal } from "@/components/hotel/calendar-popover";
+import { SingleDateField } from "@/components/shared/date-picker";
 import { buildTimeOptions } from "@/components/shared/form-controls";
 import { apiFetch } from "@/lib/api/client";
 import { checkoutInputFromSearchParams } from "@/lib/booking/checkout";
@@ -335,34 +336,23 @@ export function BookingCard({
 
         {hourly ? (
           <div className="mt-4 space-y-2.5">
-            <label
-              htmlFor="hk-hourly-date"
-              className="block rounded-xl border border-slate-200 bg-white p-3 transition-all focus-within:border-[var(--hk-navy)] focus-within:ring-2 focus-within:ring-[var(--hk-navy)]/10 hover:border-slate-300"
-            >
-              <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-400">
-                Arrival date
-              </span>
-              <span className="mt-1 block">
-                <input
-                  id="hk-hourly-date"
-                  name="arrivalDate"
-                  aria-label="Arrival date"
-                  type="date"
-                  min={today}
-                  value={checkIn}
-                  onChange={(event) => {
-                    onStayChange(
-                      {
-                        checkIn: event.target.value,
-                        checkOut: undefined,
-                      },
-                      true,
-                    );
-                  }}
-                  className="w-full bg-transparent text-xs font-semibold text-[var(--hk-navy)] focus:outline-none md:text-sm"
-                />
-              </span>
-            </label>
+            <SingleDateField
+              id="hk-hourly-date"
+              label="Arrival date"
+              value={checkIn}
+              minDate={today}
+              align="right"
+              dialogLabel="Choose arrival date"
+              onChange={(date) => {
+                onStayChange(
+                  {
+                    checkIn: date,
+                    checkOut: undefined,
+                  },
+                  true,
+                );
+              }}
+            />
 
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <label

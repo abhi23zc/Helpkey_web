@@ -12,6 +12,10 @@ type Amenity = { code: string; label: string };
 type Summary = {
   startAt: string;
   timezone: string;
+  checkIn?: string;
+  checkOut?: string;
+  arrivalTime?: string;
+  departureTime?: string;
   currency: string;
   customizations: StayRequest[];
   extrasTotalPaise: number;
@@ -98,6 +102,16 @@ export function CheckoutPersonalization({
           onPreferences={setPreferences}
           startAt={quote.startAt}
           timezone={quote.timezone}
+          minDateTime={
+            quote.checkIn && quote.arrivalTime
+              ? `${quote.checkIn}T${quote.arrivalTime}`
+              : undefined
+          }
+          maxDateTime={
+            quote.checkOut && quote.departureTime
+              ? `${quote.checkOut}T${quote.departureTime}`
+              : undefined
+          }
           currency={quote.currency}
           disabled={locked || optionsLoading || optionsError}
         />

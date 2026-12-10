@@ -25,7 +25,8 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api/client";
 import { queryKeys } from "@/lib/query/keys";
 import type { CheckoutDisplay, CheckoutInput } from "@/lib/booking/checkout";
-import { normalizeAadhaar } from "@/lib/aadhaar";
+import { GuestIdInput, resolveGuestId, useSavedGuestIds, type GuestIdChoice } from "@/components/guest-ids/guest-id-input";
+import type { GuestIdSelection } from "@/lib/guest-ids/contracts";
 import {
   clampGuests,
   guestLimits,
@@ -77,14 +78,6 @@ declare global {
     }) => { open: () => void };
   }
 }
-
-/** Checkout requires only a 12-digit numeric ID; it does not validate Aadhaar checksums. */
-const checkAadhaarValidity = (val: string) => {
-  const digits = normalizeAadhaar(val);
-  return /^\d{12}$/.test(digits);
-};
-
-
 
 async function loadRazorpay() {
   if (window.Razorpay) return;
@@ -169,12 +162,11 @@ export function BookingCheckout({
       index === 0 ? (appUser?.fullName ?? "") : "",
     ),
   );
-  const [aadhaarNumbers, setAadhaarNumbers] = useState<string[]>(() =>
-    Array.from({ length: guests.adults }, () => ""),
-  );
-  const [visibleAadhaar, setVisibleAadhaar] = useState<Record<number, boolean>>(
-    {},
-  );
+  const [guestIdChoices, setGuestIdChoices] = useState<Record<number, GuestIdChoice>>({});
+  const [guestIdAuthorized, setGuestIdAuthorized] = useState(false);
+  const { guests: savedGuestIds } = useSavedGuestIds(appUser?.uid ?? null);
+  const resolvedIds = useRef(new WeakMap<GuestIdChoice, GuestIdSelection>());
+  const submittedIds = useRef("");
   const [bookingForSomeoneElse, setBookingForSomeoneElse] = useState(false);
   const [bookingContactName, setBookingContactName] = useState("");
   const [email, setEmail] = useState("");
@@ -337,11 +329,6 @@ export function BookingCheckout({
     () => names.slice(0, guests.adults),
     [names, guests.adults],
   );
-  const activeAadhaar = useMemo(
-    () => aadhaarNumbers.slice(0, guests.adults),
-    [aadhaarNumbers, guests.adults],
-  );
-
   const nameErrors = useMemo(() => {
     return Array.from(
       { length: guests.adults },
@@ -349,12 +336,11 @@ export function BookingCheckout({
     );
   }, [names, guests.adults]);
 
-  const aadhaarErrors = useMemo(() => {
-    return Array.from(
-      { length: guests.adults },
-      (_, index) => !checkAadhaarValidity(aadhaarNumbers[index] ?? ""),
-    );
-  }, [aadhaarNumbers, guests.adults]);
+  const sharesGuestIds = activeNames.some((_, index) => guestIdChoices[index] && guestIdChoices[index].mode !== "in-person");
+  const missingGuestIdImages = activeNames.some((_, index) => {
+    const choice = guestIdChoices[index];
+    return choice?.mode === "upload" && (!choice.front || !choice.back);
+  });
 
   const emailError = useMemo(() => {
     return !/^\S+@\S+\.\S+$/.test(email);
@@ -389,8 +375,8 @@ export function BookingCheckout({
       return "Your guest changes are still updating. Please wait a moment.";
     if (nameErrors.some(Boolean))
       return "Please enter full legal names for all adult guests.";
-    if (aadhaarErrors.some(Boolean))
-      return "Enter a valid 12-digit Aadhaar number for every adult guest.";
+    if (missingGuestIdImages) return "Choose both Aadhaar images or show ID at check-in.";
+    if (sharesGuestIds && !guestIdAuthorized) return "Confirm permission to share the selected guest IDs.";
     if (emailError) return "Please enter a valid email address.";
     if (phoneError)
       return "Please enter a valid 10-digit Indian mobile number.";
@@ -400,7 +386,9 @@ export function BookingCheckout({
       return "Complete a valid GST business name, GSTIN, and billing address.";
     return "";
   }, [
-    aadhaarErrors,
+    missingGuestIdImages,
+    sharesGuestIds,
+    guestIdAuthorized,
     bookingContactError,
     emailError,
     gstError,
@@ -474,7 +462,7 @@ export function BookingCheckout({
         ? current
         : [...current, ...Array<string>(next.adults - current.length).fill("")];
     setNames(grow);
-    setAadhaarNumbers(grow);
+    setGuestIdChoices(current => Object.fromEntries(Object.entries(current).filter(([slot]) => Number(slot) < next.adults)));
     if (guestCommitTimer.current) clearTimeout(guestCommitTimer.current);
     guestCommitTimer.current = setTimeout(() => {
       guestCommitTimer.current = null;
@@ -488,7 +476,7 @@ export function BookingCheckout({
       const leaving = guests.adults - 1;
       if (
         (names[leaving] ?? "").trim() ||
-        (aadhaarNumbers[leaving] ?? "").trim()
+        (guestIdChoices[leaving] && guestIdChoices[leaving].mode !== "in-person")
       ) {
         setPendingRemoval(requested);
         return;
@@ -633,6 +621,22 @@ export function BookingCheckout({
     setQuoteChanged(false);
 
     try {
+      const adults: GuestIdSelection[] | undefined = sharesGuestIds ? [] : undefined;
+      if (adults) {
+        for (const [index, name] of activeNames.entries()) {
+          const choice = guestIdChoices[index];
+          if (choice && resolvedIds.current.has(choice)) {
+            adults.push(resolvedIds.current.get(choice) ?? null);
+            continue;
+          }
+          const selection = await resolveGuestId(choice, name);
+          if (choice) resolvedIds.current.set(choice, selection);
+          adults.push(selection);
+        }
+      }
+      const selectedIds = JSON.stringify(adults ?? []);
+      if (submittedIds.current !== selectedIds) bookingIdempotencyKey.current = "";
+      submittedIds.current = selectedIds;
       if (!bookingIdempotencyKey.current) {
         bookingIdempotencyKey.current = crypto.randomUUID();
       }
@@ -650,9 +654,7 @@ export function BookingCheckout({
         leadEmail: email,
         leadPhone: `+91${cleanPhone}`,
         adultGuestNames: activeNames.map((name) => name.trim()),
-        adultAadhaarLastFour: activeAadhaar.map((number) =>
-          normalizeAadhaar(number).slice(-4),
-        ),
+        ...(adults ? { guestIds: { authorized: guestIdAuthorized, adults } } : {}),
         bookingContact: bookingForSomeoneElse
           ? {
               name: bookingContactName.trim(),
@@ -682,7 +684,7 @@ export function BookingCheckout({
       });
 
       const result = (await response.json()) as {
-        error?: string;
+        error?: string | { code: string; message: string };
         code?: string;
         bookingId?: string;
         confirmationCode?: string;
@@ -706,8 +708,14 @@ export function BookingCheckout({
         setBusy(false);
         return;
       }
+      if (result.code === "GUEST_ID_UNAVAILABLE" || (typeof result.error === "object" && result.error.code) === "GUEST_ID_UNAVAILABLE") {
+        resolvedIds.current = new WeakMap();
+        bookingIdempotencyKey.current = "";
+        goToStep("details");
+        throw new Error("A guest ID expired or was removed. Choose it again or show ID at check-in.");
+      }
       if (!response.ok || !result.bookingId || !result.confirmationCode) {
-        throw new Error(result.error ?? "Unable to create booking.");
+        throw new Error(typeof result.error === "string" ? result.error : result.error?.message ?? "Unable to create booking.");
       }
       const bookingId = result.bookingId;
       if (result.requiresPayment) {
@@ -815,6 +823,8 @@ export function BookingCheckout({
 
   const handleToggleBookingForSomeoneElse = (checked: boolean) => {
     setBookingForSomeoneElse(checked);
+    setGuestIdChoices(current => ({ ...current, 0: { mode: "in-person" } }));
+    setGuestIdAuthorized(false);
     if (checked) {
       if (appUser?.fullName && names[0]?.trim() === appUser.fullName.trim()) {
         setNames((curr) => ["", ...curr.slice(1)]);
@@ -982,12 +992,27 @@ export function BookingCheckout({
                 activeNames={activeNames}
                 names={names}
                 setNames={setNames}
-                aadhaarNumbers={aadhaarNumbers}
-                setAadhaarNumbers={setAadhaarNumbers}
-                visibleAadhaar={visibleAadhaar}
-                setVisibleAadhaar={setVisibleAadhaar}
                 nameErrors={nameErrors}
-                aadhaarErrors={aadhaarErrors}
+                onGuestNameEdited={index => {
+                  setGuestIdChoices(current => ({ ...current, [index]: { mode: "in-person" } }));
+                  setGuestIdAuthorized(false);
+                }}
+                guestIdControl={index => appUser ? (
+                  <GuestIdInput guests={savedGuestIds} choice={guestIdChoices[index]} onChange={choice => {
+                    setGuestIdChoices(current => ({ ...current, [index]: choice }));
+                    if (choice.mode !== guestIdChoices[index]?.mode || (choice.mode === "upload" && guestIdChoices[index]?.mode === "upload" && choice.save !== guestIdChoices[index].save)) setGuestIdAuthorized(false);
+                  }} onSaved={guest => {
+                    setNames(current => current.map((name, slot) => slot === index ? guest.name : name));
+                    setGuestIdChoices(current => ({ ...current, [index]: { mode: "saved", guest } }));
+                    setGuestIdAuthorized(false);
+                  }} />
+                ) : null}
+                guestIdConfirmation={sharesGuestIds && (
+                  <label className="flex items-start gap-2 text-sm text-slate-700">
+                    <input type="checkbox" className="mt-1" checked={guestIdAuthorized} onChange={event => setGuestIdAuthorized(event.target.checked)} />
+                    I confirm these adults gave me permission to share their images with {initialDisplay.propertyName} and Helpkey staff for check-in, and to keep any IDs selected for future bookings.
+                  </label>
+                )}
                 hasAttemptedSubmit={hasAttemptedSubmit}
                 bookingContactName={bookingContactName}
                 setBookingContactName={setBookingContactName}
@@ -1055,6 +1080,16 @@ export function BookingCheckout({
                 ))}
                 <UnlistedRequestForm
                   timezone={quote?.timezone ?? "Asia/Kolkata"}
+                  minDateTime={
+                    reviewCheckIn && reviewArrival
+                      ? `${reviewCheckIn}T${reviewArrival}`
+                      : undefined
+                  }
+                  maxDateTime={
+                    reviewCheckOut && reviewDeparture
+                      ? `${reviewCheckOut}T${reviewDeparture}`
+                      : undefined
+                  }
                   disabled={guestsLocked || unlistedRequests.length >= 5}
                   onAdd={(v) => setUnlistedRequests((old) => [...old, v])}
                 />
