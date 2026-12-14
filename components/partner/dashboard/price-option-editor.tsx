@@ -2,12 +2,13 @@
 
 import { CancellationPolicyModal } from "@/components/booking/cancellation-policy-modal";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ChevronDown, Clock3, Edit3, Info, Moon, Plus } from "lucide-react";
+import { ArrowLeft, ChevronDown, Clock3, CreditCard, Edit3, Info, Moon, Plus } from "lucide-react";
 import { DurationPriceEditor } from "@/components/partner/duration-price-editor";
 import { validDurationPrices } from "@/lib/booking/duration-pricing";
 import { formatPaise } from "@/lib/currency";
 import { requestJson } from "@/lib/partner/upload-client";
 import type { ListingRatePlan, ListingResponse } from "./use-property-listing";
+import type { Policy } from "@/lib/finance-settings/domain";
 
 const inputClass =
   "mt-1.5 block w-full min-w-0 h-10 rounded-xl border border-slate-200/90 bg-white px-3 text-xs sm:text-sm font-semibold text-[#061224] placeholder:font-normal placeholder:text-slate-400 outline-none transition-all focus:border-[#c89b3c] focus:ring-2 focus:ring-[#c89b3c]/15 disabled:bg-slate-50";
@@ -19,6 +20,59 @@ const amount = (value: string) =>
     ? Math.round(Number(value) * 100)
     : NaN;
 const money = (value: number) => formatPaise(value, { withFractions: true });
+
+function useGuestPaymentPolicy(propertyId: string) {
+  const [policy, setPolicy] = useState<Policy | null>(null);
+  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(`/api/partner/properties/${encodeURIComponent(propertyId)}/finance-settings`, { cache: "no-store", signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error("Unable to load guest payments.");
+        const data = await response.json();
+        if (!data.effective || typeof data.effective !== "object") throw new Error("Unable to load guest payments.");
+        setPolicy(data.effective as Policy);
+        setState("ready");
+      })
+      .catch(() => { if (!controller.signal.aborted) setState("error"); });
+    return () => controller.abort();
+  }, [propertyId]);
+  return { policy, state };
+}
+
+function GuestPaymentSummary({ policy, state }: { policy: Policy | null; state: "loading" | "ready" | "error" }) {
+  const options = [
+    { id: "full_online", label: "Full online payment", detail: "Paid in full online" },
+    { id: "partial_advance", label: "Partial advance", detail: "Balance paid at the hotel" },
+    { id: "at_hotel", label: "Full payment at hotel", detail: "Paid at the property" },
+  ] as const;
+  const advance = policy?.advance;
+  const advanceLabel = advance?.type === "percentage" ? `${advance.basisPoints / 100}%` : advance?.type === "fixed" ? money(advance.amountPaise) : "Not configured";
+  return (
+    <section aria-label="Guest payment options" className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+      <div className="flex items-center gap-3 border-b border-slate-100 pb-3">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#eadfc6] bg-[#f8f3e7] text-[#8b6927]"><CreditCard className="h-4.5 w-4.5" aria-hidden="true" /></span>
+        <div><h3 className="text-[15px] font-bold tracking-[-0.015em] text-[#061224]">Guest payments</h3><p className="mt-0.5 text-xs font-medium text-slate-500">Payment options for this hotel</p></div>
+      </div>
+      {state === "loading" ? <p role="status" className="pt-4 text-xs text-slate-500">Loading payment options…</p> : state === "error" ? <p role="status" className="pt-4 text-xs text-slate-500">Payment options are unavailable.</p> : (
+        <>
+          {policy?.paymentPolicyEnabled !== true && <p className="mt-3 text-xs text-slate-500">Payment option restrictions are not active.{policy?.advance ? " The configured advance still applies." : ""}</p>}
+          {!policy?.guestPaymentOptions?.length ? <p className="pt-4 text-xs text-slate-500">Payment options have not been configured.</p> : <fieldset disabled className="mt-3 space-y-2">
+            <legend className="sr-only">Permitted guest payment options</legend>
+            {options.map(option => {
+              const selected = policy.guestPaymentOptions?.includes(option.id) ?? false;
+              return <label key={option.id} className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 ${selected ? "border-[#e8dfca] bg-[#fcfaf5]" : "border-slate-200/70 bg-slate-50/60"}`}>
+                <input type="checkbox" checked={selected} readOnly className="h-4 w-4 shrink-0 accent-[#a98235]" />
+                <span className="min-w-0 flex-1"><span className="block text-xs font-semibold text-slate-700">{option.label}</span><span className="mt-0.5 block text-[11px] text-slate-500">{option.detail}</span></span>
+                {selected && option.id === "partial_advance" && <span className="shrink-0 rounded-lg border border-[#e8dfca] bg-white px-2 py-1 text-xs font-bold tabular-nums text-[#806023]">{advanceLabel}</span>}
+              </label>;
+            })}
+          </fieldset>}
+        </>
+      )}
+    </section>
+  );
+}
 
 export function PriceOptionEditor({
   propertyId,
@@ -55,6 +109,8 @@ export function PriceOptionEditor({
   onRateUpdated: (rate: ListingRatePlan) => void;
   onDirty: (dirty: boolean) => void;
 }) {
+  const { policy: paymentPolicy, state: paymentPolicyState } = useGuestPaymentPolicy(propertyId);
+  const controlledAdvance = paymentPolicy?.advance;
   // The parent keys by option ID. Refreshing the same saved option must never replace a draft.
   const [form, setForm] = useState(() => ({
     name: rate?.name ?? "",
@@ -182,7 +238,8 @@ export function PriceOptionEditor({
     if (!form.policy) next.policy = "Choose a cancellation policy.";
     if (!(fee >= 0))
       next.fee = "Enter ₹0 or more, with up to two decimal places.";
-    if (form.payment === "deposit" && !(deposit >= 0 && deposit <= 10000))
+    if (form.payment === "deposit" && paymentPolicyState !== "ready") next.deposit = "Unable to confirm the hotel payment settings. Please try again.";
+    if (form.payment === "deposit" && !controlledAdvance && !(deposit >= 0 && deposit <= 10000))
       next.deposit =
         "Enter a percentage from 0 to 100, with up to two decimal places.";
     if (!hourly && (!Number.isInteger(minimum) || minimum < 1 || minimum > 365))
@@ -227,7 +284,7 @@ export function PriceOptionEditor({
       paymentMode: form.payment,
       gstPriceTreatment: form.gstPriceTreatment,
       customerFeePaise: fee,
-      ...(form.payment === "deposit" ? { depositBasisPoints: deposit } : {}),
+      ...(form.payment === "deposit" && !controlledAdvance ? { depositBasisPoints: deposit } : {}),
     };
     busy.current = true;
     setSaving(true);
@@ -443,6 +500,7 @@ export function PriceOptionEditor({
               </section>
             );
           })}
+          <GuestPaymentSummary policy={paymentPolicy} state={paymentPolicyState} />
         </div>
       ) : (
         <>
@@ -620,8 +678,7 @@ export function PriceOptionEditor({
                   <option value="pay_at_property">Pay at the hotel</option>
                 </select>
               </label>
-              {form.payment === "deposit" &&
-                numberField("deposit", "Percentage paid when booking (%)")}
+              {form.payment === "deposit" && (paymentPolicyState !== "ready" ? <p className="text-xs text-slate-500">{paymentPolicyState === "loading" ? "Loading hotel payment settings…" : "Hotel payment settings could not be loaded."}{error("deposit")}</p> : controlledAdvance ? <div className="rounded-xl border border-[#e8dfca] bg-[#fcfaf5] px-3.5 py-3"><p className="text-xs font-semibold text-slate-600">Guest advance</p><p className="mt-1 text-sm font-bold text-[#806023]">{controlledAdvance.type === "percentage" ? `${controlledAdvance.basisPoints / 100}%` : money(controlledAdvance.amountPaise)}</p><p className="mt-1 text-xs text-slate-500">Set in hotel guest payment settings.</p></div> : numberField("deposit", "Percentage paid when booking (%)"))}
               {rate && (
                 <label className="block text-xs font-semibold text-slate-600">
                   Booking availability

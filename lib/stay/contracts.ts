@@ -160,6 +160,7 @@ export const offeringSchema = z
     responseConfig: z.object({ responseType: z.enum(["yes_no", "single", "multiple", "text"]), quantityEnabled: z.boolean() }).strict().optional(),
     pricingUnit: z.enum(pricingUnits).optional(),
     imageId: z.string().uuid().nullable().optional(),
+    imageUrl: z.string().url().refine(value => value.startsWith("https://"), "Image URL must use HTTPS.").nullable().optional(),
     noteLabel: z.string().trim().max(100).optional(),
     noteRequired: z.boolean().optional(),
     peopleRequired: z.boolean().optional(),

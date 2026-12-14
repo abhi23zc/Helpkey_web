@@ -4,18 +4,21 @@ import { visiblePartnerNav } from "@/lib/partner/dashboard/navigation";
 const entries = [
   { label: "Overview", href: "/partner/dashboard" },
   { label: "Reservations", href: "/partner/reservations" },
+  { label: "Stay Customizations", href: "/partner/stay-customizations" },
   { label: "Rooms", href: "/partner/rooms" },
+  { label: "Property Listing", href: "/partner/listing" },
   { label: "Finances", href: "/partner/finances" },
+  { label: "Settings", href: "/partner/settings" },
   { label: "My shift / Shift history", href: "/partner/cashier-shifts" },
   { label: "My hotel operations", href: "/partner/operations" },
 ];
 const hrefs = (items: { href: string }[]) => items.map((item) => item.href);
 
 describe("partner navigation visibility", () => {
-  it("hides cashier shifts until PMS is activated", () => {
-    expect(hrefs(visiblePartnerNav(entries, { pmsActivated: false }))).not.toContain(
-      "/partner/cashier-shifts",
-    );
+  it("hides both PMS links when PMS is not enabled", () => {
+    const visible = hrefs(visiblePartnerNav(entries, { pmsActivated: false, permissions: ["shift.operate", "housekeeping"] }));
+    expect(visible).not.toContain("/partner/cashier-shifts");
+    expect(visible).not.toContain("/partner/operations");
   });
 
   it("shows cashier shifts once PMS is activated and the role can operate a shift", () => {
@@ -48,7 +51,30 @@ describe("partner navigation visibility", () => {
     expect(hrefs(visible)).toEqual([
       "/partner/dashboard",
       "/partner/rooms",
+      "/partner/listing",
     ]);
+  });
+
+  it("shows available setup sections after final review is submitted", () => {
+    const visible = hrefs(visiblePartnerNav(entries, { initialSetup: true, approvalStatus: "pending", reviewStage: "final", owner: true, permissions: ["reports.read", "rooms.manage", "listing.manage", "property.manage"] }));
+    expect(visible).toContain("/partner/stay-customizations");
+    expect(visible).toContain("/partner/settings");
+    expect(visible).not.toContain("/partner/finances");
+    expect(visible).not.toContain("/partner/reservations");
+  });
+
+  it("shows finances after approval and respects permissions for extras and PMS", () => {
+    const visible = hrefs(visiblePartnerNav(entries, { initialSetup: true, approvalStatus: "approved", owner: true, pmsActivated: true, permissions: ["property.manage", "rooms.manage"] }));
+    expect(visible).toContain("/partner/finances");
+    expect(visible).toContain("/partner/settings");
+    expect(visible).not.toContain("/partner/stay-customizations");
+    expect(visible).not.toContain("/partner/cashier-shifts");
+    expect(visible).not.toContain("/partner/operations");
+    const manager = hrefs(visiblePartnerNav(entries, { initialSetup: true, approvalStatus: "approved", pmsActivated: true, permissions: ["listing.manage", "shift.operate", "housekeeping", "property.manage"] }));
+    expect(manager).toContain("/partner/stay-customizations");
+    expect(manager).toContain("/partner/cashier-shifts");
+    expect(manager).toContain("/partner/operations");
+    expect(manager).not.toContain("/partner/finances");
   });
 
   it("only shows finances to owners", () => {

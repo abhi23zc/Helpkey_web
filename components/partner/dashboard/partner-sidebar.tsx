@@ -38,10 +38,13 @@ const navItems = [
 export function PartnerSidebar({
   initialSetup = false,
   pmsActivated = false,
+  approvalStatus,
+  reviewStage,
   propertyId,
   permissions,
   owner,
   date,
+  todayArrivals,
   open,
   collapsed,
   onClose,
@@ -49,10 +52,13 @@ export function PartnerSidebar({
 }: {
   initialSetup?: boolean;
   pmsActivated?: boolean;
+  approvalStatus?: string;
+  reviewStage?: "preliminary" | "final" | null;
   propertyId?: string;
   permissions?: readonly string[];
   owner?: boolean;
   date?: string;
+  todayArrivals?: number;
   open: boolean;
   collapsed: boolean;
   onClose: () => void;
@@ -158,7 +164,7 @@ export function PartnerSidebar({
                 icon: Briefcase,
               },
             ],
-            { initialSetup, pmsActivated, owner, permissions },
+            { initialSetup, pmsActivated, approvalStatus, reviewStage, owner, permissions },
           ).map(({ label, href, icon: Icon }) => {
               const isActive = href
                 ? pathname === href || pathname.startsWith(`${href}/`)
@@ -180,6 +186,9 @@ export function PartnerSidebar({
                         : "text-slate-400 group-hover:text-white"
                     }`}
                   />
+                  {href === "/partner/reservations" && todayArrivals !== undefined && !isExpanded && (
+                    <span aria-hidden="true" className="absolute right-1 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#c89b3c] px-1 text-[9px] font-bold leading-none text-[#061224]">{todayArrivals > 99 ? "99+" : todayArrivals}</span>
+                  )}
                   <span
                     className={`truncate transition-opacity duration-200 ${
                       !isExpanded ? "hidden" : "block"
@@ -187,6 +196,9 @@ export function PartnerSidebar({
                   >
                     {label}
                   </span>
+                  {href === "/partner/reservations" && todayArrivals !== undefined && isExpanded && (
+                    <span aria-hidden="true" className="ml-auto flex min-w-6 items-center justify-center rounded-full border border-[#c89b3c]/35 bg-[#c89b3c]/15 px-2 py-0.5 text-[10px] font-bold tabular-nums text-[#f0d389]">{todayArrivals > 99 ? "99+" : todayArrivals}</span>
+                  )}
                   {!isExpanded && (
                     <span className="pointer-events-none fixed left-[72px] z-50 hidden rounded-lg bg-[#0c1f38] px-2.5 py-1 text-xs font-semibold text-white shadow-xl border border-white/10 group-hover:block whitespace-nowrap animate-in fade-in-50 zoom-in-95 duration-150">
                       {label}
@@ -204,8 +216,12 @@ export function PartnerSidebar({
                 <Link
                   key={label}
                   href={`${href}?${new URLSearchParams({ ...(propertyId ? { propertyId } : {}), ...(date ? { date } : {}) })}`}
-                  onClick={onClose}
+                  onClick={() => {
+                    setHoverExpanded(false);
+                    onClose();
+                  }}
                   className={baseClass}
+                  aria-label={href === "/partner/reservations" && todayArrivals !== undefined ? `Reservations, ${todayArrivals} expected arrivals today` : undefined}
                   title={!isExpanded ? label : undefined}
                 >
                   {content}

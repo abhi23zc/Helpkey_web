@@ -7,8 +7,8 @@ import { resolveStoredFinance } from "@/lib/finance-settings/property-policy";
 import { ApiException } from "@/lib/api/errors";
 import { propertyAccess } from "@/lib/partner/pms/access";
 
-export type SetupReviewKind = "gst" | "terms" | "payout" | "reports";
-export const setupReviewKinds: SetupReviewKind[] = ["gst", "terms", "payout", "reports"];
+export type SetupReviewKind = "gst" | "terms" | "payout" | "reports" | "extras";
+export const setupReviewKinds: SetupReviewKind[] = ["gst", "terms", "payout", "reports", "extras"];
 const hash = (value: unknown) => createHash("sha256").update(canonical(value)).digest("hex");
 
 /** Read the exact effective policy inside the activation/acknowledgement transaction. */
@@ -25,6 +25,7 @@ export async function financeReviewState(propertyId: string, property: FirebaseF
   const fingerprints = {
     payout: hash({ bankVersion: bankAvailable ? bank.get("version") ?? 0 : null, owner: property.ownerId || property.partnerId || null, payoutCycle: effective.payoutCycle ?? null, payoutWeekday: effective.payoutWeekday ?? null, payoutDelayDays: effective.payoutDelayDays ?? null, minimumPayoutPaise: effective.minimumPayoutPaise ?? null }),
     reports: hash({ guide: "finance-reports-v1" }),
+    extras: hash({ guide: "stay-customizations-v1" }),
     gst: hash({ enabled: effective.hotelGstEnabled ?? null, tax: effective.taxTemplate ?? null, review: finance.gstReview ?? null, seller: finance.context.seller ?? null }),
     terms: hash({ commissionEnabled: effective.commissionEnabled ?? null, commissionBasisPoints: effective.commissionBasisPoints ?? null, commissionBasis: effective.commissionBasis ?? null, eligibleExtraCategories: effective.eligibleExtraCategories ?? null, marketplaceCommission: effective.marketplaceCommission ?? null, directCommission: effective.directCommission ?? null, walkInCommission: effective.walkInCommission ?? null, guestPaymentOptions: effective.guestPaymentOptions ?? null, paymentPolicyEnabled: effective.paymentPolicyEnabled ?? null, advance: effective.advance ?? null, payoutCycle: effective.payoutCycle ?? null, payoutWeekday: effective.payoutWeekday ?? null, payoutDelayDays: effective.payoutDelayDays ?? null, minimumPayoutPaise: effective.minimumPayoutPaise ?? null, settlementChargesEnabled: effective.settlementChargesEnabled ?? null, settlementCharges: effective.settlementCharges ?? null, statutoryRules: effective.statutoryRules ?? null, duesLimit: effective.duesLimit ?? null, duesGraceDays: effective.duesGraceDays ?? null, duesWarningPaise: effective.duesWarningPaise ?? null, duesEnforcementEnabled: effective.duesEnforcementEnabled ?? null }),
   };

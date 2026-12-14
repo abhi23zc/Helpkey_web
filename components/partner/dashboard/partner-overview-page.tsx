@@ -88,7 +88,7 @@ function Overview({
     if (reviews.isPending) return <LaunchpadSkeleton />;
     if (reviews.isError || !reviews.data) return <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800">Could not load hotel setup. <button className="font-bold underline" onClick={() => void reviews.refetch()}>Try again</button></div>;
     const checks = query.data.marketplace.checks ?? [];
-    const complete = query.data.marketplace.bookable && query.data.marketplace.approvalStatus === "approved" && checks.length > 0 && checks.every(check => check.complete) && reviews.data.gst.reviewed && reviews.data.terms.reviewed;
+    const complete = query.data.marketplace.bookable && query.data.marketplace.approvalStatus === "approved" && checks.length > 0 && checks.every(check => check.complete) && reviews.data.terms.reviewed;
     if (showSetup || !complete) return <OwnerSetupChecklist key={id} propertyId={id} propertyName={data.selectedProperty?.name ?? "Your hotel"} status={query.data} reviews={reviews.data} />;
   }
   if (query.data.marketplace.firstActivationPending) {

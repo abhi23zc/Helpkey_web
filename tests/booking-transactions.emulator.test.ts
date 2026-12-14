@@ -72,6 +72,20 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("booking transactions (Fir
     // Existing payment recovery retains the saved amount even after policy changes.
     expect((await db.collection("bookings").doc(created.bookingId).get()).get("payableNowPaise")).toBe(20000);
   });
+  it("uses the configured hotel advance for new bookings while payment restrictions are inactive", async () => {
+    const { propertyId, input } = await fixture(true);
+    await db.collection("ratePlans").doc(input.ratePlanId).update({ paymentMode: "deposit", depositBasisPoints: 3000 });
+    await db.collection("hotelFinanceSettingsV1").doc(`hotel_${propertyId}`).set({ revision: 1, settings: { paymentPolicyEnabled: false, guestPaymentOptions: ["partial_advance"], advance: { type: "percentage", basisPoints: 2500 } } });
+    const quote = await bookings.quote(input);
+    expect(quote.payableNowPaise).toBe(30000);
+    expect(quote.paymentPolicySnapshot?.advance).toEqual({ type: "percentage", basisPoints: 2500 });
+    providerFetch.mockResolvedValueOnce(Response.json({ id: "order_inactive_hotel_advance" }));
+    const created = await bookings.createBooking("guest", input, "inactive-hotel-advance");
+    expect(created.razorpay?.amount).toBe(30000);
+    const saved = (await db.collection("bookings").doc(created.bookingId).get()).data();
+    expect(saved?.payableNowPaise).toBe(30000);
+    expect(saved?.paymentPolicySnapshot?.advance).toEqual({ type: "percentage", basisPoints: 2500 });
+  });
   it("cannot bypass authoritative dues limits by creating a deferred booking directly", async () => {
     const { propertyId, input } = await fixture();
     await db.collection("hotelFinanceSettingsV1").doc(`hotel_${propertyId}`).set({ revision: 1, settings: { duesEnforcementEnabled: true, duesLimit: { type: "limited", amountPaise: 10000 }, duesGraceDays: 7 } });

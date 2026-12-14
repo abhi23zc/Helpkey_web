@@ -39,7 +39,7 @@ Completion is derived from saved data:
 7. Interval inventory with a successful server-verified setup checkpoint for holds, booking allocations, calendar counters and maintenance blocks.
 8. Deployment features required for the existing operational tools are enabled.
 
-Unknown opening information is incomplete. Declaring external opening reservations/balances keeps setup incomplete because imports/reconciliation are not implemented. There is no admin “mark ready anyway” button. Existing Helpkey reservations stay in the same inventory and payment records.
+External opening reservations and balances are no longer a PMS readiness criterion. Automatic import is not implemented; existing Helpkey reservations stay in the same inventory and payment records.
 
 Readiness regresses when required saved data becomes incomplete. Routine readiness checks read current configuration and a server-only verification checkpoint, without scanning booking history. Configuration collections remain bounded at 2,000 records; historical bookings/calendars have no 2,000-record readiness cutoff. Full inventory verification runs on activation, enabling, opening-declaration saves and the owner’s Verify inventory action, with paginated reads in one consistent transaction. An existing activated hotel without a checkpoint requires one owner verification. This remains a setup checkpoint: each operational command retains its own authoritative checks, and a full audit is available explicitly. Very large full audits remain subject to Firestore transaction/time/resource limits; they fail without saving a successful result. No counters, old reservations or legacy inventory engines are repaired automatically.
 

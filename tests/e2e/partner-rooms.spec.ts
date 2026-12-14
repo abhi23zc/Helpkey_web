@@ -155,6 +155,30 @@ async function fixture(page: Page, hourly = false, approvalStatus = "approved") 
     await route.fulfill({ json: body });
   });
 }
+test("new room setup continues in the full editor", async ({ page }) => {
+  await fixture(page);
+  let created: Record<string, unknown> | undefined;
+  await page.route("**/api/partner/properties/hotel-one/room-types", async route => {
+    created = route.request().postDataJSON();
+    await route.fulfill({ json: { roomType: { ...room, ...created, id: "new-room", inventory: created?.totalInventory } } });
+  });
+  await page.goto("/partner/rooms?propertyId=hotel-one&section=types");
+  await page.getByRole("button", { name: "Add Room Type" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add room type" });
+  await dialog.getByRole("button", { name: "Photos", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Create the room");
+  await dialog.getByLabel("Room name").fill("Family Suite");
+  await dialog.getByLabel("Guest description").fill("A comfortable family suite.");
+  await dialog.getByLabel("Room size (sq ft)").fill("350");
+  await dialog.getByRole("combobox", { name: "Bathroom", exact: true }).selectOption("shared");
+  await dialog.getByRole("button", { name: "Add bed type" }).click();
+  await dialog.getByRole("button", { name: "Create room and continue" }).click();
+  await expect(dialog.getByRole("button", { name: "Amenities", exact: true })).toHaveAttribute("aria-pressed", "true");
+  expect(created).toMatchObject({ name: "Family Suite", roomSizeSqFt: 350, bathroomType: "shared", totalInventory: 1, bedConfigurations: [{ bedType: "double", count: 1 }, { bedType: "single", count: 1 }] });
+  await dialog.getByRole("button", { name: "Photos", exact: true }).click();
+  await expect(dialog.getByLabel("Choose room photos")).toBeVisible();
+});
+
 test("unapproved hotels can edit existing prices but cannot add another", async ({ page }) => {
   await fixture(page, false, "pending");
   await page.goto("/partner/rooms?propertyId=hotel-one&section=types");
@@ -164,6 +188,31 @@ test("unapproved hotels can edit existing prices but cannot add another", async 
   await expect(dialog.getByRole("button", { name: "Set up hourly stays" })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Edit", exact: true }).click();
   await expect(dialog.getByLabel("Price per room, per night (₹)")).toBeVisible();
+});
+
+test("room prices show the hotel's disabled guest payment settings", async ({ page }) => {
+  await fixture(page);
+  await page.route("**/api/partner/properties/hotel-one/finance-settings", route => route.fulfill({ json: { effective: { paymentPolicyEnabled: true, guestPaymentOptions: ["full_online", "partial_advance"], advance: { type: "percentage", basisPoints: 2500 } } } }));
+  await page.goto("/partner/rooms?propertyId=hotel-one&section=types");
+  await page.getByRole("button", { name: "Manage prices", exact: true }).click();
+  const payments = page.getByRole("region", { name: "Guest payment options" });
+  await expect(payments.getByRole("checkbox", { name: /Full online payment/ })).toBeChecked();
+  await expect(payments.getByRole("checkbox", { name: /Partial advance/ })).toBeChecked();
+  await expect(payments.getByRole("checkbox", { name: /Full payment at hotel/ })).not.toBeChecked();
+  await expect(payments.getByRole("checkbox", { name: /Full online payment/ })).toBeDisabled();
+  await expect(payments).toContainText("25%");
+});
+
+test("partial-payment rate uses the hotel advance even when restrictions are inactive", async ({ page }) => {
+  await fixture(page);
+  await page.route("**/api/partner/properties/hotel-one/finance-settings", route => route.fulfill({ json: { effective: { paymentPolicyEnabled: false, guestPaymentOptions: ["partial_advance"], advance: { type: "percentage", basisPoints: 2500 } } } }));
+  await page.goto("/partner/rooms?propertyId=hotel-one&section=types");
+  await page.getByRole("button", { name: "Manage prices", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Edit", exact: true }).click();
+  await dialog.getByLabel("When the guest pays").selectOption("deposit");
+  await expect(dialog.getByText("25%", { exact: true })).toBeVisible();
+  await expect(dialog.getByLabel("Percentage paid when booking (%)")).toHaveCount(0);
 });
 
 for (const width of [390, 768, 1366])
@@ -842,6 +891,7 @@ test("custom room amenities can be added, saved and removed", async ({ page }) =
 test("upload room and bathroom photos from the room editor", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 });
   await amenitiesFixture(page);
+  await page.route("**/api/partner/properties/hotel-one/room-types/standard/video", route => route.fulfill({ json: { videos: [] } }));
   const uploads: Array<{ category: string; roomTypeId: string }> = [];
   let finishFirstPhoto!: () => void;
   const firstPhotoGate = new Promise<void>(resolve => { finishFirstPhoto = resolve; });
@@ -864,17 +914,19 @@ test("upload room and bathroom photos from the room editor", async ({ page }) =>
   expect(uploads).toHaveLength(0);
   await dialog.getByLabel("Choose room photos").setInputFiles({ name: "bedroom.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
   await expect(dialog.getByRole("status").filter({ hasText: "Saving photo" })).toBeVisible();
-  await expect(dialog.getByLabel("Choose room photos")).toBeDisabled();
+  await expect(dialog.getByLabel("Choose room photos")).toBeEnabled();
+  await dialog.getByLabel("Photo type").selectOption("bathroom");
+  await dialog.getByLabel("Choose room photos").setInputFiles({ name: "bathroom.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
+  await expect(dialog.getByText("Waiting to upload…")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Save photos" })).toBeDisabled();
   finishFirstPhoto();
   await expect(dialog.getByText(/photo uploaded and assigned/)).toBeVisible();
   expect(uploads[0]).toMatchObject({ category: "room", roomTypeId: "standard" });
   const bedrooms = dialog.getByRole("region", { name: "Room / bedroom" });
   await expect(bedrooms.getByRole("checkbox")).toBeChecked();
   await expect(bedrooms.getByText("Pending review")).toBeVisible();
-  await expect(dialog.getByLabel("Photo type")).toHaveValue("room");
+  await expect(dialog.getByLabel("Photo type")).toHaveValue("bathroom");
   await expect(dialog.getByLabel("Photo type").locator('option[value="room"]')).toHaveCount(1);
-  await dialog.getByLabel("Photo type").selectOption("bathroom");
-  await dialog.getByLabel("Choose room photos").setInputFiles({ name: "bathroom.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
   await expect.poll(() => uploads.length).toBe(2);
   await expect(dialog.getByText(/photo uploaded and assigned/)).toBeVisible();
   expect(uploads[1]).toMatchObject({ category: "bathroom", roomTypeId: "standard" });

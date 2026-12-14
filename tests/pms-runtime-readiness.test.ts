@@ -101,6 +101,6 @@ describe("lightweight PMS readiness", () => {
       teamReviewed: true,
       inventoryVerification: { passed: true },
     };
-    expect((await setupStatus("owner", "hotel")).state).toBe("setup");
+    expect((await setupStatus("owner", "hotel")).state).toBe("ready");
   });
 });

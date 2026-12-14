@@ -162,12 +162,12 @@ describe.skipIf(!safe)(
       return id;
     }
     async function ready(owner: string, id: string) {
-      await setup.updatePms(owner, id, { action: "activate" });
-      return setup.updatePms(owner, id, {
+      await setup.updatePms(owner, id, {
         action: "declaration",
         openingData: "none",
         teamReviewed: true,
       });
+      return setup.updatePms(owner, id, { action: "activate" });
     }
     it("preserves owner access and independently derives readiness from saved information", async () => {
       const owner = await user("partner"),
@@ -179,8 +179,8 @@ describe.skipIf(!safe)(
       expect((await setup.setupStatus(owner.uid, a)).state).toBe(
         "not_activated",
       );
-      await setup.updatePms(owner.uid, a, { action: "activate" });
-      expect((await setup.setupStatus(owner.uid, a)).state).toBe("setup");
+      await expect(setup.updatePms(owner.uid, a, { action: "activate" })).rejects.toMatchObject({ code: "PMS_SETUP_REQUIRED" });
+      expect((await setup.setupStatus(owner.uid, a)).state).toBe("not_activated");
       expect((await setup.setupStatus(owner.uid, b)).state).toBe(
         "not_activated",
       );
@@ -190,7 +190,7 @@ describe.skipIf(!safe)(
         openingData: "external",
         teamReviewed: true,
       });
-      expect((await setup.setupStatus(owner.uid, a)).state).toBe("setup");
+      expect((await setup.setupStatus(owner.uid, a)).state).toBe("ready");
       await ready(owner.uid, a);
       await db
         .collection("physicalUnits")

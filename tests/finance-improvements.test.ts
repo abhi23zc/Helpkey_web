@@ -53,7 +53,10 @@ describe("explicit finance activation and hotel independence", () => {
   });
 });
 describe("hotel guest payment policy", () => {
-  it("leaves legacy amounts unchanged until activation", () => expect(applyGuestPaymentPolicy(price, { ...policy, paymentPolicyEnabled: false })).toBe(price));
+  it("uses the configured advance even if payment restrictions are inactive, and preserves legacy amounts when none is configured", () => {
+    expect(applyGuestPaymentPolicy({ ...price, totalPaise: 120000 }, { ...policy, paymentPolicyEnabled: false, advance: { type: "percentage", basisPoints: 2500 } })).toMatchObject({ payableNowPaise: 30000, balanceDuePaise: 90000 });
+    expect(applyGuestPaymentPolicy(price, { ...policy, paymentPolicyEnabled: false, advance: undefined })).toBe(price);
+  });
   it("caps fixed advances and calculates percentages on the complete amount owed", () => {
     expect(applyGuestPaymentPolicy(price, policy).payableNowPaise).toBe(30000);
     expect(applyGuestPaymentPolicy({ ...price, totalPaise: 120001 }, { ...policy, advance: { type: "percentage", basisPoints: 2500 } })).toMatchObject({ payableNowPaise: 30000, balanceDuePaise: 90001 });

@@ -4,6 +4,15 @@ const rooms = [{ id: "double", name: "Double", status: "active" }];
 const photo = (id: string, category = "additional", roomTypeId?: string): PhotoRequirementAsset => ({ id, category, roomTypeId, kind: "property_image", moderationStatus: "pending" });
 const complete = [photo("outside", "exterior"), photo("bed", "room", "double"), photo("bath", "bathroom", "double"), photo("1"), photo("2"), photo("3")];
 describe("property photo requirements", () => {
+  it("requires four photos when there are no active rooms", () => {
+    const photos = [photo("outside", "exterior"), photo("1"), photo("2"), photo("3")];
+    const noRooms = photoRequirements(photos, [], "outside");
+    expect(noRooms.minimum).toBe(4);
+    expect(noRooms.complete).toBe(true);
+    expect(photoRequirements(photos.slice(0, 3), [], "outside").missing).toContain("At least 4 photos");
+    expect(photoRequirements(photos, [{ id: "paused", name: "Paused", status: "paused" }], "outside").complete).toBe(true);
+    expect(photoRequirements(photos, rooms, "outside").minimum).toBe(6);
+  });
   it("accepts pending photos for submission with a separate valid cover", () => {
     expect(photoRequirements(complete, rooms, "bed").complete).toBe(true);
     expect(photoRequirements(complete, rooms, "missing").complete).toBe(false);

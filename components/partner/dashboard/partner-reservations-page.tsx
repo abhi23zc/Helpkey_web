@@ -34,7 +34,7 @@ import type { serializeBooking } from "@/lib/bookings";
 import { PartnerShell } from "./partner-shell";
 import { ReservationWorkspace } from "./reservation-workspace";
 import { PartnerDatePicker } from "./partner-date-picker";
-import { pageRange, shiftDay } from "@/lib/partner/date-range";
+import { pageRange } from "@/lib/partner/date-range";
 import { ManualBookingDialog } from "./manual-booking-dialog";
 import { PhysicalRoomRegister } from "./reservation-operations";
 
@@ -194,8 +194,6 @@ function Reservations({
     searchParams.get("from"),
     searchParams.get("to"),
     date,
-    0,
-    scope === "day" ? 0 : 6,
   );
   const selectedId = searchParams.get("bookingId");
   const [manualOpen, setManualOpen] = useState(false),
@@ -354,7 +352,7 @@ function Reservations({
     search ||
       scope === "all" ||
       dates.from !== today ||
-      dates.to !== shiftDay(today, 6) ||
+      dates.to !== today ||
       view !== "all" ||
       select("dateBasis", "stay") !== "stay" ||
       searchParams.get("roomTypeId") ||
@@ -476,7 +474,7 @@ function Reservations({
               {scope === "all"
                 ? "All dates"
                 : scope === "range"
-                  ? `${dates.from} – ${dates.to}`
+                  ? dates.from === dates.to ? dates.from : `${dates.from} – ${dates.to}`
                   : new Intl.DateTimeFormat("en-IN", {
                       day: "numeric",
                       month: "short",
@@ -495,38 +493,20 @@ function Reservations({
             New reservation
           </button>
 
-          <div className="col-span-2 flex min-w-0 w-full flex-wrap items-center gap-2 sm:w-auto">
-            <div className="min-w-0 flex-1 sm:min-w-[260px]">
-              <PartnerDatePicker
-                displayLabel={scope === "all" ? "Choose dates" : undefined}
-                aria-label="Reservation date range"
-                range
-                value={dates.from}
-                endValue={dates.to}
-                maxDays={31}
-                onChange={() => {}}
-                onRangeChange={(from: string, to: string) =>
-                  update({ scope: "range", from, to })
-                }
-                timezone={data?.timezone}
-              />
-            </div>
-            <button
-              type="button"
-              aria-pressed={scope === "all"}
-              className={`shrink-0 rounded-xl border px-3 py-2.5 text-xs font-semibold ${scope === "all" ? "border-[#061224] bg-[#061224] text-white" : "border-slate-200 bg-white text-slate-600"}`}
-              onClick={() =>
-                update({
-                  scope: "all",
-                  date: today,
-                  from: null,
-                  to: null,
-                  view: "all",
-                })
+          <div className="col-span-2 min-w-0 w-full sm:w-auto sm:min-w-[260px]">
+            <PartnerDatePicker
+              displayLabel={scope === "all" ? "Choose dates" : undefined}
+              aria-label="Reservation date range"
+              range
+              value={dates.from}
+              endValue={dates.to}
+              maxDays={31}
+              onChange={() => {}}
+              onRangeChange={(from: string, to: string) =>
+                update({ scope: "range", from, to })
               }
-            >
-              All dates
-            </button>
+              timezone={data?.timezone}
+            />
           </div>
           <button
             className={reservationButton}

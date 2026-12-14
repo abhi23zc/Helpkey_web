@@ -228,7 +228,7 @@ for (const width of [390, 768, 1366])
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Dashboard date range" }),
-    ).toContainText("25 Oct 2026 – 31 Oct 2026");
+    ).toHaveText("31 Oct 2026");
     await expect(page.getByText("Listing completeness 50%")).toBeVisible();
     await expect(page.getByRole("button", { name: /Ada Guest/ })).toBeVisible();
     await expect(

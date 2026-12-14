@@ -140,8 +140,6 @@ function MetricCard({
   );
 }
 
-const primaryButtonClass =
-  "inline-flex w-full items-center justify-center rounded-xl bg-[#061224] px-3 py-2.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-[#0c1f3b] disabled:cursor-not-allowed disabled:opacity-50";
 type EditorTab = "details" | "amenities" | "photos" | "inventory" | "rates";
 
 function RoomEditor({
@@ -165,6 +163,7 @@ function RoomEditor({
   onBusy,
   amenityOptions,
   rooms,
+  onCreated,
 }: {
   propertyId: string;
   timezone: string;
@@ -186,8 +185,10 @@ function RoomEditor({
   onBusy: (busy: boolean) => void;
   amenityOptions: RoomAmenityOption[];
   rooms: ListingRoomType[];
+  onCreated?: (room: ListingRoomType) => void;
 }) {
   const [tab, setTab] = useState<EditorTab>(initialTab);
+  const isNew = !room.id;
   const editorRef = useRef<HTMLDivElement>(null);
   const scrollEditorToTop = () => {
     requestAnimationFrame(() => {
@@ -211,7 +212,7 @@ function RoomEditor({
     onDirty(dirtyTabs.length > 0 || rateDirty);
   }, [dirtyTabs, rateDirty, onDirty]);
   const [saving, setSaving] = useState(false);
-  useEffect(() => { onBusy(saving); return () => onBusy(false); }, [saving, onBusy]);
+
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
@@ -244,7 +245,12 @@ function RoomEditor({
   const savedRoomPhotos = useRef({ ids: [...room.mediaIds], cover: room.coverMediaId });
   const [savedPhotoIds, setSavedPhotoIds] = useState<string[]>(() => [...room.mediaIds]);
   const [uploadCategory, setUploadCategory] = useState<"room" | "bathroom">("room");
-  const [photoUpload, setPhotoUpload] = useState<{ name: string; progress: number; error?: string } | null>(null);
+  const [photoUploads, setPhotoUploads] = useState<Array<{ id: number; name: string; progress: number; status: "queued" | "uploading" | "error"; error?: string }>>([]);
+  const uploadQueue = useRef<Array<{ id: number; file: File; category: "room" | "bathroom" }>>([]);
+  const uploadRunning = useRef(false);
+  const nextUploadId = useRef(0);
+  const activeUploads = photoUploads.some(upload => upload.status !== "error");
+  useEffect(() => { onBusy(saving || activeUploads); return () => onBusy(false); }, [saving, activeUploads, onBusy]);
   const [coverMediaId, setCoverMediaId] = useState<string | null>(
     room.coverMediaId,
   );
@@ -258,14 +264,16 @@ function RoomEditor({
     (asset) => asset.kind === "property_image",
   );
   const activeUploadCategory = uploadCategory;
-  const photoGroups = [
-    ...["room", "bathroom", "exterior", "reception", "facilities", "accessibility", "additional"].map(category => ({
+  const isRoomRelevantPhoto = (photo: ListingMedia) =>
+    (photo.category === "room" || photo.category === "bathroom") &&
+    (!photo.roomTypeId || photo.roomTypeId === room.id || mediaIds.includes(photo.id));
+  const roomPhotoGroups = (["room", "bathroom"] as const)
+    .map((category) => ({
       category,
-      label: propertyPhotoCategories.find(item => item.value === category)?.label ?? category,
-      photos: availablePhotos.filter(photo => photo.category === category),
-    })),
-    { category: "uncategorized", label: "Uncategorized photos", photos: availablePhotos.filter(photo => !propertyPhotoCategories.some(item => item.value === photo.category)) },
-  ].filter(group => group.photos.length > 0);
+      label: propertyPhotoCategories.find((item) => item.value === category)?.label ?? category,
+      photos: availablePhotos.filter((photo) => photo.category === category && isRoomRelevantPhoto(photo)),
+    }))
+    .filter((group) => group.photos.length > 0);
   useEffect(() => {
     // Pending photos only have a private object; sign a preview for the editor.
     const missing = media
@@ -350,45 +358,45 @@ function RoomEditor({
       setNotice(false, error instanceof Error ? error.message : "Unable to delete photo.");
     } finally { setSaving(false); }
   };
-  const uploadRoomPhotos = async (files: FileList | null) => {
-    if (!files?.length || !activeUploadCategory) return;
+  const uploadRoomPhotos = (files: FileList | null) => {
+    if (!files?.length) return;
     const items = Array.from(files);
-    if (savedRoomPhotos.current.ids.length + items.length > 50) {
-      setPhotoUpload({ name: "", progress: 0, error: "A room can have up to 50 photos. Select fewer photos and try again." });
+    const pendingCount = uploadQueue.current.length + (uploadRunning.current ? 1 : 0);
+    if (savedRoomPhotos.current.ids.length + pendingCount + items.length > 50) {
+      setPhotoUploads(current => [...current, { id: ++nextUploadId.current, name: "", progress: 0, status: "error", error: "A room can have up to 50 photos. Select fewer photos and try again." }]);
       return;
     }
-    setSaving(true);
+    const jobs = items.map(file => ({ id: ++nextUploadId.current, file, category: activeUploadCategory }));
+    uploadQueue.current.push(...jobs);
+    setPhotoUploads(current => [...current, ...jobs.map(job => ({ id: job.id, name: job.file.name, progress: 0, status: "queued" as const }))]);
     setMessage(null);
-    let uploaded = 0;
-    const errors: string[] = [];
-    try {
-      for (const file of items) {
-        if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size === 0 || file.size > 12 * 1024 * 1024) {
-          errors.push(`${file.name}: Choose a JPG, PNG, or WebP image up to 12 MB.`);
-          continue;
-        }
-        setPhotoUpload({ name: file.name, progress: 0 });
+    if (uploadRunning.current) return;
+    uploadRunning.current = true;
+    void (async () => {
+      while (uploadQueue.current.length) {
+        const job = uploadQueue.current.shift()!;
+        const update = (fields: Partial<(typeof photoUploads)[number]>) => setPhotoUploads(current => current.map(item => item.id === job.id ? { ...item, ...fields } : item));
+        update({ status: "uploading" });
         try {
-          const result = await uploadPropertyPhoto(propertyId, file, activeUploadCategory, progress => setPhotoUpload({ name: file.name, progress }), room.id);
+          if (!["image/jpeg", "image/png", "image/webp"].includes(job.file.type) || job.file.size === 0 || job.file.size > 12 * 1024 * 1024) throw new Error("Choose a JPG, PNG, or WebP image up to 12 MB.");
+          const result = await uploadPropertyPhoto(propertyId, job.file, job.category, progress => update({ progress }), room.id);
           if (!result.media || !result.mediaId) throw new Error("The photo was saved but could not be displayed. Refresh the page to see it.");
           onPhotoAdded(result.media as ListingMedia, result.coverMediaId);
           const saved = savedRoomPhotos.current;
           saved.ids = [...new Set([...saved.ids, result.mediaId])];
-          if (!saved.cover && activeUploadCategory === "room") saved.cover = result.mediaId;
+          if (!saved.cover && job.category === "room") saved.cover = result.mediaId;
           setSavedPhotoIds([...saved.ids]);
           onRoomUpdated({ ...room, mediaIds: [...saved.ids], coverMediaId: saved.cover });
           setMediaIds(current => [...new Set([...current, result.mediaId])]);
-          if (!coverMediaId && activeUploadCategory === "room") setCoverMediaId(current => current ?? result.mediaId);
-          uploaded++;
+          if (job.category === "room") setCoverMediaId(current => current ?? result.mediaId);
+          setPhotoUploads(current => current.filter(item => item.id !== job.id));
+          setNotice(true, `1 photo uploaded and assigned to ${room.name}. Photos will appear to guests after approval.`);
         } catch (error) {
-          errors.push(`${file.name}: ${uploadErrorMessage(error)}`);
+          update({ status: "error", error: `${job.file.name}: ${uploadErrorMessage(error)} Select the photo again to retry.` });
         }
       }
-      setPhotoUpload(errors.length ? { name: "", progress: 0, error: `${errors.join(" ")} Select failed photos again to retry.` } : null);
-      if (uploaded) setNotice(true, `${uploaded} ${uploaded === 1 ? "photo uploaded" : "photos uploaded"} and assigned to ${room.name}. Photos will appear to guests after approval.`);
-    } finally {
-      setSaving(false);
-    }
+      uploadRunning.current = false;
+    })();
   };
   const saveRoom = async (
     body: Record<string, unknown>,
@@ -399,9 +407,9 @@ function RoomEditor({
     setMessage(null);
     try {
       const response = await requestJson<{ roomType: ListingRoomType }>(
-        `/api/partner/properties/${propertyId}/room-types/${room.id}`,
-        body,
-        "PATCH",
+        isNew ? `/api/partner/properties/${propertyId}/room-types` : `/api/partner/properties/${propertyId}/room-types/${room.id}`,
+        isNew ? { ...body, totalInventory: integer(inventory, "Rooms available", 1) } : body,
+        isNew ? "POST" : "PATCH",
       );
       if (!response.roomType)
         throw new Error("The room update was not returned.");
@@ -412,7 +420,8 @@ function RoomEditor({
         savedRoomPhotos.current = { ids: [...response.roomType.mediaIds], cover: response.roomType.coverMediaId };
         setSavedPhotoIds([...response.roomType.mediaIds]);
       }
-      onRoomUpdated(response.roomType);
+      if (isNew) onCreated?.(response.roomType);
+      else onRoomUpdated(response.roomType);
       markSaved();
       setNotice(true, success);
       if (nextTab) {
@@ -491,13 +500,17 @@ function RoomEditor({
                 type="button"
                 onClick={() => {
                   if (
-                    saving ||
+                    saving || activeUploads ||
                     (rateDirty &&
                       !window.confirm(
                         "Discard unsaved changes to this price option?",
                       ))
                   )
                     return;
+                  if (isNew && item.id !== "details") {
+                    setNotice(false, "Create the room with its details first to continue setup.");
+                    return;
+                  }
                   setRateDirty(false);
                   setTab(item.id);
                   setMessage(null);
@@ -521,6 +534,7 @@ function RoomEditor({
       <fieldset disabled={saving} className="min-w-0 space-y-4 pt-1">
         {tab === "details" && (
           <div className="space-y-4">
+            {isNew && <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-xs font-medium text-amber-800">Create the room with its details first, then continue setting up amenities, photos and availability here. Prices are available after hotel approval.</p>}
             {/* Identity & Guest Description */}
             <section className="rounded-2xl border border-slate-200/90 bg-white p-4 space-y-3.5 shadow-2xs">
               <label className="block text-xs font-semibold text-slate-600">
@@ -720,11 +734,17 @@ function RoomEditor({
               </div>
             </section>
 
+            {isNew && <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+              <NumberField label="Rooms available to sell" value={inventory} setValue={setInventory} min={1} />
+            </section>}
+
             <button
               type="button"
               disabled={saving}
               onClick={() => {
                 try {
+                  if (name.trim().length < 2) throw new Error("Enter a room name with at least 2 characters.");
+                  if (description.trim().length < 10) throw new Error("Add a guest description with at least 10 characters.");
                   void saveRoom(
                     {
                       name: name.trim(),
@@ -755,7 +775,7 @@ function RoomEditor({
               ) : (
                 <Check className="h-4 w-4" />
               )}
-              Save details
+              {isNew ? "Create room and continue" : "Save details"}
             </button>
           </div>
         )}
@@ -787,131 +807,302 @@ function RoomEditor({
           </div>
         )}
 
-        {tab === "photos" && (
-          <div className="space-y-4">
-            <RoomVideoEditor propertyId={propertyId} roomId={room.id} roomName={room.name} />
-            <section className="rounded-2xl border border-slate-200 bg-slate-50 p-4" aria-labelledby="upload-room-photos-heading">
-              <h3 id="upload-room-photos-heading" className="text-sm font-bold text-[#061224]">Upload photos for {room.name}</h3>
-              <p className="mt-1 text-xs leading-relaxed text-slate-600">Add bedroom and bathroom photos. New photos are reviewed before guests can see them.</p>
-              <>
-                <label className="mt-3 block text-xs font-semibold text-slate-700">Photo type
-                  <select data-upload-control disabled={saving} value={activeUploadCategory} onChange={event => setUploadCategory(event.target.value as "room" | "bathroom")} className="mt-1.5 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm disabled:opacity-60">
-                    <option value="room">Bedroom / room</option><option value="bathroom">Bathroom</option>
-                  </select>
-                </label>
-                <label className={`mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#092442] bg-white px-4 text-sm font-bold text-[#092442] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#c89b3c] ${saving ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-slate-100"}`}>
-                  {photoUpload && !photoUpload.error ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Uploading photos</> : <><Camera className="h-4 w-4" aria-hidden="true" /> Choose photos</>}
-                  <input data-upload-control type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={saving} className="sr-only" aria-label="Choose room photos" onChange={event => { const files = event.currentTarget.files; void uploadRoomPhotos(files); event.currentTarget.value = ""; }} />
-                </label>
-                <p className="mt-2 text-xs text-slate-500">JPG, PNG or WebP · up to 12 MB per photo · {mediaIds.length} of 50 photos selected</p>
-              </>
-              {photoUpload && (photoUpload.error ? <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{photoUpload.error}</p> : <div role="status" aria-live="polite" className="mt-3 rounded-xl bg-white p-3 text-xs text-slate-600">
-                <div className="flex items-center justify-between gap-3 font-semibold text-slate-700"><span className="truncate">{photoUpload.progress >= 100 ? "Saving photo…" : "Uploading photo…"}</span>{photoUpload.progress < 100 && <span>{photoUpload.progress}%</span>}</div>
-                <p className="mt-1 truncate">{photoUpload.name}</p>
-                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full bg-[#c89b3c] transition-all ${photoUpload.progress >= 100 ? "animate-pulse" : ""}`} style={{ width: `${photoUpload.progress}%` }} /></div>
-              </div>)}
-            </section>
-            <p className="text-xs text-slate-500">Select photos for this room and choose a cover.</p>
-            {availablePhotos.length ? (
-              <div className="space-y-5">
-                {photoGroups.map(group => <section key={group.category} aria-label={group.label} className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-bold text-[#061224]">{group.label}</h3>
-                    <span className="text-xs font-medium text-slate-500">{group.photos.length} {group.photos.length === 1 ? "photo" : "photos"}</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                {group.photos.map((photo) => {
-                  const isAssigned = mediaIds.includes(photo.id);
-                  const isCover = coverMediaId === photo.id;
-                  const photoUrl = photo.imageUrl || previewUrls[photo.id];
-                  const photoRoom = photo.roomTypeId ? rooms.find(item => item.id === photo.roomTypeId) : null;
-                  return (
-                    <div
-                      key={photo.id}
-                      className={`group relative overflow-hidden rounded-xl border-2 transition-all ${
-                        isAssigned
-                          ? "border-[#c89b3c] shadow-xs"
-                          : "border-slate-200"
+        {tab === "photos" && (() => {
+          const renderPhotoCard = (
+            photo: ListingMedia,
+            groupLabel: string,
+          ) => {
+            const isAssigned = mediaIds.includes(photo.id);
+            const isCover = coverMediaId === photo.id;
+            const photoUrl = photo.imageUrl || previewUrls[photo.id];
+            const photoRoom = photo.roomTypeId
+              ? rooms.find((item) => item.id === photo.roomTypeId)
+              : null;
+            const isSaved = savedPhotoIds.includes(photo.id);
+            const isOtherRoom = Boolean(
+              photo.roomTypeId && photo.roomTypeId !== room.id,
+            );
+            const statusText =
+              photo.moderationStatus === "approved"
+                ? "Approved"
+                : photo.moderationStatus === "rejected"
+                  ? "Rejected"
+                  : "Pending review";
+            const statusStyle =
+              photo.moderationStatus === "approved"
+                ? "bg-emerald-950/80 text-emerald-200 border-emerald-400/30"
+                : photo.moderationStatus === "rejected"
+                  ? "bg-rose-950/85 text-rose-200 border-rose-400/30"
+                  : "bg-slate-900/75 text-white border-white/20";
+
+            return (
+              <div
+                key={photo.id}
+                className={`group relative overflow-hidden rounded-xl border-2 bg-white transition-all ${
+                  isAssigned
+                    ? "border-[#c89b3c] shadow-xs"
+                    : "border-slate-200/90 hover:border-slate-300"
+                }`}
+              >
+                <div className="relative">
+                  <label className="relative block cursor-pointer overflow-hidden bg-slate-100">
+                    {photoUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={photoUrl}
+                        alt={photo.altText || "Room photo"}
+                        className="h-28 w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                    ) : (
+                      <div className="grid h-28 place-items-center bg-slate-100 text-xs font-medium text-slate-400">
+                        Photo
+                      </div>
+                    )}
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${groupLabel} photo ${photo.fileName || photo.id} for ${room.name}`}
+                      checked={isAssigned}
+                      onChange={() => toggleMedia(photo.id)}
+                      className="absolute left-2 top-2 h-4 w-4 rounded border-slate-300 bg-white/95 text-[#061224] shadow-2xs focus:ring-[#c89b3c] cursor-pointer"
+                    />
+                  </label>
+
+                  {/* Overlaid Moderation Status Pill */}
+                  <span
+                    className={`pointer-events-none absolute right-2 top-2 inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold backdrop-blur-xs ${statusStyle}`}
+                  >
+                    {statusText}
+                  </span>
+
+                  {/* Cover Button */}
+                  {isAssigned && (
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.preventDefault();
+                        setCoverMediaId(photo.id);
+                        markDirty();
+                      }}
+                      className={`absolute bottom-2 right-2 rounded-lg px-2 py-1 text-[10px] font-bold shadow-xs transition-all cursor-pointer ${
+                        isCover
+                          ? "bg-[#061224] text-white"
+                          : "bg-white/95 text-[#061224] hover:bg-white"
                       }`}
                     >
-                      <label className="relative block cursor-pointer">
-                      {photoUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={photoUrl}
-                          alt={photo.altText || "Room photo"}
-                          className="h-24 w-full object-cover transition-transform group-hover:scale-105"
-                        />
-                      ) : (
-                        <div className="grid h-24 place-items-center bg-slate-100 text-slate-400">
-                          Photo
-                        </div>
-                      )}
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${group.label} photo ${photo.fileName || photo.id} for ${room.name}`}
-                        checked={isAssigned}
-                        onChange={() => toggleMedia(photo.id)}
-                        className="absolute left-1.5 top-1.5 h-4 w-4 rounded border-slate-300 text-[#061224] focus:ring-[#c89b3c]"
-                      />
-                      </label>
-                      <div className="space-y-1 bg-white px-2 py-2 text-[11px] leading-4 text-slate-600">
-                        <p className="font-semibold text-slate-700">{photo.moderationStatus === "approved" ? "Approved" : photo.moderationStatus === "rejected" ? "Rejected" : "Pending review"}</p>
-                        {photo.roomTypeId && photo.roomTypeId !== room.id && <p>{photoRoom ? `Assigned to ${photoRoom.name}` : "Assigned to another room"}</p>}
-                        {savedPhotoIds.includes(photo.id) && <>
-                          {(photo.category === "room" || photo.category === "bathroom") && <label className="block pt-1">Category
-                            <select aria-label={`Category for ${photo.fileName || photo.id}`} disabled={saving} value={photo.category} onChange={event => void changePhotoCategory(photo, event.target.value as "room" | "bathroom")} className="mt-1 w-full rounded border border-slate-300 bg-white p-1">
-                              <option value="room">Bedroom / room</option><option value="bathroom">Bathroom</option>
-                            </select>
-                          </label>}
-                          <button type="button" disabled={saving} onClick={() => void deletePhoto(photo)} className="pt-1 font-semibold text-rose-700 hover:underline">Delete photo</button>
-                        </>}
-                      </div>
-                      {isAssigned && (
-                        <button
-                          type="button"
-                          onClick={(event) => {
-                            event.preventDefault();
-                            setCoverMediaId(photo.id);
-                            markDirty();
-                          }}
-                          className={`absolute right-1.5 top-16 rounded-md px-1.5 py-1 text-[10px] font-bold shadow-xs transition-all ${
-                            isCover
-                              ? "bg-[#061224] text-white"
-                              : "bg-white/95 text-slate-700 hover:bg-white"
-                          }`}
-                        >
-                          {isCover ? "★ Cover" : "Set cover"}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
+                      {isCover ? "★ Cover" : "Set cover"}
+                    </button>
+                  )}
+                </div>
+
+                {/* Minimal Card Footer */}
+                {(isSaved || isOtherRoom) && (
+                  <div className="flex items-center justify-between gap-1.5 border-t border-slate-100 bg-white px-2 py-1.5">
+                    {isSaved &&
+                    (photo.category === "room" ||
+                      photo.category === "bathroom") ? (
+                      <select
+                        aria-label={`Category for ${photo.fileName || photo.id}`}
+                        disabled={saving}
+                        value={photo.category}
+                        onChange={(event) =>
+                          void changePhotoCategory(
+                            photo,
+                            event.target.value as "room" | "bathroom",
+                          )
+                        }
+                        className="h-7 min-w-0 flex-1 rounded-lg border border-slate-200/90 bg-slate-50/70 px-1.5 text-[11px] font-semibold text-slate-700 outline-none focus:border-[#c89b3c] cursor-pointer"
+                      >
+                        <option value="room">Bedroom / room</option>
+                        <option value="bathroom">Bathroom</option>
+                      </select>
+                    ) : isOtherRoom ? (
+                      <span className="truncate text-[11px] font-medium text-slate-500">
+                        {photoRoom
+                          ? `In ${photoRoom.name}`
+                          : "Other room"}
+                      </span>
+                    ) : (
+                      <span className="truncate text-[11px] font-medium text-slate-400">
+                        Saved
+                      </span>
+                    )}
+
+                    {isSaved && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        aria-label="Delete photo"
+                        title="Delete photo"
+                        onClick={() => void deletePhoto(photo)}
+                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
-                </section>)}
+                )}
               </div>
-            ) : (
-              <p className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 text-xs font-semibold text-amber-700">
-                No photos yet. Upload room photos above, or add property photos from the Listing page.
-              </p>
-            )}
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() =>
-                void saveRoom({ mediaIds, coverMediaId }, "Room photos saved.", "inventory")
-              }
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#061224] px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs hover:bg-[#0c1f3b] transition-all disabled:opacity-50"
-            >
-              {saving ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+            );
+          };
+
+          return (
+            <div className="space-y-4">
+              {/* Compact Photo Upload Card */}
+              <section
+                className="rounded-2xl border border-slate-200/90 bg-white p-4 space-y-3 shadow-2xs"
+                aria-labelledby="upload-room-photos-heading"
+              >
+                <div>
+                  <h3
+                    id="upload-room-photos-heading"
+                    className="text-sm font-bold text-[#061224]"
+                  >
+                    Upload photos for {room.name}
+                  </h3>
+                  <p className="mt-0.5 text-[11px] font-medium text-slate-500">
+                    JPG, PNG or WebP · up to 12 MB · Reviewed before going live
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2.5 items-end">
+                  <label className="block text-xs font-semibold text-slate-600">
+                    Photo type
+                    <select
+                      data-upload-control
+                      disabled={saving}
+                      value={activeUploadCategory}
+                      onChange={(event) =>
+                        setUploadCategory(
+                          event.target.value as "room" | "bathroom",
+                        )
+                      }
+                      className="mt-1.5 block h-10 w-full rounded-xl border border-slate-200/90 bg-slate-50/70 px-3 text-xs sm:text-sm font-semibold text-[#061224] outline-none focus:border-[#c89b3c] focus:ring-2 focus:ring-[#c89b3c]/15 disabled:opacity-60 cursor-pointer"
+                    >
+                      <option value="room">Bedroom / room</option>
+                      <option value="bathroom">Bathroom</option>
+                    </select>
+                  </label>
+
+                  <label
+                    className={`inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#061224] px-4 text-xs font-bold text-white shadow-xs focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#c89b3c] transition-all ${
+                      saving
+                        ? "cursor-not-allowed opacity-60"
+                        : "cursor-pointer hover:bg-[#0c1f3b]"
+                    }`}
+                  >
+                    <Camera className="h-3.5 w-3.5 text-[#c89b3c]" aria-hidden="true" />
+                    <span>Choose photos</span>
+                    <input
+                      data-upload-control
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      multiple
+                      disabled={saving}
+                      className="sr-only"
+                      aria-label="Choose room photos"
+                      onChange={(event) => {
+                        const files = event.currentTarget.files;
+                        void uploadRoomPhotos(files);
+                        event.currentTarget.value = "";
+                      }}
+                    />
+                  </label>
+                </div>
+
+                {photoUploads.map(upload => upload.status === "error" ? (
+                  <div key={upload.id} role="alert" className="flex items-start justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700">
+                    <span>{upload.error}</span>
+                    <button type="button" aria-label={`Dismiss upload error for ${upload.name || "photos"}`} onClick={() => setPhotoUploads(current => current.filter(item => item.id !== upload.id))}>×</button>
+                  </div>
+                ) : (
+                  <div key={upload.id} role="status" aria-live="polite" className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 text-xs text-slate-600">
+                    <div className="flex items-center justify-between gap-3 font-semibold text-[#061224]">
+                      <span>{upload.status === "queued" ? "Waiting to upload…" : upload.progress >= 100 ? "Saving photo…" : "Uploading photo…"}</span>
+                      {upload.status === "uploading" && upload.progress < 100 && <span className="tabular-nums">{upload.progress}%</span>}
+                    </div>
+                    <p className="mt-1 truncate text-[11px] text-slate-500">{upload.name}</p>
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200"><div className={`h-full rounded-full bg-[#c89b3c] transition-all ${upload.progress >= 100 ? "animate-pulse" : ""}`} style={{ width: `${upload.progress}%` }} /></div>
+                  </div>
+                ))}
+              </section>
+
+              {/* Room-Relevant Photos */}
+              {roomPhotoGroups.length > 0 ? (
+                <div className="space-y-4">
+                  {roomPhotoGroups.map((group) => (
+                    <section
+                      key={group.category}
+                      aria-label={group.label}
+                      className="space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-xs font-bold uppercase tracking-[0.06em] text-slate-500">
+                          {group.label}
+                        </h3>
+                        <span className="rounded-full border border-slate-200/80 bg-white px-2 py-0.5 text-[11px] font-semibold tabular-nums text-slate-600">
+                          {group.photos.length}{" "}
+                          {group.photos.length === 1 ? "photo" : "photos"}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                        {group.photos.map((photo) =>
+                          renderPhotoCard(photo, group.label),
+                        )}
+                      </div>
+                    </section>
+                  ))}
+                </div>
               ) : (
-                <Check className="h-4 w-4" />
+                <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-5 text-center space-y-1">
+                  <p className="text-xs font-bold text-[#061224]">
+                    No room photos yet
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Upload bedroom and bathroom photos above.
+                  </p>
+                </div>
               )}
-              Save photos
-            </button>
-          </div>
-        )}
+
+              {/* Optional Room Video (Secondary) */}
+              <RoomVideoEditor
+                propertyId={propertyId}
+                roomId={room.id}
+                roomName={room.name}
+              />
+
+              {/* Sticky Save Footer */}
+              <div className="sticky -bottom-5 z-10 -mx-5 space-y-2 border-t border-slate-200/80 bg-white/95 px-5 pb-4 pt-3 backdrop-blur-sm">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 tabular-nums">
+                  <span>{mediaIds.length} of 50 photos selected</span>
+                  <span>
+                    {coverMediaId ? "Cover photo set" : "No cover selected"}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={saving || activeUploads}
+                  onClick={() =>
+                    // This handler runs only on click; saveRoom updates the saved-photo ref after the request.
+                    // eslint-disable-next-line react-hooks/refs
+                    void saveRoom(
+                      { mediaIds, coverMediaId },
+                      "Room photos saved.",
+                      "inventory",
+                    )
+                  }
+                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#061224] px-4 text-xs sm:text-sm font-bold text-white shadow-xs hover:bg-[#0c1f3b] active:scale-[0.99] transition-all disabled:opacity-50 cursor-pointer"
+                >
+                  {saving ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Check className="h-4 w-4 text-[#c89b3c]" />
+                  )}
+                  Save photos
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
         {tab === "inventory" && (
           <div className="space-y-4">
@@ -1105,155 +1296,6 @@ function NumberField({
   );
 }
 
-function NewRoomEditor({
-  propertyId,
-  onCreated,
-}: {
-  propertyId: string;
-  onCreated: (room: ListingRoomType) => void;
-}) {
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [inventory, setInventory] = useState("1");
-  const [adults, setAdults] = useState("2");
-  const [children, setChildren] = useState("0");
-  const [infants, setInfants] = useState("0");
-  const [bedType, setBedType] = useState("double");
-  const [bedCount, setBedCount] = useState("1");
-  const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-
-  const integer = (value: string, label: string, min = 0) => {
-    const number = Number(value);
-    if (!Number.isInteger(number) || number < min)
-      throw new Error(`${label} must be a whole number of at least ${min}.`);
-    return number;
-  };
-  const createRoom = async () => {
-    setMessage(null);
-    try {
-      const roomName = name.trim();
-      const roomDescription = description.trim();
-      if (roomName.length < 2)
-        throw new Error("Enter a room name with at least 2 characters.");
-      if (roomDescription.length < 10)
-        throw new Error("Add a guest description with at least 10 characters.");
-      setSaving(true);
-      const result = await requestJson<{ roomType: ListingRoomType }>(
-        `/api/partner/properties/${propertyId}/room-types`,
-        {
-          name: roomName,
-          description: roomDescription,
-          totalInventory: integer(inventory, "Rooms available", 1),
-          maxAdults: integer(adults, "Adults", 1),
-          maxChildren: integer(children, "Children"),
-          maxInfants: integer(infants, "Infants"),
-          bedConfigurations: [{ bedType, count: integer(bedCount, "Beds", 1) }],
-        },
-        "POST",
-      );
-      if (!result.roomType) throw new Error("The new room was not returned.");
-      onCreated(result.roomType);
-    } catch (cause) {
-      setMessage(
-        cause instanceof Error ? cause.message : "Could not add the room type.",
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="space-y-4 text-xs">
-      <p className="rounded-xl bg-amber-50 px-3 py-2.5 font-medium text-amber-800">
-        Start with the essentials. You can add room photos, amenities,
-        and availability after creating it. Room prices can be added after approval.
-      </p>
-      <label className="block font-bold text-slate-700">
-        Room name
-        <input
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder="e.g. Deluxe Double"
-          className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-[#c89b3c]"
-          autoFocus
-        />
-      </label>
-      <label className="block font-bold text-slate-700">
-        Guest description
-        <textarea
-          value={description}
-          onChange={(event) => setDescription(event.target.value)}
-          placeholder="Describe this room for guests…"
-          rows={4}
-          className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-[#c89b3c]"
-        />
-      </label>
-      <div className="grid grid-cols-3 gap-2">
-        <NumberField
-          label="Adults"
-          value={adults}
-          setValue={setAdults}
-          min={1}
-        />
-        <NumberField
-          label="Children"
-          value={children}
-          setValue={setChildren}
-          min={0}
-        />
-        <NumberField
-          label="Infants"
-          value={infants}
-          setValue={setInfants}
-          min={0}
-        />
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <label className="font-bold text-slate-700">
-          Bed type
-          <select
-            value={bedType}
-            onChange={(event) => setBedType(event.target.value)}
-            className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2"
-          >
-            <option value="single">Single</option>
-            <option value="double">Double</option>
-            <option value="queen">Queen</option>
-            <option value="king">King</option>
-            <option value="sofa_bed">Sofa bed</option>
-          </select>
-        </label>
-        <NumberField
-          label="Beds"
-          value={bedCount}
-          setValue={setBedCount}
-          min={1}
-        />
-      </div>
-      <NumberField
-        label="Rooms available to sell"
-        value={inventory}
-        setValue={setInventory}
-        min={1}
-      />
-      {message && (
-        <p className="rounded-lg bg-rose-50 px-3 py-2 font-semibold text-rose-700">
-          {message}
-        </p>
-      )}
-      <button
-        type="button"
-        disabled={saving}
-        onClick={() => void createRoom()}
-        className={primaryButtonClass}
-      >
-        {saving ? "Adding room…" : "Create room type"}
-      </button>
-    </div>
-  );
-}
-
 export function PartnerRoomsRatesView({
   propertyId,
   propertyName = "The Balmoral Hotel",
@@ -1385,11 +1427,9 @@ export function PartnerRoomsRatesView({
   };
   const onRoomCreated = (room: ListingRoomType) => {
     listing.addRoomType(room);
-    setCreateOpen(false);
     setSelectedId(room.id);
-    setEditorTab("details");
-    setEditorOpen(true);
   };
+  const newRoom: ListingRoomType = { id: "", name: "", description: "", inventory: 1, maxAdults: 2, maxChildren: 0, maxInfants: 0, bedConfigurations: [{ bedType: "double", count: 1 }], roomSizeSqFt: null, bathroomType: "private", amenityIds: [], mediaIds: [], coverMediaId: null, status: "active" };
 
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -2060,17 +2100,38 @@ export function PartnerRoomsRatesView({
       <Drawer
         open={createOpen}
         onClose={() => {
-          if (
-            window.confirm(
-              "Close this room setup? Unsaved details will be discarded.",
-            )
-          )
-            setCreateOpen(false);
+          if (editorBusy) return;
+          if (editorDirty && !window.confirm("Discard unsaved room changes?")) return;
+          setEditorDirty(false);
+          setCreateOpen(false);
+          setSelectedId(null);
         }}
         title="Add room type"
-        description="Create a new room without leaving this page."
+        description="Set up room details, amenities, photos, availability and prices."
       >
-        <NewRoomEditor propertyId={propertyId} onCreated={onRoomCreated} />
+        {createOpen && <RoomEditor
+          propertyId={propertyId}
+          timezone={property?.timezone ?? "Asia/Kolkata"}
+          propertyHourlyEnabled={property?.bookingModes?.includes("hourly") ?? false}
+          canAddPrices={property?.approvalStatus === "approved"}
+          onPricingReload={listing.reload}
+          room={selected?.room ?? newRoom}
+          initialTab="details"
+          media={data?.media ?? []}
+          policies={data?.policies ?? []}
+          rates={(data?.ratePlans ?? []).filter(rate => rate.roomTypeId === selectedId)}
+          amenityOptions={amenityOptions}
+          rooms={data?.roomTypes ?? []}
+          onBusy={setEditorBusy}
+          onDirty={setEditorDirty}
+          onCreated={onRoomCreated}
+          onRoomUpdated={room => listing.updateRoomType(room.id, room)}
+          onPhotoAdded={listing.addMedia}
+          onPhotoUpdated={listing.updateMedia}
+          onPhotoRemoved={listing.removeMedia}
+          onRateAdded={listing.addRatePlan}
+          onRateUpdated={rate => listing.updateRatePlan(rate.id, rate)}
+        />}
       </Drawer>
 
       <Drawer

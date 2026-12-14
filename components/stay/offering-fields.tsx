@@ -21,7 +21,7 @@ import {
 } from "@/lib/stay/contracts";
 import { CategoryIcon } from "./category-icon";
 import { resolveResponse } from "@/lib/stay/response";
-import { searchTemplates, type OfferingTemplate } from "@/lib/stay/templates";
+import { type OfferingTemplate } from "@/lib/stay/templates";
 import { formatMoney } from "@/lib/customer/offer";
 import { getOfferingImageUrl } from "@/lib/stay/imagery";
 
@@ -74,11 +74,14 @@ const EXTRA_TYPES = [
 export function TemplateLibrary({
   choose,
   scratch,
+  templates,
 }: {
   choose: (t: OfferingTemplate) => void;
   scratch: () => void;
+  templates: OfferingTemplate[];
 }) {
   const [search, setSearch] = useState("");
+  const matching = templates.filter(t => `${t.draft.name} ${t.keywords}`.toLowerCase().includes(search.trim().toLowerCase()));
   return (
     <div className="flex flex-1 flex-col rounded-2xl bg-slate-50/80 p-5 border border-slate-200/80 min-h-0">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
@@ -106,7 +109,7 @@ export function TemplateLibrary({
         />
       </div>
       <div className="grid flex-1 min-h-[340px] gap-2.5 overflow-y-auto sm:grid-cols-2 pr-1 content-start auto-rows-max">
-        {searchTemplates(search).map((t) => (
+        {matching.map((t) => (
           <button
             type="button"
             key={t.id}
@@ -140,7 +143,7 @@ export function TemplateLibrary({
             </div>
           </button>
         ))}
-        {!searchTemplates(search).length && (
+        {!matching.length && (
           <div className="col-span-2 rounded-xl bg-white p-6 text-center border border-slate-200">
             <p className="text-sm text-slate-600">No template found matching &quot;{search}&quot;</p>
             <button
@@ -168,7 +171,9 @@ export function OfferingFields({
   issueFor = () => undefined,
   currency = "INR",
   children,
+  hideImage = false,
 }: {
+  hideImage?: boolean;
   children?: ReactNode;
   paid: boolean;
   onPaidChange: (paid: boolean) => void;
@@ -871,7 +876,7 @@ export function OfferingFields({
       </div>
 
       {/* 4. Common Bottom: Illustrative Image */}
-      <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/50 p-4 sm:col-span-2">
+      {!hideImage && <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/50 p-4 sm:col-span-2">
         <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">
           Illustrative Photo (Optional)
         </p>
@@ -940,7 +945,7 @@ export function OfferingFields({
             {error && <p className="text-xs text-red-700">{error}</p>}
           </div>
         </div>
-      </div>
+      </div>}
 
       {children}
     </div>

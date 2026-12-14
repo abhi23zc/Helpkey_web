@@ -10,7 +10,7 @@ export const projectionSchema = z.object({
 });
 export type ProjectionJob = z.infer<typeof projectionSchema>;
 export const publicationSchema = z.object({
-  operation: z.enum(["publish", "unpublish"]), assetType: z.enum(["property_image", "room_video", "review_photo"]),
+  operation: z.enum(["publish", "unpublish"]), assetType: z.enum(["property_image", "property_video", "room_video", "review_photo"]),
   assetId: z.string().min(1).refine(v => !v.includes("/")), sourceCollection: z.enum(["mediaAssets", "reviewPhotos"]),
   sourceObjectKey: z.string().min(1), sourceChecksum: z.string().regex(/^[a-f0-9]{64}$/i),
   requestId: z.string().regex(/^[a-zA-Z0-9_-]+$/).optional(), jobId: z.string().optional(),

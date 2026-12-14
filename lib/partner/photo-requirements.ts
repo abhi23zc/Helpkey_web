@@ -17,7 +17,7 @@ export type PhotoRequirementRoom = { id: string; name: string; status?: string; 
 export function photoRequirements(assets: PhotoRequirementAsset[], rooms: PhotoRequirementRoom[], coverMediaId?: string | null) {
   const photos = assets.filter((asset) => asset.kind === "property_image" && ["pending", "approved"].includes(asset.moderationStatus ?? asset.status ?? ""));
   const activeRooms = rooms.filter((room) => !["paused", "archived"].includes(room.status ?? "active"));
-  const minimum = Math.max(6, 1 + activeRooms.length * 2);
+  const minimum = activeRooms.length === 0 ? 4 : Math.max(6, 1 + activeRooms.length * 2);
   const checks = [
     { key: "total", label: `At least ${minimum} photos`, complete: photos.length >= minimum },
     { key: "exterior", label: "Exterior / entrance photo", complete: photos.some((photo) => photo.category === "exterior") },

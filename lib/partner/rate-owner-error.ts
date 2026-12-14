@@ -24,6 +24,7 @@ export function rateOwnerError(error: unknown) {
     ROOM_GST_CATEGORY_REQUIRES_REVIEW: "Ask Admin to approve one room GST category for this stay type.",
     TAX_BAND_REQUIRES_REVIEW: "This price is outside the approved GST bands. Change the price or ask Admin to review the GST setup.",
     HOTEL_PAYMENT_OPTION_NOT_AVAILABLE: "This payment option is forbidden by hotel Guest payments settings. Choose a permitted option or ask an administrator to update the hotel settings.",
+    HOTEL_ADVANCE_MANAGED: "The guest advance is set in hotel Guest payments settings and cannot be changed for this room.",
     STAY_TYPE_FIXED: "The type of stay cannot be changed. Create another price option for a different stay type.",
     INVALID_POLICY: "Choose a cancellation policy belonging to this property.",
     INVALID_ROOM_TYPE: "Choose a room belonging to this property.",

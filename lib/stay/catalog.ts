@@ -26,6 +26,7 @@ export async function offeringsFor(propertyId: string) {
     .collection("stayCustomizations")
     .get();
   return result.docs.flatMap((d) => {
+    if (d.get("deletedAt")) return [];
     const o = readOffering(d.id, d.data());
     return o ? [o] : [];
   });

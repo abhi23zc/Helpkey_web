@@ -177,15 +177,6 @@ export async function setupStatusForAccess(
       href: "/partner/settings/team",
     },
     {
-      id: "opening",
-      label: "Existing reservations and opening balances",
-      complete: p.pms?.openingData === "none",
-      detail:
-        p.pms?.openingData === "external"
-          ? "External reservations or balances need reconciliation. Import is not available in this phase; the hotel cannot be marked ready."
-          : "Confirm there are no reservations or balances outside Helpkey to bring across. Existing Helpkey reservations remain in shared inventory.",
-    },
-    {
       id: "inventory",
       label: "Shared inventory verified",
       complete:
@@ -277,7 +268,7 @@ const command = z.discriminatedUnion("action", [
   z
     .object({
       action: z.literal("declaration"),
-      openingData: z.enum(["none", "external"]),
+      openingData: z.enum(["none", "external"]).optional(),
       teamReviewed: z.boolean(),
       allowEarlyWalkIns: z.boolean().optional(),
     })
@@ -312,7 +303,7 @@ export async function updatePms(uid: string, propertyId: string, raw: unknown) {
         const readiness = await bookingReadiness(propertyId, p, tx);
         if (!readiness.ready) throw new ApiException("BOOKING_SETUP_INCOMPLETE", 422, `Complete booking setup: ${readiness.checks.filter(check => !check.complete).map(check => check.label).join(", ")}.`);
         const reviews = await financeReviewState(propertyId, p, tx);
-        if (!reviews.gst.reviewed || !reviews.terms.reviewed) throw new ApiException("FINANCE_REVIEW_REQUIRED", 422, "Review booking GST and commission and payment terms in your hotel setup before activating bookings.");
+        if (!reviews.terms.reviewed) throw new ApiException("FINANCE_REVIEW_REQUIRED", 422, "Review commission and payment terms in your hotel setup before activating bookings.");
       }
       tx.update(ref, {
         marketplaceActivationRequired: input.paused ? p.marketplaceActivationRequired === true : false,
@@ -337,6 +328,13 @@ export async function updatePms(uid: string, propertyId: string, raw: unknown) {
     } else {
       if (["activate", "resume"].includes(input.action) && access.block)
         throw new ApiException("PMS_RESTRICTED", 403, access.block);
+      if (input.action === "activate" || input.action === "resume") {
+        const status = await setupStatusForAccess(access, propertyId, tx);
+        const incomplete = status.items.filter((item) => !item.complete);
+        if (incomplete.length) {
+          throw new ApiException("PMS_SETUP_REQUIRED", 422, `Complete the PMS setup checklist before enabling PMS: ${incomplete.map((item) => item.label).join(", ")}.`);
+        }
+      }
       const pms = { ...p.pms, version: 1, updatedAt: now, updatedBy: uid };
       if (input.action === "activate") {
         if (!pms.activatedAt) {
@@ -348,7 +346,6 @@ export async function updatePms(uid: string, propertyId: string, raw: unknown) {
       if (input.action === "disable") pms.ownerDisabled = true;
       if (input.action === "resume") pms.ownerDisabled = false;
       if (input.action === "declaration") {
-        pms.openingData = input.openingData;
         pms.teamReviewed = input.teamReviewed;
         if (input.allowEarlyWalkIns !== undefined) pms.allowEarlyWalkIns = input.allowEarlyWalkIns;
       }
@@ -361,6 +358,9 @@ export async function updatePms(uid: string, propertyId: string, raw: unknown) {
           checkedAt: now,
           checkedBy: uid,
         };
+        if ((input.action === "activate" || input.action === "resume") && !pms.inventoryVerification.passed) {
+          throw new ApiException("PMS_SETUP_REQUIRED", 422, "Inventory verification failed. Resolve the inventory issues before enabling PMS.");
+        }
       }
       tx.update(ref, { pms });
       audit(

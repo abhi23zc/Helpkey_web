@@ -73,6 +73,15 @@ describe("checkout quote and booking comparison", () => {
   });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 
+  it("quotes the hotel advance rather than a conflicting room percentage when restrictions are inactive", async () => {
+    Object.assign(fixture.records.get("ratePlans/rate")!, { paymentMode: "deposit", depositBasisPoints: 3000 });
+    fixture.records.set("hotelFinanceSettingsV1/hotel_hotel", { revision: 1, settings: { paymentPolicyEnabled: false, guestPaymentOptions: ["partial_advance"], advance: { type: "percentage", basisPoints: 2500 } } });
+    const result = await quote(bookingInput.parse(stay));
+    expect(result.totalPaise).toBe(140000);
+    expect(result.payableNowPaise).toBe(35000);
+    expect(result.paymentPolicySnapshot?.advance).toEqual({ type: "percentage", basisPoints: 2500 });
+  });
+
   it("uses identical fingerprints for a quote request and a complete payment submission", async () => {
     const initial = await quote(bookingInput.parse(stay));
     const submission = createBookingInput.parse({

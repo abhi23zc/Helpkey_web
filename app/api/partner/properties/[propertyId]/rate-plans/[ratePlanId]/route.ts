@@ -1,6 +1,6 @@
 import { roomGstPriceTreatment, validateRoomRatePolicy } from "@/lib/finance-settings/booking-tax";
 import { bookingFinancePolicy } from "@/lib/finance-settings/booking-policy";
-import { paymentPlanError } from "@/lib/finance-settings/payments";
+import { paymentPlanError, validateRateAdvance } from "@/lib/finance-settings/payments";
 import { rateOwnerError } from "@/lib/partner/rate-owner-error";
 import { eligiblePricing, startingPrice } from "@/lib/booking/duration-pricing";
 import { withApiHandler } from "@/lib/api/handler";
@@ -50,6 +50,7 @@ const rawPATCH = async function PATCH(
         }
       }
       if (merged.status === "active" && paymentPlanError(effective, merged.paymentMode ?? "full")) throw new Error("HOTEL_PAYMENT_OPTION_NOT_AVAILABLE");
+      validateRateAdvance(effective, merged.paymentMode ?? "full", input.depositBasisPoints);
       if (!eligiblePricing(merged)) throw new Error("Enter hourly duration prices before saving this rate.");
       if (input.cancellationPolicyId) {
         const policy = await tx.get(adminDb.collection("cancellationPolicies").doc(input.cancellationPolicyId));
@@ -67,6 +68,7 @@ const rawPATCH = async function PATCH(
       if (minimumDuration > maximumDuration) throw new Error("MAXIMUM_DURATION_TOO_LOW");
       if (merged.arrivalWindow && merged.arrivalWindow.start > merged.arrivalWindow.end) throw new Error("INVALID_ARRIVAL_WINDOW");
       const patch = Object.fromEntries(Object.entries(input).filter(([key]) => key !== "code" && key !== "minimumNights" && key !== "maximumNights"));
+      if (merged.paymentMode === "deposit" && effective.advance?.type === "percentage") patch.depositBasisPoints = effective.advance.basisPoints;
       tx.update(ref, { ...patch, basePricePaise: startingPrice(merged), stayRules, updatedAt: FieldValue.serverTimestamp(), updatedBy: user.uid });
       enqueueProjection(tx, "property_search", propertyId, 1, { components: ["pricing"] });
       return { data, patch, merged, stayRules };
@@ -88,7 +90,7 @@ const rawPATCH = async function PATCH(
         paymentMode: input.paymentMode ?? data?.paymentMode ?? "full",
         gstPriceTreatment: roomGstPriceTreatment(merged),
         customerFeePaise: input.customerFeePaise ?? data?.customerFeePaise ?? 0,
-        depositBasisPoints: input.depositBasisPoints ?? data?.depositBasisPoints ?? 2500,
+        depositBasisPoints: patch.depositBasisPoints ?? data?.depositBasisPoints ?? 2500,
         minimumNights: stayRules.minimumNights ?? 1,
         maximumNights: stayRules.maximumNights ?? null,
         status: input.status ?? data?.status ?? "active",

@@ -142,6 +142,17 @@ export function publicRoomVideoUrl(key: string) {
   return url.toString();
 }
 
+export function publicPropertyVideoUrl(key: string) {
+  if (!/^property-videos\/[A-Za-z0-9_-]+\/[a-f0-9]{64}\/[A-Za-z0-9_-]+\/(video\.mp4|poster\.jpg)$/i.test(key)) throw new Error("MEDIA_INVALID_OBJECT_KEY");
+  const base = process.env.PUBLIC_MEDIA_BASE_URL;
+  if (!base) throw new Error("PUBLIC_MEDIA_NOT_CONFIGURED");
+  const origin = new URL(base);
+  if (origin.search || origin.hash || !["https:", "http:"].includes(origin.protocol)) throw new Error("PUBLIC_MEDIA_NOT_CONFIGURED");
+  const url = new URL(key.split("/").map(encodeURIComponent).join("/"), `${origin.toString().replace(/\/$/, "")}/`);
+  if (url.origin !== origin.origin) throw new Error("MEDIA_INVALID_OBJECT_KEY");
+  return url.toString();
+}
+
 // Compatibility aliases during the dual-read rollout.
 export const createR2UploadUrl = createPrivateUploadUrl;
 export const createR2ReadUrl = createPrivateReadUrl;

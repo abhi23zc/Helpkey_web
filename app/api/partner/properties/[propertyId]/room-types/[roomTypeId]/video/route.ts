@@ -13,6 +13,7 @@ type Context = RouteContext<"/api/partner/properties/[propertyId]/room-types/[ro
 const route = "/api/partner/properties/[propertyId]/room-types/[roomTypeId]/video";
 const uploadSchema = z.object({ action: z.literal("upload"), fileName: z.string().min(1).max(180), mimeType: z.enum(["video/mp4", "video/quicktime"]), sizeBytes: z.number().int().positive().max(100 * 1024 * 1024), checksum: z.string().regex(/^[a-f0-9]{64}$/i) }).strict();
 const finalizeSchema = z.object({ action: z.literal("finalize"), uploadId: z.string().uuid() }).strict();
+const processSchema = z.object({ action: z.literal("process"), id: z.string().min(1).max(128).refine(value => !value.includes("/")) }).strict();
 function failure(error: unknown, fallback: string) { const message = error instanceof Error ? error.message : fallback; return Response.json({ error: message }, { status: message === "Unauthenticated." ? 401 : message === "FORBIDDEN" ? 403 : 422 }); }
 
 async function access(context: Context) {
@@ -38,6 +39,21 @@ const rawPOST = async (request: Request, context: Context) => {
   try {
     const { user, propertyId, roomTypeId, roomRef } = await access(context);
     const body = await request.json();
+    if (body.action === "process") {
+      const { id } = processSchema.parse(body);
+      const assetRef = adminDb.collection("mediaAssets").doc(id);
+      await adminDb.runTransaction(async tx => {
+        const [room, asset, property, membership] = await Promise.all([tx.get(roomRef), tx.get(assetRef), tx.get(adminDb.collection("properties").doc(propertyId)), tx.get(adminDb.collection("propertyMemberships").doc(`${propertyId}_${user.uid}`))]);
+        const data = asset.data();
+        if (!property.exists || property.get("deletedAt") || membership.get("status") !== "active" || membership.get("role") !== "owner") throw new Error("FORBIDDEN");
+        if (!room.exists || room.get("propertyId") !== propertyId || room.get("status") === "archived" || room.get("pendingVideoId") !== id || !data || data.kind !== "room_video" || data.propertyId !== propertyId || data.roomTypeId !== roomTypeId || data.deletedAt) throw new Error("Video not found.");
+        if (data.moderationStatus !== "pending") return;
+        if (typeof data.r2ObjectKey !== "string" || typeof data.checksum !== "string") throw new Error("Video cannot be processed.");
+        tx.update(assetRef, { moderationStatus: "approved", updatedAt: FieldValue.serverTimestamp(), updatedBy: user.uid });
+        enqueuePublicationInTransaction(tx, { operation: "publish", assetType: "room_video", assetId: id, sourceCollection: "mediaAssets", sourceObjectKey: data.r2ObjectKey, sourceChecksum: data.checksum });
+      });
+      return Response.json({ ok: true });
+    }
     if (body.action === "upload") {
       const input = uploadSchema.parse(body), uploadId = randomUUID(), objectKey = `uploads/properties/${propertyId}/${uploadId}`;
       const signed = await createPrivateUploadUrl(objectKey, input.mimeType, input.checksum, 2 * 60 * 60, 2 * 60 * 60);
@@ -56,7 +72,8 @@ const rawPOST = async (request: Request, context: Context) => {
         if (!pending.exists || pending.get("expiresAt") < Date.now() || !room.exists || room.get("propertyId") !== propertyId || room.get("status") === "archived") throw new Error("Upload expired or room unavailable.");
         if (!property.exists || property.get("deletedAt") || membership.get("status") !== "active" || membership.get("role") !== "owner") throw new Error("FORBIDDEN");
         if (room.get("pendingVideoId")) throw new Error("Remove the current pending video before uploading another.");
-        tx.create(assetRef, { kind: "room_video", propertyId, roomTypeId, ownerId: user.uid, fileName: data.fileName, mimeType: data.mimeType, sizeBytes: data.sizeBytes, checksum: data.checksum.toLowerCase(), r2ObjectKey: originalKey, moderationStatus: "pending", publication: { status: "private", variants: {} }, createdAt: FieldValue.serverTimestamp(), createdBy: user.uid, updatedAt: FieldValue.serverTimestamp() });
+        tx.create(assetRef, { kind: "room_video", propertyId, roomTypeId, ownerId: user.uid, fileName: data.fileName, mimeType: data.mimeType, sizeBytes: data.sizeBytes, checksum: data.checksum.toLowerCase(), r2ObjectKey: originalKey, moderationStatus: "approved", publication: { status: "private", variants: {} }, createdAt: FieldValue.serverTimestamp(), createdBy: user.uid, updatedAt: FieldValue.serverTimestamp() });
+        enqueuePublicationInTransaction(tx, { operation: "publish", assetType: "room_video", assetId: assetRef.id, sourceCollection: "mediaAssets", sourceObjectKey: originalKey, sourceChecksum: data.checksum.toLowerCase() });
         tx.update(roomRef, { pendingVideoId: assetRef.id, updatedAt: FieldValue.serverTimestamp() });
         tx.delete(uploadRef);
       });

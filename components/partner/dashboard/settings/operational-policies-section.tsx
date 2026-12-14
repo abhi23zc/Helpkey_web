@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { Info, RefreshCw, SlidersHorizontal, Sunrise } from "lucide-react";
 import { apiFetch, ApiClientError } from "@/lib/api/client";
@@ -15,7 +14,6 @@ import {
   pmsButton,
   pmsCard,
   pmsPrimaryButton,
-  settingsHref,
   SettingsSubpageHeader,
   StatusPill,
   type PmsStatus,
@@ -296,12 +294,9 @@ function EarlyWalkInCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const hasOpeningAnswer =
-    data.openingData === "none" || data.openingData === "external";
 
   async function saveWalkIn(next: boolean) {
     setEarly(next);
-    if (!hasOpeningAnswer) return;
     setBusy(true);
     setError("");
     setNotice("");
@@ -311,7 +306,6 @@ function EarlyWalkInCard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "declaration",
-          openingData: data.openingData,
           teamReviewed: data.teamReviewed,
           allowEarlyWalkIns: next,
         }),
@@ -351,8 +345,7 @@ function EarlyWalkInCard({
         </StatusPill>
       </div>
 
-      {hasOpeningAnswer ? (
-        <label className="mt-4 flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3.5">
+      <label className="mt-4 flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3.5">
           <span className="text-xs leading-5 text-slate-700">
             Allow overnight walk-ins before standard check-in. Charge full
             current-date nights; show checkout explicitly. Never book the
@@ -376,18 +369,7 @@ function EarlyWalkInCard({
             />
           </span>
         </label>
-      ) : (
-        <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs leading-5 text-amber-900">
-          Complete opening declarations in{" "}
-          <Link
-            href={settingsHref("pms", propertyId)}
-            className="font-bold underline"
-          >
-            PMS Setup &amp; Readiness
-          </Link>{" "}
-          to configure early overnight walk-ins.
-        </div>
-      )}
+
 
       {error && (
         <p role="alert" className="mt-3 text-xs font-medium text-rose-700">

@@ -2,6 +2,7 @@ export type ImageableOffering = {
   name?: string | null;
   category?: string | null;
   imageId?: string | null;
+  imageUrl?: string | null;
   propertyId?: string | null;
 };
 
@@ -86,6 +87,7 @@ export function getOfferingImageUrl(offering: ImageableOffering | null | undefin
   if (offering.imageId && offering.propertyId) {
     return `/api/stay-images/${encodeURIComponent(offering.propertyId)}/${offering.imageId}`;
   }
+  if (offering.imageUrl?.startsWith("https://")) return offering.imageUrl;
 
   const nameLower = (offering.name || "").toLowerCase();
   for (const [key, url] of Object.entries(fallbackImageMap)) {

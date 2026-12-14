@@ -11,6 +11,7 @@ import { searchBaseKey, type ClientSearchSnapshot } from "./search-snapshot";
 import { availableOffers, readDocuments } from "@/lib/booking/search-availability";
 import { adminDb } from "@/lib/firebase/admin";
 import { resolvePublicImage } from "@/lib/media-resolver";
+import { publishedPropertyVideo } from "@/lib/property-video";
 import { amenityLabelsForCodes, canonicalAmenityKey, resolveAmenityCodes } from "@/lib/customer/amenities";
 import { loadPublicAmenityLabels } from "@/lib/amenities/catalog-server";
 import { apiContext } from "@/lib/api/context";
@@ -48,6 +49,7 @@ export type CatalogImage = { id: string; imageUrl: string; imageSrcSet: string; 
 export type CatalogReviewSummary = { count: number; ratingSum: number; average: number; buckets: Record<"1" | "2" | "3" | "4" | "5", number> };
 export type CatalogAddress = { line1: string | null; line2: string | null; landmark: string | null; city: string | null; state: string | null; postalCode: string | null };
 export type CatalogDetailProperty = CatalogProperty & GuestPolicies & {
+  video?: { url: string; posterUrl: string } | null;
   bookingModes: ("overnight" | "hourly")[];
   timezone: string;
   images: CatalogImage[];
@@ -413,14 +415,16 @@ export async function catalogPropertyBySlug(slug: string): Promise<CatalogDetail
   const doc = await publicPropertySource(slug);
   if (!doc || doc.data().status !== "active" || doc.data().approvalStatus !== "approved" || doc.data().isBookable !== true) return null;
   const data = doc.data();
-  const [codesById, images, rooms, rates, cover, amenityLabels] = await Promise.all([
+  const [codesById, images, rooms, rates, cover, amenityLabels, videoDoc] = await Promise.all([
     amenityCodeMap(),
     propertyImages(doc.id, data),
     publicRoomSources(doc.id),
     publicRateSources(doc.id),
     typeof data.coverMediaId === "string" && data.coverMediaId ? adminDb.collection("mediaAssets").doc(data.coverMediaId).get() : Promise.resolve(null),
     loadPublicAmenityLabels(),
+    typeof data.videoId === "string" && data.videoId ? adminDb.collection("mediaAssets").doc(data.videoId).get() : Promise.resolve(null),
   ]);
+  const video = videoDoc?.exists ? publishedPropertyVideo(videoDoc.id, doc.id, videoDoc.data()) : null;
   const rawSummary = data.reviewSummary;
   const reviewSummary = rawSummary && typeof rawSummary.count === "number" && rawSummary.count > 0 && typeof rawSummary.ratingSum === "number" && rawSummary.buckets && typeof rawSummary.buckets === "object"
     ? { count: rawSummary.count, ratingSum: rawSummary.ratingSum, average: typeof rawSummary.average === "number" ? rawSummary.average : Math.round((rawSummary.ratingSum / rawSummary.count) * 10) / 10, buckets: { "1": Number(rawSummary.buckets["1"]) || 0, "2": Number(rawSummary.buckets["2"]) || 0, "3": Number(rawSummary.buckets["3"]) || 0, "4": Number(rawSummary.buckets["4"]) || 0, "5": Number(rawSummary.buckets["5"]) || 0 } }
@@ -439,6 +443,7 @@ export async function catalogPropertyBySlug(slug: string): Promise<CatalogDetail
     ...publicCatalogProperty(await propertyCard(doc, codesById, roomAmenityIds, { rates: rates.docs, cover })),
     amenityLabels: amenityLabelsForCodes(allAmenityCodes, amenityLabels),
     images,
+    video,
     reviewSummary,
     timezone: data.timezone ?? "Asia/Kolkata",
     bookingModes: (["overnight", "hourly"] as const).filter((mode) => (data.bookingModes ?? ["overnight"]).includes(mode) && (mode !== "hourly" || data.inventoryEngine === "interval_v1")),

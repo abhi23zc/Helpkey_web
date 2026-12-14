@@ -1,6 +1,6 @@
 import { validateRoomRatePolicy } from "@/lib/finance-settings/booking-tax";
 import { bookingFinancePolicy } from "@/lib/finance-settings/booking-policy";
-import { paymentPlanError } from "@/lib/finance-settings/payments";
+import { paymentPlanError, validateRateAdvance } from "@/lib/finance-settings/payments";
 import { eligiblePricing, startingPrice } from "@/lib/booking/duration-pricing";
 import { withApiHandler } from "@/lib/api/handler";
 import { FieldValue } from "firebase-admin/firestore";
@@ -17,7 +17,8 @@ const rawPOST = async function POST(request: Request, { params }: RouteContext<"
   try {
     const { propertyId } = await params;
     await propertyOwner(user.uid, propertyId);
-    const input = ratePlanSchema.parse(await request.json());
+    const body = await request.json();
+    const input = ratePlanSchema.parse(body);
     if ((input.minimumDurationMinutes ?? 15) > (input.maximumDurationMinutes ?? 1440)) throw new Error("MAXIMUM_DURATION_TOO_LOW");
     if (input.arrivalWindow && input.arrivalWindow.start > input.arrivalWindow.end) throw new Error("INVALID_ARRIVAL_WINDOW");
     if (!eligiblePricing(input)) throw new Error("Enter hourly duration prices before saving this rate.");
@@ -42,6 +43,8 @@ const rawPOST = async function POST(request: Request, { params }: RouteContext<"
       if (policy.get("propertyId") !== propertyId || policy.get("status") !== "active") throw new Error("INVALID_POLICY");
       validateRoomRatePolicy(finance.effective, finance.previousGst, rate);
       if (paymentPlanError(finance.effective, input.paymentMode)) throw new Error("HOTEL_PAYMENT_OPTION_NOT_AVAILABLE");
+      validateRateAdvance(finance.effective, input.paymentMode, body.depositBasisPoints === undefined ? undefined : input.depositBasisPoints);
+      if (input.paymentMode === "deposit" && finance.effective.advance?.type === "percentage") rate.depositBasisPoints = finance.effective.advance.basisPoints;
       // Serialize creations for this room, including concurrent requests with an empty query.
       tx.update(roomRef, { ...(hourlyDisabled ? { bookingModes: Array.from(new Set([...(room.get("bookingModes") ?? ["overnight"]), "hourly"])) } : {}), updatedAt: FieldValue.serverTimestamp() });
       if (hourlyDisabled) tx.update(propertyRef, { bookingModes: Array.from(new Set([...(property.get("bookingModes") ?? ["overnight"]), "hourly"])), updatedAt: FieldValue.serverTimestamp(), updatedBy: user.uid });

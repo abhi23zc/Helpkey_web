@@ -130,6 +130,13 @@ const coreAdminNav = [
     disabled: false,
   },
   {
+    href: "/admin/stay-templates",
+    label: "Extra Templates",
+    icon: ConciergeBell,
+    exact: false,
+    disabled: false,
+  },
+  {
     href: "/admin/users",
     label: "Users",
     icon: Users,

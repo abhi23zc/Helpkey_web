@@ -72,3 +72,14 @@ it("returns understandable API failures and checks ownership", async () => {
   const response = await POST(request(base), context);
   expect((await response.json()).error).toContain("permission"); expect(fixture.writes).not.toHaveBeenCalled();
 });
+it("enforces the configured advance for new and existing partial-payment rates", async () => {
+  fixture.records.set("hotelFinanceSettingsV1/hotel_hotel", { settings: { paymentPolicyEnabled: false, guestPaymentOptions: ["partial_advance"], advance: { type: "percentage", basisPoints: 2500 } } });
+  fixture.records.set("ratePlans/saved", { ...fixture.records.get("ratePlans/saved"), paymentMode: "deposit", depositBasisPoints: 3000 });
+  for (const response of [await POST(request({ ...base, paymentMode: "deposit", depositBasisPoints: 3000 }), context), await PATCH(request({ depositBasisPoints: 3000 }), context)]) {
+    expect(response.status).toBe(422);
+    expect((await response.json()).error).toContain("guest advance");
+  }
+  const response = await PATCH(request({ basePricePaise: 80000 }), context);
+  expect(response.status).toBe(200);
+  expect((await response.json()).ratePlan.depositBasisPoints).toBe(2500);
+});

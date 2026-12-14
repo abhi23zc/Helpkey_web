@@ -152,7 +152,7 @@ export function PartnerDatePicker(props: Props) {
       >
         <span>
           {props.displayLabel || display(props.value)}
-          {!props.displayLabel && props.range && props.endValue
+          {!props.displayLabel && props.range && props.endValue && props.endValue !== props.value
             ? ` – ${display(props.endValue)}`
             : ""}
         </span>

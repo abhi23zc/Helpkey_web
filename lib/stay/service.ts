@@ -56,6 +56,7 @@ export async function saveOffering(
   await todayTransaction(async (tx, markTodayChanged) => {
     markTodayChanged(propertyId);
     const old = await tx.get(ref);
+    if (old.get("deletedAt")) throw new Error("This extra has been deleted.");
     const membership = await tx.get(
       adminDb.collection("propertyMemberships").doc(`${propertyId}_${uid}`),
     );
@@ -136,6 +137,18 @@ export async function saveOffering(
     });
   });
   return ref.id;
+}
+export async function deleteOffering(uid: string, propertyId: string, id: string, version: number) {
+  await propertyOwner(uid, propertyId);
+  if (typeof id !== "string" || !/^[^/]{1,180}$/.test(id) || !Number.isInteger(version)) throw new Error("Invalid extra.");
+  const ref = adminDb.collection("properties").doc(propertyId).collection("stayCustomizations").doc(id);
+  await todayTransaction(async (tx, markTodayChanged) => {
+    const [doc, membership] = await Promise.all([tx.get(ref), tx.get(adminDb.collection("propertyMemberships").doc(`${propertyId}_${uid}`))]);
+    if (membership.get("status") !== "active" || membership.get("role") !== "owner") throw new Error("FORBIDDEN");
+    if (!doc.exists || doc.get("deletedAt") || doc.get("version") !== version) throw new Error("CONFLICT");
+    tx.update(ref, { status: "paused", deletedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), updatedBy: uid, version: version + 1 });
+    markTodayChanged(propertyId);
+  });
 }
 // Older reservations may predate explicit UTC stay bounds.
 export function bookingBounds(b: FirebaseFirestore.DocumentData) {

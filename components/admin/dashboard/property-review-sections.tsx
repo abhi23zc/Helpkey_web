@@ -283,7 +283,7 @@ export function PhotosTab({ data, urls, busy, mutate, filter, onFilter }: { data
   const [approvingAll, setApprovingAll] = useState(false);
   const roomNames = Object.fromEntries(data.roomTypes.map(room => [room.id, textValue(room.name) ?? "Room"]));
   const statusOf = (asset: AdminRecord) => asset.moderationStatus ?? asset.status;
-  const photos = data.media.filter(asset => asset.kind !== "room_video");
+  const photos = data.media.filter(asset => asset.kind !== "room_video" && asset.kind !== "property_video");
   const videos = data.media.filter(asset => asset.kind === "room_video");
   const counts: Record<string, number> = { all: photos.length, pending: 0, approved: 0, rejected: 0 };
   photos.forEach(asset => { const key = String(statusOf(asset)); if (key in counts) counts[key] += 1; });

@@ -68,20 +68,21 @@ function CancellationPolicyDialog({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !saving) {
+        e.stopPropagation();
         onClose();
       }
     };
-    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown, true);
 
     return () => {
       document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keydown", onKeyDown, true);
     };
   }, [onClose, saving]);
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-end justify-center bg-[#061224]/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-[120] flex items-end justify-center bg-[#061224]/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
       role="presentation"
       onClick={(e) => {
         if (e.target === e.currentTarget && !saving) {

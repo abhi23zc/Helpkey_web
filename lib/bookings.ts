@@ -336,9 +336,10 @@ async function buildQuote(input: BookingInput, timing: QuoteTiming, staffUid?: s
   customizations = priceBookingExtras(customizations, offerings, rule, evaluated);
   const legacyTotals = extraTotals(totalPaise, payableNowPaise, paymentMode, customizations);
   const totals = staffUid ? legacyTotals : applyGuestPaymentPolicy({ ...legacyTotals, paymentMode }, financePolicy.effective);
-  const paymentPolicySnapshot = !staffUid && financePolicy.effective.paymentPolicyEnabled ? {
+  const useHotelPaymentTerms = !!financePolicy.effective.paymentPolicyEnabled || (paymentMode === "deposit" && !!financePolicy.effective.advance);
+  const paymentPolicySnapshot = !staffUid && useHotelPaymentTerms ? {
     calculationVersion: 2, globalRevision: financePolicy.globalRevision, hotelRevision: financePolicy.hotelRevision,
-    options: financePolicy.effective.guestPaymentOptions!, advance: financePolicy.effective.advance ?? null,
+    options: financePolicy.effective.guestPaymentOptions ?? [], advance: financePolicy.effective.advance ?? null,
   } : null;
   return {
     ...evaluated,
@@ -433,7 +434,7 @@ async function holdInventoryAndCreateBooking(uid: string, input: CreateBookingIn
     if (!manual) {
       if (input.quoteExpiresAt && Date.parse(input.quoteExpiresAt) <= Date.now()) throw new Error("QUOTE_CHANGED");
       await enforceMarketplaceDues(adminDb, tx, propertyRef.id, quoteData.payableNowPaise >= quoteData.totalPaise ? "full" : quoteData.paymentMode, authoritativePolicy.effective);
-      const active = authoritativePolicy.effective.paymentPolicyEnabled === true;
+      const active = authoritativePolicy.effective.paymentPolicyEnabled === true || (quoteData.paymentMode === "deposit" && !!authoritativePolicy.effective.advance);
       if (active !== !!quoteData.paymentPolicySnapshot || (active && (
         authoritativePolicy.globalRevision !== quoteData.paymentPolicySnapshot?.globalRevision ||
         authoritativePolicy.hotelRevision !== quoteData.paymentPolicySnapshot?.hotelRevision))) throw new Error("QUOTE_CHANGED");

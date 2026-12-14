@@ -160,7 +160,7 @@ export function PartnerShell({
   const router = useRouter();
   const { logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [accountError, setAccountError] = useState("");
@@ -169,6 +169,15 @@ export function PartnerShell({
   useEffect(() => {
     const handleResize = () => {
       if (window.innerWidth < 1024) {
+        setSidebarCollapsed(true);
+        return;
+      }
+      try {
+        const saved = window.localStorage.getItem(
+          "helpkey.partnerSidebarCollapsed",
+        );
+        setSidebarCollapsed(saved !== "false");
+      } catch {
         setSidebarCollapsed(true);
       }
     };
@@ -225,8 +234,15 @@ export function PartnerShell({
   }, [onboardingRedirect, router]);
   const setupQuery = useQuery({ queryKey: ["partner", selected?.id, "pms"], enabled: !!selected?.id && !onboardingRedirect, queryFn: ({ signal }) => apiFetch<PmsStatus>(`/api/partner/properties/${selected!.id}/pms`, { signal }), refetchInterval: 15000 });
   const initialSetup = setupQuery.data?.marketplace.firstActivationPending === true;
-  // Cashier shifts only create value once the owner has activated PMS.
-  const pmsActivated = setupQuery.data?.activated === true;
+  const arrivalsQuery = useQuery({
+    queryKey: ["partner", selected?.id, "sidebar-arrivals"],
+    enabled: !!selected?.id && !initialSetup && selected.permissions?.includes("reservation.read") === true,
+    queryFn: ({ signal }) => apiFetch<{ count: number }>(`/api/partner/bookings/today-arrivals?${new URLSearchParams({ propertyId: selected!.id })}`, { signal, cache: "no-store" }),
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+  const pmsActivated = setupQuery.data?.activated === true && setupQuery.data.state !== "disabled";
   const shiftRoute = pathname.startsWith("/partner/cashier-shifts");
   const shiftUnavailable = shiftRoute && !setupQuery.isPending && !pmsActivated;
   useEffect(() => {
@@ -247,11 +263,24 @@ export function PartnerShell({
         sidebarCollapsed ? "lg:pl-20" : "lg:pl-[264px]"
       }`}
     >
-      <PartnerSidebar initialSetup={initialSetup} pmsActivated={pmsActivated} owner={selected?.role === "owner"} permissions={selected?.permissions} propertyId={data.selectedPropertyId} date={data.reportingDate}
+      <PartnerSidebar initialSetup={initialSetup} pmsActivated={pmsActivated} approvalStatus={setupQuery.data?.marketplace.approvalStatus} reviewStage={setupQuery.data?.marketplace.reviewStage} owner={selected?.role === "owner"} permissions={selected?.permissions} propertyId={data.selectedPropertyId} date={data.reportingDate} todayArrivals={arrivalsQuery.isError ? undefined : arrivalsQuery.data?.count}
         open={menuOpen}
         collapsed={sidebarCollapsed}
         onClose={() => setMenuOpen(false)}
-        onToggleCollapse={() => setSidebarCollapsed((current) => !current)}
+        onToggleCollapse={() =>
+          setSidebarCollapsed((current) => {
+            const next = !current;
+            try {
+              window.localStorage.setItem(
+                "helpkey.partnerSidebarCollapsed",
+                String(next),
+              );
+            } catch {
+              // Ignore storage errors in restricted contexts.
+            }
+            return next;
+          })
+        }
       />
 
       <section className="mx-auto max-w-[1680px] space-y-4 px-3 py-4 sm:px-5 lg:px-6 2xl:px-8">

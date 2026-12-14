@@ -24,7 +24,8 @@ const variants: Record<VariantName, { width: number; quality: number }> = { thum
 const sourceLimit = 25 * 1024 * 1024, pixelLimit = 64_000_000;
 const terminalCodes = new Set(["MEDIA_CHECKSUM_MISMATCH", "MEDIA_UNSUPPORTED_TYPE", "MEDIA_DECODE_FAILED", "MEDIA_DIMENSIONS_INVALID", "MEDIA_NOT_APPROVED", "ROOM_VIDEO_SIZE_INVALID", "ROOM_VIDEO_CHECKSUM_MISMATCH", "ROOM_VIDEO_INVALID_CONTENT"]);
 function cleanChecksum(value: unknown) { return typeof value === "string" && /^[a-f0-9]{64}$/i.test(value) ? value.toLowerCase() : null; }
-function objectPrefix(job: PublicationJob) { return `${job.assetType === "review_photo" ? "reviews" : job.assetType === "room_video" ? "room-videos" : "properties"}/${job.assetId}/${job.sourceChecksum}${job.requestId ? `/${job.requestId}` : ""}`; }
+const isVideo = (type: PublicationJob["assetType"]) => type === "room_video" || type === "property_video";
+function objectPrefix(job: PublicationJob) { return `${job.assetType === "review_photo" ? "reviews" : job.assetType === "room_video" ? "room-videos" : job.assetType === "property_video" ? "property-videos" : "properties"}/${job.assetId}/${job.sourceChecksum}${job.requestId ? `/${job.requestId}` : ""}`; }
 
 async function publishVideo(job: PublicationJob) {
   const dir = await mkdtemp(join(tmpdir(), "helpkey-room-video-"));
@@ -74,7 +75,7 @@ function variantKeys(asset: FirebaseFirestore.DocumentData) {
 async function removeKeys(keys: string[]) { await Promise.all(keys.map(deletePublicObject)); if (keys.length) await purgePublicUrls(keys); }
 async function unpublish(asset: FirebaseFirestore.DocumentData) { await removeKeys([...new Set([...variantKeys(asset), ...(asset.publication?.cleanupKeys ?? [])])]); }
 
-async function deletePartial(job: PublicationJob) { const names = job.assetType === "room_video" ? ["video.mp4", "poster.jpg"] : (Object.keys(variants) as VariantName[]).map(name => `${name}.webp`); await Promise.all(names.map((name) => deletePublicObject(`${objectPrefix(job)}/${name}`).catch(() => undefined))); }
+async function deletePartial(job: PublicationJob) { const names = isVideo(job.assetType) ? ["video.mp4", "poster.jpg"] : (Object.keys(variants) as VariantName[]).map(name => `${name}.webp`); await Promise.all(names.map((name) => deletePublicObject(`${objectPrefix(job)}/${name}`).catch(() => undefined))); }
 
 export async function processPublication(job: Job<PublicationJob>) {
   await executeOutbox(db, job, "mediaPublicationOutbox", "mediaPublicationJobs", async () => {
@@ -105,32 +106,32 @@ export async function processPublication(job: Job<PublicationJob>) {
             if (current?.publication?.requestId === data.requestId) tx.update(ref, { "publication.cleanupKeys": [] });
           });
         }
-        if (data.assetType === "room_video" && data.operation === "unpublish" && asset.deletedAt && asset.publication?.status === "private") await deletePrivateObject(data.sourceObjectKey);
+        if (isVideo(data.assetType) && data.operation === "unpublish" && asset.deletedAt && asset.publication?.status === "private") await deletePrivateObject(data.sourceObjectKey);
       };
       if (!ready) { if (data.requestId && previous?.publication?.requestId === data.requestId) await cleanup(); return; }
       let publicationCommitted = false;
       try {
-        const generated = data.operation === "publish" ? data.assetType === "room_video" ? await publishVideo(data) : await publish(data) : (await unpublish(previous!), {});
+        const generated = data.operation === "publish" ? isVideo(data.assetType) ? await publishVideo(data) : await publish(data) : (await unpublish(previous!), {});
         const committed = await db.runTransaction(async tx => {
           await assert(tx);
           const current = (await tx.get(ref)).data();
           if (!current || (data.requestId && current.publication?.requestId !== data.requestId) || ((current.moderationStatus ?? current.status) === "approved") !== (data.operation === "publish")) return false;
           if (current.r2ObjectKey !== data.sourceObjectKey || cleanChecksum(current.checksum) !== data.sourceChecksum) throw new UnrecoverableError("MEDIA_CHECKSUM_MISMATCH");
-          if (data.assetType === "room_video" && data.operation === "publish") {
-            const roomRef = db.collection("roomTypes").doc(current.roomTypeId);
+          if (isVideo(data.assetType) && data.operation === "publish") {
+            const roomRef = data.assetType === "room_video" ? db.collection("roomTypes").doc(current.roomTypeId) : db.collection("properties").doc(current.propertyId);
             const room = await tx.get(roomRef);
-            if (!room.exists || room.get("propertyId") !== current.propertyId || room.get("pendingVideoId") !== data.assetId) return false;
+            if (!room.exists || room.get("deletedAt") || (data.assetType === "room_video" && room.get("propertyId") !== current.propertyId) || room.get("pendingVideoId") !== data.assetId) return false;
             const oldId = room.get("videoId");
             const old = oldId && oldId !== data.assetId ? await tx.get(db.collection("mediaAssets").doc(oldId)) : null;
             tx.update(roomRef, { videoId: data.assetId, pendingVideoId: null, updatedAt: FieldValue.serverTimestamp() });
-            if (old?.exists && old.get("propertyId") === current.propertyId && old.get("kind") === "room_video") {
+            if (old?.exists && old.get("propertyId") === current.propertyId && old.get("kind") === data.assetType) {
               tx.update(old.ref, { moderationStatus: "rejected", deletedAt: FieldValue.serverTimestamp() });
-              writePublication(db, tx, { operation: "unpublish", assetType: "room_video", assetId: old.id, sourceCollection: "mediaAssets", sourceObjectKey: old.get("r2ObjectKey"), sourceChecksum: old.get("checksum") });
+              writePublication(db, tx, { operation: "unpublish", assetType: data.assetType, assetId: old.id, sourceCollection: "mediaAssets", sourceObjectKey: old.get("r2ObjectKey"), sourceChecksum: old.get("checksum") });
             }
           }
           tx.update(ref, { publication: { ...(data.requestId ? { requestId: data.requestId } : {}), status: data.operation === "publish" ? "published" : "private", sourceChecksum: data.sourceChecksum, variants: generated, cleanupKeys: data.operation === "publish" ? [...new Set([...variantKeys(previous!), ...(previous!.publication?.cleanupKeys ?? [])])] : [], attempts: job.attemptsMade + 1, lastErrorCode: null, queuedAt: current.publication?.queuedAt ?? null, publishedAt: data.operation === "publish" ? FieldValue.serverTimestamp() : null, updatedAt: FieldValue.serverTimestamp() } });
           if (current.propertyId) writeProjection(db, tx, "property_search", current.propertyId, 1, { components: ["cover"] });
-          if ((data.assetType === "review_photo" || data.assetType === "room_video") && current.propertyId) writeProjection(db, tx, "cache_invalidation", current.propertyId);
+          if ((data.assetType === "review_photo" || isVideo(data.assetType)) && current.propertyId) writeProjection(db, tx, "cache_invalidation", current.propertyId);
           return true;
         });
         publicationCommitted = committed;
@@ -138,7 +139,7 @@ export async function processPublication(job: Job<PublicationJob>) {
         // Old generations are kept until replacement commits. They are never the new generation's keys.
         if (committed && data.requestId) await cleanup();
       } catch (error) {
-        if (!publicationCommitted && data.assetType === "room_video" && data.operation === "publish") await deletePartial(data);
+        if (!publicationCommitted && isVideo(data.assetType) && data.operation === "publish") await deletePartial(data);
         const errorCode = code(error);
         const exhausted = terminalCodes.has(errorCode) || job.attemptsMade + 1 >= (job.opts?.attempts ?? 1);
         await db.runTransaction(async tx => {

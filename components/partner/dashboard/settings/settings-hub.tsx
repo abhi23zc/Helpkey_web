@@ -62,6 +62,7 @@ export function SettingsHub({
   const [confirmDisable, setConfirmDisable] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [activationError, setActivationError] = useState("");
   const [bankModalOpen, setBankModalOpen] = useState(false);
 
   const owner = data.role === "owner";
@@ -76,6 +77,14 @@ export function SettingsHub({
     (data.allowEarlyWalkIns ? 1 : 0);
 
   async function send(actionKey: string, body: object) {
+    setActivationError("");
+    if (actionKey === "activate" || actionKey === "resume") {
+      const incomplete = data.items.filter((item) => !item.complete);
+      if (incomplete.length) {
+        setActivationError(`Complete the PMS setup checklist before enabling PMS: ${incomplete.map((item) => item.label).join(", ")}.`);
+        return;
+      }
+    }
     setBusyAction(actionKey);
     setError("");
     setNotice("");
@@ -101,7 +110,8 @@ export function SettingsHub({
       await client.invalidateQueries({ queryKey: ["partner", propertyId] });
       await client.invalidateQueries({ queryKey: ["partner", "shell"] });
     } catch (e) {
-      setError(errorMessage(e));
+      if (actionKey === "activate" || actionKey === "resume") setActivationError(errorMessage(e));
+      else setError(errorMessage(e));
     } finally {
       setBusyAction(null);
       setConfirmDisable(false);
@@ -128,7 +138,7 @@ export function SettingsHub({
       id: "pms",
       title: "PMS Setup & Readiness",
       description:
-        "Review the 8-item setup checklist, inventory verification history, and opening balance declarations.",
+        "Review the setup checklist and inventory verification history.",
       icon: ShieldCheck,
       iconBg:
         incompleteCount === 0
@@ -239,6 +249,11 @@ export function SettingsHub({
         </>
       )}
       {/* Top inline notice / error */}
+      {activationError && (
+        <div className="fixed bottom-5 right-5 z-50 w-[min(28rem,calc(100vw-2.5rem))] shadow-lg">
+          <SettingsNoticeBanner error={activationError} onDismissError={() => setActivationError("")} />
+        </div>
+      )}
       <SettingsNoticeBanner
         notice={notice}
         error={error}
@@ -323,10 +338,10 @@ export function SettingsHub({
 
           {owner ? (
             <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3.5">
-              {data.activated && (
+              {(data.activated || !data.inventoryVerification?.passed) && (
                 <button
                   type="button"
-                  disabled={busy || !!data.reason}
+                  disabled={busy || data.adminDisabled}
                   onClick={() => void send("verify", { action: "verify" })}
                   className={pmsButton}
                 >

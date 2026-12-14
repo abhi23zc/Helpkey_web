@@ -96,9 +96,7 @@ function BankDetailsDialog({
       }
     } catch (e) {
       if (!mounted.current || epoch !== loadEpoch.current) return;
-      setError(
-        e instanceof Error ? e.message : "Unable to load bank details.",
-      );
+      setError(e instanceof Error ? e.message : "Unable to load bank details.");
     } finally {
       if (mounted.current && epoch === loadEpoch.current) {
         setLoading(false);
@@ -110,7 +108,10 @@ function BankDetailsDialog({
     mounted.current = true;
     const epoch = ++loadEpoch.current;
     const controller = new AbortController();
-    apiFetch<BankView>(endpoint, { cache: "no-store", signal: controller.signal })
+    apiFetch<BankView>(endpoint, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
       .then((view) => {
         if (!mounted.current || epoch !== loadEpoch.current) return;
         setData(view);
@@ -118,9 +119,15 @@ function BankDetailsDialog({
         if (!view.bank) setEditing(true);
       })
       .catch((e) => {
-        if (controller.signal.aborted || !mounted.current || epoch !== loadEpoch.current)
+        if (
+          controller.signal.aborted ||
+          !mounted.current ||
+          epoch !== loadEpoch.current
+        )
           return;
-        setError(e instanceof Error ? e.message : "Unable to load bank details.");
+        setError(
+          e instanceof Error ? e.message : "Unable to load bank details.",
+        );
       })
       .finally(() => {
         if (mounted.current && epoch === loadEpoch.current) setLoading(false);
@@ -399,7 +406,7 @@ function BankDetailsDialog({
                         ) : (
                           <Eye className="h-3.5 w-3.5 text-[#c89b3c]" />
                         )}
-                        {revealed ? "Hide" : "Reveal for 30s"}
+                        {revealed ? "Hide" : "Reveal"}
                       </button>
                     </div>
                     <div className="flex flex-col gap-0.5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">

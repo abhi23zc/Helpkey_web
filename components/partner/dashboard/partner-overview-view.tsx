@@ -103,7 +103,6 @@ export function PartnerOverviewView({
     params.get("from"),
     params.get("to"),
     reportingDate,
-    6,
   );
   const grouping: Grouping = ["daily", "weekly", "monthly"].includes(
     params.get("range") || "",
@@ -111,7 +110,7 @@ export function PartnerOverviewView({
     ? (params.get("range") as Range)
     : "auto";
   const range = reportingGrouping(dates.from, dates.to, grouping);
-  const periodLabel = `${shortDate(dates.from)} – ${shortDate(dates.to)} ${dates.to.slice(0, 4)}`;
+  const periodLabel = `${shortDate(dates.from)}${dates.from === dates.to ? "" : ` – ${shortDate(dates.to)}`} ${dates.to.slice(0, 4)}`;
   useEffect(() => {
     if (
       validPageRange(params.get("from"), params.get("to")) &&
@@ -495,7 +494,9 @@ export function PartnerOverviewView({
               value={val(metrics?.netPaise, true)}
               trend={
                 data
-                  ? `${shortDate(data.period.start)} – ${shortDate(data.period.end)}`
+                  ? data.period.start === data.period.end
+                    ? shortDate(data.period.start)
+                    : `${shortDate(data.period.start)} – ${shortDate(data.period.end)}`
                   : "Awaiting data"
               }
               trendType="neutral"

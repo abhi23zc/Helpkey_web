@@ -101,3 +101,27 @@ test("owner can set a custom booking-change window", async ({ page }) => {
   await page.getByRole("button", { name: "Save changes" }).first().click();
   await expect.poll(() => saved?.cutoffHours).toBe(36);
 });
+
+test("booking activation does not require a GST acknowledgement", async ({ page }) => {
+  let activated = false;
+  await page.route("**/api/**", async route => {
+    const url = new URL(route.request().url());
+    let body: unknown = {};
+    if (url.pathname === "/api/partner/dashboard") body = { user: { uid: "owner", fullName: "Owner" }, businessName: "Hotel", currency: "INR", properties: [{ id: "hotel-one", name: "First Hotel", status: "active", approvalStatus: "approved", role: "owner", permissions: ["reports.read", "setup.read", "property.manage", "listing.manage", "rooms.manage"], isBookable: activated, timezone: "Asia/Kolkata" }] };
+    else if (url.pathname === "/api/partner/properties/hotel-one") body = { property: { id: "hotel-one", name: "Hotel", amenityIds: [], cancellationPolicyIds: [], coverMediaId: null }, roomTypes: [], ratePlans: [], media: [], documents: [] };
+    else if (url.pathname.endsWith("/stay-customizations")) body = { offerings: [] };
+    else if (url.pathname.endsWith("/setup-reviews")) body = { gst: { fingerprint: "a".repeat(64), reviewed: false }, terms: { fingerprint: "b".repeat(64), reviewed: true } };
+    else if (url.pathname.endsWith("/pms")) { if (route.request().method() === "POST") activated = true; body = { role: "owner", state: "not_activated", marketplace: { firstActivationPending: !activated, approvalStatus: "approved", bookable: activated, canActivate: true, checks: ["capacity", "rates", "contact", "details"].map(id => ({ id, complete: true })) } }; }
+    else if (url.pathname === "/api/notifications") body = { notifications: [], unreadCount: 0 };
+    await route.fulfill({ json: body });
+  });
+  await page.goto("/partner/dashboard?propertyId=hotel-one&setup=1");
+  const navigation = page.getByRole("navigation", { name: "Partner navigation" });
+  await expect(navigation.getByRole("link", { name: "Stay Customizations" })).toHaveAttribute("href", /\/partner\/stay-customizations\?propertyId=hotel-one/);
+  await expect(navigation.getByRole("link", { name: "Finances" })).toBeVisible();
+  await expect(navigation.getByRole("link", { name: "Settings" })).toBeVisible();
+  const button = page.getByRole("button", { name: "Activate bookings" });
+  await expect(button).toBeEnabled();
+  await button.click();
+  await expect.poll(() => activated).toBe(true);
+});

@@ -18,7 +18,6 @@ import {
   pmsButton,
   pmsCard,
   pmsDangerButton,
-  pmsInput,
   pmsPrimaryButton,
   SettingsNoticeBanner,
   SettingsSubpageHeader,
@@ -41,6 +40,7 @@ export function PmsSetupSection({
   const [confirmDisable, setConfirmDisable] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [activationError, setActivationError] = useState("");
 
   const owner = data.role === "owner";
   const busy = busyAction !== null;
@@ -55,6 +55,14 @@ export function PmsSetupSection({
   ];
 
   async function send(actionKey: string, body: object) {
+    setActivationError("");
+    if (actionKey === "activate" || actionKey === "resume") {
+      const incomplete = data.items.filter((item) => !item.complete);
+      if (incomplete.length) {
+        setActivationError(`Complete the PMS setup checklist before enabling PMS: ${incomplete.map((item) => item.label).join(", ")}.`);
+        return;
+      }
+    }
     setBusyAction(actionKey);
     setError("");
     setNotice("");
@@ -80,7 +88,8 @@ export function PmsSetupSection({
       await client.invalidateQueries({ queryKey: ["partner", propertyId] });
       await client.invalidateQueries({ queryKey: ["partner", "shell"] });
     } catch (e) {
-      setError(errorMessage(e));
+      if (actionKey === "activate" || actionKey === "resume") setActivationError(errorMessage(e));
+      else setError(errorMessage(e));
     } finally {
       setBusyAction(null);
       setConfirmDisable(false);
@@ -103,10 +112,15 @@ export function PmsSetupSection({
         propertyName={propertyName}
         section="pms"
         title="PMS Setup & Readiness"
-        description="Complete every operational prerequisite, verify shared inventory, and confirm opening balances."
+        description="Complete the operational prerequisites and verify shared inventory."
         data={data}
       />
 
+      {activationError && (
+        <div className="fixed bottom-5 right-5 z-50 w-[min(28rem,calc(100vw-2.5rem))] shadow-lg">
+          <SettingsNoticeBanner error={activationError} onDismissError={() => setActivationError("")} />
+        </div>
+      )}
       <SettingsNoticeBanner
         notice={notice}
         error={error}
@@ -250,10 +264,10 @@ export function PmsSetupSection({
 
             {owner ? (
               <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
-                {data.activated && (
+                {(data.activated || !data.inventoryVerification?.passed) && (
                   <button
                     type="button"
-                    disabled={busy || !!data.reason}
+                    disabled={busy || data.adminDisabled}
                     onClick={() => void send("verify", { action: "verify" })}
                     className={pmsButton}
                   >
@@ -331,10 +345,9 @@ function DeclarationsCard({
   busy: boolean;
   save: (body: object) => Promise<void>;
 }) {
-  const [opening, setOpening] = useState(data.openingData);
   const [reviewed, setReviewed] = useState(data.teamReviewed);
   const [early, setEarly] = useState(data.allowEarlyWalkIns === true);
-  const confirmed = data.openingData === "none" && data.teamReviewed;
+  const confirmed = data.teamReviewed;
 
   return (
     <form
@@ -343,7 +356,6 @@ function DeclarationsCard({
         e.preventDefault();
         void save({
           action: "declaration",
-          openingData: opening,
           teamReviewed: reviewed,
           allowEarlyWalkIns: early,
         });
@@ -351,40 +363,12 @@ function DeclarationsCard({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-bold text-[#061224]">
-          Confirm opening information
+          PMS operating preferences
         </h2>
         <StatusPill tone={confirmed ? "emerald" : "amber"}>
           {confirmed ? "Confirmed" : "Required"}
         </StatusPill>
       </div>
-
-      <label className="mt-4 block text-sm font-medium text-[#061224]">
-        <span>
-          Does this hotel have reservations or balances outside Helpkey to bring
-          across?
-        </span>
-        <select
-          required
-          disabled={busy}
-          value={opening}
-          onChange={(e) => setOpening(e.target.value)}
-          className={`${pmsInput} mt-2`}
-        >
-          <option value="unknown">Choose an answer</option>
-          <option value="none">
-            No — all required information is already in Helpkey, or this is a
-            new hotel
-          </option>
-          <option value="external">
-            Yes — external reservations or balances need reconciliation
-          </option>
-        </select>
-      </label>
-
-      <p className="mt-2 text-xs leading-5 text-slate-500">
-        External reservation import is currently unavailable. Selecting external
-        opening information keeps setup incomplete until reconciled.
-      </p>
 
       <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
         <label className="flex items-start gap-3 text-sm text-slate-700 cursor-pointer">
@@ -418,10 +402,10 @@ function DeclarationsCard({
 
       <button
         type="submit"
-        disabled={busy || opening === "unknown"}
+        disabled={busy}
         className={`${pmsPrimaryButton} mt-5 w-full sm:w-auto`}
       >
-        {busy ? "Saving…" : "Save opening information"}
+        {busy ? "Saving…" : "Save preferences"}
       </button>
     </form>
   );

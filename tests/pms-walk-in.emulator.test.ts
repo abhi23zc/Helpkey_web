@@ -164,12 +164,12 @@ describe.skipIf(!safe)(
       return id;
     }
     async function ready(owner: string, id: string) {
-      await setup.updatePms(owner, id, { action: "activate" });
-      return setup.updatePms(owner, id, {
+      await setup.updatePms(owner, id, {
         action: "declaration",
         openingData: "none",
         teamReviewed: true,
       });
+      return setup.updatePms(owner, id, { action: "activate" });
     }
 
     it("creates an evening walk-in with separate identities, retry protection, explicit check-in and verified linking", async () => {

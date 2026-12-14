@@ -207,7 +207,7 @@ for (const width of [390, 768, 1366])
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Reservation date range" }),
-    ).toContainText("3 Nov 2026 – 9 Nov 2026");
+    ).toHaveText("3 Nov 2026");
     await page.getByRole("button", { name: "Manage", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "Reservation details" }),
@@ -388,12 +388,12 @@ test("simple filters distinguish presets, all dates, advanced filters and reset"
   await page.goto("/partner/reservations?propertyId=hotel-one&date=2026-11-03");
   await expect(page.getByLabel("Show", { exact: true })).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "Next 7 days", exact: true }),
+    page.getByRole("button", { name: "Today", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Today", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Reservation date range" }),
-  ).toContainText("3 Nov 2026 – 3 Nov 2026");
+  ).toHaveText("3 Nov 2026");
   await page.getByRole("button", { name: "Next 7 days", exact: true }).click();
   await expect(page).toHaveURL(/to=2026-11-09/);
   await expect(

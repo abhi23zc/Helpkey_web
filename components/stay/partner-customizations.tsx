@@ -26,7 +26,9 @@ import {
   Moon,
   Clock,
   ChevronDown,
+  Trash2,
 } from "lucide-react";
+import type { OfferingTemplate } from "@/lib/stay/templates";
 import { Drawer } from "@/components/partner/dashboard/drawer";
 import { CategoryIcon } from "./category-icon";
 import { PartnerRequestQueue } from "./partner-request-queue";
@@ -146,6 +148,7 @@ function Customizations({
     queryFn: ({ signal }) =>
       apiFetch<{
         offerings: Offering[];
+        templates: OfferingTemplate[];
         rooms: { id: string; name: string }[];
         canManage: boolean;
         adminAddOnGst: { priceTreatment?: "included" | "extra"; bands: { basisPoints: number }[] } | null;
@@ -222,6 +225,16 @@ function Customizations({
     } finally {
       setBusy(false);
     }
+  }
+  async function remove(o: Offering) {
+    if (busy || !window.confirm(`Delete ${o.name}? Existing guest requests will be kept.`)) return;
+    setBusy(true); setError("");
+    try {
+      await apiFetch(`/api/partner/properties/${encodeURIComponent(propertyId)}/stay-customizations`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: o.id, version: o.version }) });
+      await client.invalidateQueries({ queryKey: key });
+      setSuccess("Extra deleted.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to delete extra."); }
+    finally { setBusy(false); }
   }
   const button =
     "min-h-11 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium disabled:opacity-50";
@@ -759,6 +772,7 @@ function Customizations({
                             <Play className="h-3.5 w-3.5 text-emerald-600" />
                           )}
                         </button>
+                        <button type="button" disabled={busy} title="Delete extra" aria-label={`Delete ${o.name}`} onClick={() => void remove(o)} className="h-7 w-8 inline-flex items-center justify-center rounded-lg border border-rose-200 bg-white text-rose-600 hover:bg-rose-50 disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" /></button>
                       </div>
                     )}
                   </article>
@@ -902,6 +916,7 @@ function Customizations({
                                 <Copy className="h-3 w-3 text-slate-400" />
                                 <span>Duplicate</span>
                               </button>
+                              <button type="button" disabled={busy || !canManage} aria-label={`Delete ${o.name}`} onClick={() => void remove(o)} className="h-7 inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2 text-xs text-rose-600 hover:bg-rose-50"><Trash2 className="h-3 w-3" /> Delete</button>
                             </div>
                           </td>
                         </tr>
@@ -920,6 +935,7 @@ function Customizations({
           offering={editing === "new" ? undefined : editing}
           draft={duplicate}
           rooms={query.data?.rooms ?? []}
+          templates={query.data?.templates ?? []}
           adminAddOnGst={query.data?.adminAddOnGst ?? null}
           currency={currency}
           propertyId={propertyId}
@@ -972,6 +988,7 @@ function OfferingEditor({
   conflict,
   reload,
   rooms,
+  templates,
   adminAddOnGst,
   busy,
   onSave,
@@ -985,6 +1002,7 @@ function OfferingEditor({
   conflict: boolean;
   reload: () => void;
   rooms: { id: string; name: string }[];
+  templates: OfferingTemplate[];
   adminAddOnGst: { priceTreatment?: "included" | "extra"; bands: { basisPoints: number }[] } | null;
   busy: boolean;
   onSave: (v: OfferingInput) => void;
@@ -1102,6 +1120,7 @@ function OfferingEditor({
         {!started && (
           <div className="flex flex-1 flex-col min-h-0 pb-1">
             <TemplateLibrary
+              templates={templates}
               scratch={() => {
                 setReviewed(false);
                 setValue({

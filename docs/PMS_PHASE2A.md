@@ -16,7 +16,7 @@ The Today shortcut, minimum dates, calendar highlight, previews and saved displa
 
 New overnight walk-ins never use the previous night automatically or through a previous-night option. A recorded walk-in must be on the server's current hotel date, at a time no later than now. Previous-date backfilling is unsupported.
 
-Owners control **Settings → PMS setup → Confirm opening information → Allow overnight walk-ins before standard check-in**. The default is off. Saving this setting uses the existing setup/declaration permissions and inventory verification; it cannot bypass incomplete activation or administrative restrictions.
+Owners control **Settings → PMS setup → PMS operating preferences → Allow overnight walk-ins before standard check-in**. The default is off. Saving this setting uses the existing setup/declaration permissions and inventory verification; it cannot bypass incomplete activation or administrative restrictions.
 
 Example: at **1 AM on 14 November**, with early walk-ins enabled, reception can book **14 → 15 November**, departing at the standard checkout on the 15th. The UI explicitly shows this longer occupancy period. The complete published calendar-night price applies; no automatic early-arrival fee or previous-night price is invented. Inventory is occupied from 1 AM. With the setting off, overnight creation is blocked until standard check-in; an eligible hourly stay can be offered separately.
 

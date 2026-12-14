@@ -289,22 +289,10 @@ test("owner sees both hotels, real setup state and independent public pause", as
   ).toBeVisible();
   await page.getByRole("link", { name: /PMS Setup & Readiness/ }).click();
   await expect(page).toHaveURL(new RegExp(`/partner/settings/pms\\?propertyId=${hotelA}`));
-  await page
-    .getByRole("combobox")
-    .filter({ has: page.locator('option[value="none"]') })
-    .selectOption("external");
-  await page.getByRole("button", { name: "Save opening information" }).click();
-  await expect(
-    page.getByRole("heading", { name: "PMS: Setup in progress" }),
-  ).toBeVisible();
-  await page
-    .locator("select")
-    .filter({ has: page.locator('option[value="external"]') })
-    .selectOption("none");
-  await page.getByRole("button", { name: "Save opening information" }).click();
-  await expect(
-    page.getByRole("heading", { name: "PMS: Ready to use" }),
-  ).toBeVisible();
+  await expect(page.getByText("Existing reservations and opening balances")).toHaveCount(0);
+  await expect(page.getByText("Does this hotel have reservations or balances outside Helpkey to bring across?")).toHaveCount(0);
+  await page.getByRole("button", { name: "Save preferences" }).click();
+  await expect(page.getByRole("heading", { name: "PMS: Ready to use" })).toBeVisible();
   await page.screenshot({
     path: test.info().outputPath("settings-desktop.png"),
     fullPage: true,

@@ -21,19 +21,31 @@ export function visiblePartnerNav<T extends PartnerNavEntry>(
   {
     initialSetup = false,
     pmsActivated = false,
+    approvalStatus,
+    reviewStage,
     owner = false,
     permissions,
   }: {
     initialSetup?: boolean;
     pmsActivated?: boolean;
+    approvalStatus?: string;
+    reviewStage?: "preliminary" | "final" | null;
     owner?: boolean;
     permissions?: readonly string[];
   },
 ): T[] {
+  const reviewSubmitted = !(approvalStatus === "pending" && reviewStage === "preliminary") &&
+    ["pending", "approved", "changes_requested", "rejected"].includes(approvalStatus ?? "");
   return items.filter((item) => {
-    // Cashier shifts only create value once the owner has activated PMS.
-    if (item.href === "/partner/cashier-shifts" && !pmsActivated) return false;
-    if (initialSetup && !initialSetupRoutes.includes(item.href)) return false;
+    // PMS tools are available only while PMS is enabled for this hotel.
+    if (["/partner/cashier-shifts", "/partner/operations"].includes(item.href) && !pmsActivated) return false;
+    if (initialSetup && !initialSetupRoutes.includes(item.href)) {
+      const availableDuringSetup =
+        (reviewSubmitted && ["/partner/stay-customizations", "/partner/settings"].includes(item.href)) ||
+        (approvalStatus === "approved" && item.href === "/partner/finances") ||
+        (pmsActivated && ["/partner/cashier-shifts", "/partner/operations"].includes(item.href));
+      if (!availableDuringSetup) return false;
+    }
     if (initialSetup && item.href === "/partner/dashboard") return true;
     if (item.href === "/partner/finances" && !owner) return false;
     if (!permissions)
