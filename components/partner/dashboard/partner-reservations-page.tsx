@@ -1009,23 +1009,29 @@ function Reservations({
                       <th className="px-4 py-3">Room &amp; Assigned Unit</th>
                       <th className="px-4 py-3">Payment &amp; Balance</th>
                       <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 font-medium">
                     {data.bookings.map((b) => (
                       <tr
                         key={b.id}
-                        className="transition-colors hover:bg-[#fbf5e8]/40"
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Open reservation for ${b.leadGuest?.name || "Guest"} (${b.confirmationCode || b.id})`}
+                        onClick={() => update({ bookingId: b.id }, false)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            update({ bookingId: b.id }, false);
+                          }
+                        }}
+                        className="group cursor-pointer transition-colors hover:bg-[#fbf5e8]/60 focus-visible:bg-[#fbf5e8]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#c89b3c]"
                       >
                         {/* Guest Column */}
                         <td className="px-4 py-3.5">
-                          <button
-                            onClick={() => update({ bookingId: b.id }, false)}
-                            className="text-left font-bold text-[#061224] hover:text-[#c89b3c] transition-colors"
-                          >
+                          <span className="text-left font-bold text-[#061224] group-hover:text-[#c89b3c] transition-colors">
                             {b.leadGuest?.name || "Guest"}
-                          </button>
+                          </span>
                           <div className="mt-1 flex items-center gap-1.5">
                             <span className="font-mono text-[11px] text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200/60">
                               {b.confirmationCode || b.id}
@@ -1097,16 +1103,6 @@ function Reservations({
                               label(b.bookingStatus)}
                           </span>
                         </td>
-
-                        {/* Actions Column */}
-                        <td className="px-4 py-3.5 text-right">
-                          <button
-                            className={reservationButton}
-                            onClick={() => update({ bookingId: b.id }, false)}
-                          >
-                            Manage
-                          </button>
-                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -1116,7 +1112,20 @@ function Reservations({
               {/* Mobile Card List */}
               <div className="divide-y divide-slate-100 md:hidden">
                 {data.bookings.map((b) => (
-                  <article key={b.id} className="space-y-2.5 p-4">
+                  <article
+                    key={b.id}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Open reservation for ${b.leadGuest?.name || "Guest"} (${b.confirmationCode || b.id})`}
+                    onClick={() => update({ bookingId: b.id }, false)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        update({ bookingId: b.id }, false);
+                      }
+                    }}
+                    className="cursor-pointer space-y-2.5 p-4 transition-colors hover:bg-[#fbf5e8]/60 active:bg-[#fbf5e8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#c89b3c]"
+                  >
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <h2 className="font-bold text-sm text-[#061224]">
@@ -1144,16 +1153,8 @@ function Reservations({
                       </p>
                     </div>
 
-                    <div className="flex items-center justify-between pt-1">
-                      <div>
-                        <BookingPaymentSummary summary={b.paymentSummary ?? paymentSummary(b)} currency={b.currency} compact />
-                      </div>
-                      <button
-                        className={reservationButton}
-                        onClick={() => update({ bookingId: b.id }, false)}
-                      >
-                        Manage
-                      </button>
+                    <div className="pt-1">
+                      <BookingPaymentSummary summary={b.paymentSummary ?? paymentSummary(b)} currency={b.currency} compact />
                     </div>
                   </article>
                 ))}

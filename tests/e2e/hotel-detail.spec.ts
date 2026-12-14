@@ -195,7 +195,7 @@ test("undated prices are starting prices and invalid stays cannot reserve", asyn
   await expect(page.getByRole("link", { name: "Reserve this room" })).toHaveCount(0);
 });
 
-test("expiry stays idle until explicit refresh without polling or hiding rooms", async ({ page }) => {
+test("expired availability stays idle and refreshes when a customer tries to reserve", async ({ page }) => {
   await page.clock.install();
   let requests = 0;
   page.on("request", request => { if (request.url().includes("/bookable?")) requests++; });
@@ -207,11 +207,50 @@ test("expiry stays idle until explicit refresh without polling or hiding rooms",
   expect(requests).toBe(1);
   await page.clock.runFor(60_000);
   expect(requests).toBe(1);
-  await expect(page.getByRole("button", { name: "Refresh availability", exact: true })).toBeEnabled();
-  await page.getByRole("button", { name: "Refresh availability", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Reserve this room", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Reserve this room", exact: true }).click();
   await expect.poll(() => requests).toBe(2);
   await expect(page.getByRole("link", { name: "Reserve this room" })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("selecting a room after expiry refreshes offers and requires review of a changed price", async ({ page }) => {
+  await page.clock.install();
+  await fixture(page, `${stayQuery}&roomTypeId=family&ratePlanId=flex&searchTotalPaise=27752`);
+  await expect(page.getByRole("link", { name: "Reserve this room" })).toBeVisible();
+  await page.clock.runFor(30_001);
+  let reads = 0;
+  await page.route("**/api/properties/garden/bookable?**", route => {
+    reads++;
+    return route.fulfill({ json: availability(28888) });
+  });
+  await page.locator("#reserve").getByRole("button", { name: /^Room and rate/ }).click();
+  await expect.poll(() => reads).toBe(1);
+  await expect(page.getByText("The room or price from your search has changed.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Reserve this room" })).toHaveCount(0);
+  await page.locator("#rooms").getByRole("button", { name: "Select", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Reserve this room" })).toBeVisible();
+});
+
+test("a failed expiry refresh can be retried without booking stale offers", async ({ page }) => {
+  await page.clock.install();
+  await fixture(page, `${stayQuery}&roomTypeId=family&ratePlanId=flex&searchTotalPaise=27752`);
+  await expect(page.getByRole("link", { name: "Reserve this room" })).toBeVisible();
+  await page.clock.runFor(30_001);
+  let reads = 0;
+  await page.route("**/api/properties/garden/bookable?**", route => {
+    reads++;
+    return reads === 1
+      ? route.fulfill({ status: 503, json: { error: "TEMPORARILY_UNAVAILABLE" } })
+      : route.fulfill({ json: availability() });
+  });
+  await page.getByRole("button", { name: "Reserve this room", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Retry availability", exact: true })).toBeEnabled();
+  await expect(page.getByRole("link", { name: "Reserve this room" })).toHaveCount(0);
+  expect(reads).toBe(1);
+  await page.getByRole("button", { name: "Retry availability", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Reserve this room" })).toBeVisible();
+  expect(reads).toBe(2);
 });
 
 test("dates apply only after a complete range and hourly settings debounce into one request", async ({ page }) => {

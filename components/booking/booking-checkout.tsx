@@ -53,6 +53,7 @@ import { BookingSummary } from "./booking-summary";
 import { GuestDetailsStep } from "./guest-details-step";
 import { PriceBreakdown } from "./price-breakdown";
 import {
+  formatClock12h,
   formatDurationStayLabel,
   resolveCancellationDisplay,
   shortCheckoutDate,
@@ -555,10 +556,7 @@ export function BookingCheckout({
     window.history.pushState(null, "", url);
     requestAnimationFrame(() => {
       stageHeading.current?.focus({ preventScroll: true });
-      stageHeading.current?.scrollIntoView({
-        block: "start",
-        behavior: "instant",
-      });
+      window.scrollTo({ top: 0, behavior: "instant" });
     });
   }
 
@@ -829,8 +827,19 @@ export function BookingCheckout({
       if (appUser?.fullName && names[0]?.trim() === appUser.fullName.trim()) {
         setNames((curr) => ["", ...curr.slice(1)]);
       }
-    } else if (!names[0]?.trim() && appUser?.fullName) {
-      setNames((curr) => [appUser.fullName, ...curr.slice(1)]);
+      if (
+        appUser?.fullName &&
+        bookingContactName.trim() === appUser.fullName.trim()
+      ) {
+        setBookingContactName("");
+      }
+    } else {
+      if (!names[0]?.trim() && appUser?.fullName) {
+        setNames((curr) => [appUser.fullName, ...curr.slice(1)]);
+      }
+      if (!bookingContactName.trim() && appUser?.fullName) {
+        setBookingContactName(appUser.fullName);
+      }
     }
   };
 
@@ -844,9 +853,9 @@ export function BookingCheckout({
   const totalGuestCount = guests.adults + guests.children + guests.infants;
   const staySchedule = reviewIsHourly
     ? reviewCheckOut !== reviewCheckIn
-      ? `${shortCheckoutDate(reviewCheckIn)} ${reviewArrival} → ${shortCheckoutDate(reviewCheckOut)} ${reviewDeparture} (${formatDurationStayLabel(reviewDuration)})`
-      : `${shortCheckoutDate(reviewCheckIn)} · ${reviewArrival} → ${reviewDeparture} (${formatDurationStayLabel(reviewDuration)})`
-    : `${shortCheckoutDate(reviewCheckIn)} (${reviewArrival}) → ${shortCheckoutDate(reviewCheckOut)} (${reviewDeparture}) · ${reviewNights} ${reviewNights === 1 ? "night" : "nights"}`;
+      ? `${shortCheckoutDate(reviewCheckIn)} ${formatClock12h(reviewArrival)} → ${shortCheckoutDate(reviewCheckOut)} ${formatClock12h(reviewDeparture)} (${formatDurationStayLabel(reviewDuration)})`
+      : `${shortCheckoutDate(reviewCheckIn)} · ${formatClock12h(reviewArrival)} → ${formatClock12h(reviewDeparture)} (${formatDurationStayLabel(reviewDuration)})`
+    : `${shortCheckoutDate(reviewCheckIn)} (${formatClock12h(reviewArrival)}) → ${shortCheckoutDate(reviewCheckOut)} (${formatClock12h(reviewDeparture)}) · ${reviewNights} ${reviewNights === 1 ? "night" : "nights"}`;
   const stayGuestText = `${totalGuestCount} ${totalGuestCount === 1 ? "guest" : "guests"}`;
   const policyDisplay = resolveCancellationDisplay(
     quote?.cancellationPolicy ?? null,
@@ -916,24 +925,28 @@ export function BookingCheckout({
                 : "Everything in one place. Take a moment to make sure it’s right."}
           </p>
 
-          {/* Stepper directly below title, matching user design cards */}
-          <div className="mt-5 max-w-3xl">
-            <CheckoutProgress
-              furthestStep={furthestStep}
-              step={step}
-              locked={guestsLocked}
-              onChange={goToStep}
-            />
+          {/* Stepper aligned cleanly with the 8-column form stack below */}
+          <div className="mt-5 grid grid-cols-1 lg:grid-cols-12 lg:gap-8">
+            <div className="lg:col-span-8">
+              <CheckoutProgress
+                furthestStep={furthestStep}
+                step={step}
+                locked={guestsLocked}
+                onChange={goToStep}
+              />
+            </div>
           </div>
 
-          <div className="mt-4 rounded-xl border border-slate-200 bg-white p-3 text-xs lg:hidden">
-            <p className="font-bold text-[#000615]">
-              {initialDisplay.propertyName} · {initialDisplay.roomType.name}
-            </p>
-            <p className="mt-1 leading-5 text-slate-500">
-              {staySchedule} · {stayGuestText}
-            </p>
-          </div>
+          {step !== "review" && (
+            <div className="mt-4 rounded-xl border border-slate-200 bg-white p-3 text-xs lg:hidden">
+              <p className="font-bold text-[#000615]">
+                {initialDisplay.propertyName} · {initialDisplay.roomType.name}
+              </p>
+              <p className="mt-1 leading-5 text-slate-600">
+                {staySchedule} · {stayGuestText}
+              </p>
+            </div>
+          )}
         </header>
         {quoteQuery.isError && (
           <div
@@ -1008,9 +1021,16 @@ export function BookingCheckout({
                   }} />
                 ) : null}
                 guestIdConfirmation={sharesGuestIds && (
-                  <label className="flex items-start gap-2 text-sm text-slate-700">
-                    <input type="checkbox" className="mt-1" checked={guestIdAuthorized} onChange={event => setGuestIdAuthorized(event.target.checked)} />
-                    I confirm these adults gave me permission to share their images with {initialDisplay.propertyName} and Helpkey staff for check-in, and to keep any IDs selected for future bookings.
+                  <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[#e5e1d8] bg-[#fbf7ee]/60 p-3.5 text-xs text-slate-700 leading-relaxed">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-[#000615]"
+                      checked={guestIdAuthorized}
+                      onChange={event => setGuestIdAuthorized(event.target.checked)}
+                    />
+                    <span>
+                      I confirm these adults gave me permission to share their images with {initialDisplay.propertyName} and Helpkey staff for check-in, and to keep any IDs selected for future bookings.
+                    </span>
                   </label>
                 )}
                 hasAttemptedSubmit={hasAttemptedSubmit}
@@ -1058,9 +1078,15 @@ export function BookingCheckout({
                     key={i}
                     className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-sm shadow-xs"
                   >
-                    <div>
+                    <div className="min-w-0">
                       <p className="font-semibold text-[#000615]">{r.name}</p>
-                      <p className="mt-0.5 text-xs text-slate-500">
+                      {r.note && (
+                        <p className="mt-0.5 truncate text-xs text-slate-600">{r.note}</p>
+                      )}
+                      <p className="mt-0.5 text-xs text-slate-600">
+                        {r.neededAt
+                          ? `${new Date(r.neededAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: quote?.timezone ?? "Asia/Kolkata" })} · `
+                          : ""}
                         Awaiting hotel review / quote · Not included in payment
                       </p>
                     </div>

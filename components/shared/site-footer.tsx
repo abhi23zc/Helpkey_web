@@ -39,14 +39,14 @@ export function SiteFooter() {
 
         {Object.entries(footerColumns).map(([title, links]) => (
           <div key={title}>
-            <h4 className="mb-6 text-[16px] font-bold text-[var(--hk-ink)]">
+            <h3 className="mb-6 text-[16px] font-bold text-[var(--hk-ink)]">
               {title}
-            </h4>
+            </h3>
             <div className="flex flex-col gap-4">
               {links.map((link) => (
                 <Link
                   key={link}
-                  href="/help"
+                  href={link === "Privacy Policy" ? "/privacy-policy" : "/help"}
                   className="text-[14px] text-[var(--hk-muted)] hover:text-[var(--hk-navy-strong)]"
                 >
                   {link}

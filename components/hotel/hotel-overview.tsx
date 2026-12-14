@@ -7,12 +7,16 @@ import {
   BriefcaseBusiness,
   Car,
   Coffee,
+  ConciergeBell,
+  Droplets,
   Dumbbell,
   HelpCircle,
   Hotel,
   ShieldCheck,
+  Shirt,
   Tv,
   Utensils,
+  Waves,
   Wifi,
   Wind,
   Zap,
@@ -54,7 +58,7 @@ export const HotelOverview = memo(function HotelOverview({
         <h2 className="text-xl font-bold tracking-tight text-[var(--hk-navy)] sm:text-2xl">
           Premium amenities
         </h2>
-        <div className="grid grid-cols-2 gap-x-8 gap-y-5 pt-1 sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-3 pt-1 sm:grid-cols-3">
           {amenities.map((amenity) => (
             <Amenity
               key={amenity}
@@ -132,16 +136,25 @@ function Amenity({
     tv: Tv,
     smart_tv: Tv,
     housekeeping: HelpCircle,
+    swimming_pool: Waves,
+    pool: Waves,
+    spa: Droplets,
+    wellness: Droplets,
+    laundry: Shirt,
+    front_desk: ConciergeBell,
+    concierge: ConciergeBell,
   };
   const key = canonicalAmenityKey(code);
   const Icon = icons[key] ?? Hotel;
   const label = amenityDisplayName(code, labels);
   return (
-    <div className="flex items-center gap-3">
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e9edff] text-[#0b1f3a]">
-        <Icon className="h-4.5 w-4.5 stroke-[1.8]" />
+    <div className="flex items-center gap-3 rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5 shadow-2xs">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#e9edff] text-[#0b1f3a]">
+        <Icon className="h-4 w-4 stroke-[1.9]" />
       </span>
-      <span className="text-sm font-medium text-slate-800">{label}</span>
+      <span className="truncate text-xs font-semibold text-slate-800 sm:text-sm">
+        {label}
+      </span>
     </div>
   );
 }

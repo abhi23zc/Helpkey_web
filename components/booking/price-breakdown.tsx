@@ -22,16 +22,18 @@ export function PriceBreakdown({ quote }: { quote: CheckoutQuote }) {
           <span>{formatMoney(quote.customerFeePaise, quote.currency)}</span>
         </div>
       )}
-      <div className="flex justify-between gap-3">
-        <span>Stay additions</span>
-        <span>
-          {quote.extrasTotalPaise
-            ? formatMoney(quote.extrasTotalPaise, quote.currency)
-            : quote.customizations.some((r) => r.settlement === "pending_hotel")
-              ? "Pending requests"
-              : "Free"}
-        </span>
-      </div>
+      {(quote.extrasTotalPaise > 0 || quote.customizations.length > 0) && (
+        <div className="flex justify-between gap-3">
+          <span>Stay additions</span>
+          <span>
+            {quote.extrasTotalPaise
+              ? formatMoney(quote.extrasTotalPaise, quote.currency)
+              : quote.customizations.some((r) => r.settlement === "pending_hotel")
+                ? "Pending requests (not billed now)"
+                : "Free"}
+          </span>
+        </div>
+      )}
       {quote.customizations.some((r) => r.settlement === "pending_hotel") && (
         <p className="text-xs">
           Pending extras are not charged at checkout. After hotel approval,

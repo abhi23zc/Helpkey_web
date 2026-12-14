@@ -3,7 +3,6 @@
 import { BookingPaymentSummary } from "@/components/booking/payment-summary";
 import { paymentSummary } from "@/lib/stay/payment-summary";
 
-import { BookingFinanceSection } from "@/components/booking-finance/booking-finance-section";
 import { ServiceMoveApprovals } from "./service-move-approvals";
 import { ReservationStayChanges } from "./reservation-stay-changes";
 import { ReservationFolio } from "./reservation-folio";
@@ -20,7 +19,9 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
+  ArrowRight,
   BedDouble,
+  BellRing,
   CalendarDays,
   ChevronDown,
   Clock,
@@ -42,6 +43,7 @@ import { apiFetch, ApiClientError } from "@/lib/api/client";
 import { formatPaise as formatCurrency } from "@/lib/currency";
 const formatPaise = (value: number) =>
   formatCurrency(value, { withFractions: true });
+import Link from "next/link";
 import { StayRequestList } from "@/components/stay/stay-request-list";
 import { BookingReceiptModal } from "@/components/trips/booking-receipt-modal";
 import { supplementalFinancials } from "@/lib/stay/agreements";
@@ -368,12 +370,11 @@ function ReservationDetails({
     status === "confirmed" &&
     readiness &&
     (!readiness.assigned || !["clean", "inspected"].includes(readiness.status));
-  const needsAttention =
+  const hasOperationalAlerts =
     balance > 0 ||
     roomWarning ||
-    openRequests.length > 0 ||
-    booking?.preCheckin?.notes ||
-    booking?.specialRequest;
+    Boolean(booking?.preCheckin?.notes) ||
+    Boolean(booking?.specialRequest);
   function openPaymentDetails() {
     setTab("payments");
     requestAnimationFrame(() => {
@@ -957,12 +958,12 @@ function ReservationDetails({
                     )}
 
                     {/* Needs Attention Alert Card */}
-                    {needsAttention ? (
+                    {hasOperationalAlerts ? (
                       <section
                         aria-labelledby="reservation-attention-heading"
-                        className="rounded-2xl border border-amber-200/90 bg-[#fefdfa] p-4 sm:p-5 shadow-xs space-y-3.5"
+                        className="rounded-2xl border border-amber-200/80 bg-gradient-to-br from-amber-50/70 to-[#fefdfa] p-4 shadow-xs space-y-2.5"
                       >
-                        <div className="flex items-center gap-2 border-b border-amber-200/60 pb-2.5">
+                        <div className="flex items-center gap-2">
                           <span className="grid h-6 w-6 place-items-center rounded-lg bg-amber-100 text-amber-700">
                             <AlertCircle className="h-3.5 w-3.5" />
                           </span>
@@ -974,39 +975,54 @@ function ReservationDetails({
                           </h3>
                         </div>
 
-                        {(balance > 0 || roomWarning) && (
-                          <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/80 p-3.5">
-                            {balance > 0 && (
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div>
-                                  <p className="text-xs font-bold text-amber-950">
-                                    Balance due · {formatPaise(balance)}
-                                  </p>
-                                  <p className="text-[11px] text-amber-800">
-                                    Payment collection pending before checkout
-                                  </p>
-                                </div>
-                                <button
-                                  type="button"
-                                  className="inline-flex min-h-9 items-center justify-center rounded-xl bg-[#061224] px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-[#0c1f3b] transition"
-                                  onClick={openPaymentDetails}
-                                >
-                                  Collect payment
-                                </button>
-                              </div>
-                            )}
-                            {roomWarning && (
-                              <p className="flex gap-2 text-xs leading-5 text-amber-950">
-                                <AlertCircle
-                                  size={15}
-                                  className="mt-0.5 shrink-0 text-amber-600"
-                                />
-                                <span>
-                                  {readiness?.assigned
-                                    ? `Assigned room is ${readiness.status.replaceAll("_", " ")}. Ensure room is clean and ready.`
-                                    : "Assign a room and verify cleanliness before check-in."}
-                                </span>
+                        {balance > 0 && (
+                          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-200/70 bg-white/95 px-3.5 py-2.5 shadow-2xs">
+                            <div>
+                              <p className="text-xs font-bold text-[#061224]">
+                                Balance due · {formatPaise(balance)}
                               </p>
+                              <p className="text-[11px] text-[#68758c]">
+                                Payment collection pending before checkout
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              className="inline-flex min-h-8 items-center justify-center rounded-lg bg-[#061224] px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-[#0c1f3b] transition cursor-pointer"
+                              onClick={openPaymentDetails}
+                            >
+                              Collect payment
+                            </button>
+                          </div>
+                        )}
+
+                        {roomWarning && (
+                          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-200/70 bg-white/95 px-3.5 py-2.5 shadow-2xs">
+                            <div className="flex items-start gap-2">
+                              <AlertCircle
+                                size={15}
+                                className="mt-0.5 shrink-0 text-amber-600"
+                              />
+                              <div>
+                                <p className="text-xs font-semibold text-[#061224]">
+                                  {readiness?.assigned
+                                    ? `Assigned room is ${readiness.status.replaceAll("_", " ")}`
+                                    : "Room not assigned yet"}
+                                </p>
+                                <p className="text-[11px] text-[#68758c]">
+                                  {readiness?.assigned
+                                    ? "Ensure the room is marked clean or inspected before check-in."
+                                    : "Assign a clean room before guest check-in."}
+                                </p>
+                              </div>
+                            </div>
+                            {readiness?.assigned && (
+                              <Link
+                                href={`/partner/rooms?section=housekeeping&propertyId=${encodeURIComponent(propertyId)}`}
+                                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-950 hover:bg-amber-100 transition"
+                              >
+                                <span>Housekeeping</span>
+                                <ArrowRight className="h-3 w-3" />
+                              </Link>
                             )}
                           </div>
                         )}
@@ -1023,17 +1039,35 @@ function ReservationDetails({
                             text={booking.specialRequest}
                           />
                         )}
-                        {openRequests.length > 0 && (
-                          <div className="space-y-3 border-t border-amber-200/60 pt-3">
-                            <h4 className={heading}>
-                              Guest requests ({openRequests.length})
-                            </h4>
-                            <div id="workspace-requests" tabIndex={-1} />
-                            {requestList(openRequests)}
-                          </div>
-                        )}
                       </section>
                     ) : null}
+
+                    {/* Open Guest Requests Card */}
+                    {openRequests.length > 0 && (
+                      <section
+                        aria-labelledby="reservation-requests-heading"
+                        className="rounded-2xl border border-[#ede7dc] bg-white p-4 sm:p-5 shadow-xs space-y-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="grid h-6 w-6 place-items-center rounded-lg bg-[#fbf5e8] text-[#c89b3c] border border-[#efe2c2]">
+                              <BellRing className="h-3.5 w-3.5" />
+                            </span>
+                            <h4
+                              id="reservation-requests-heading"
+                              className="text-xs font-bold uppercase tracking-[0.06em] text-[#061224]"
+                            >
+                              Guest requests
+                            </h4>
+                          </div>
+                          <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+                            {openRequests.length} pending
+                          </span>
+                        </div>
+                        <div id="workspace-requests" tabIndex={-1} />
+                        {requestList(openRequests)}
+                      </section>
+                    )}
 
                     {/* Completed Requests */}
                     {otherRequests.length > 0 && (
@@ -1062,7 +1096,6 @@ function ReservationDetails({
                 {activeTab === "billing" && (
                   <div className="space-y-4">
                     <div id="workspace-billing" tabIndex={-1} />
-                    <BookingFinanceSection bookingId={booking.id} audience="partner" revision={`${booking.totalPaise}:${booking.paidPaise}:${booking.bookingStatus}:${booking.stayRevision}`} />
                     {sections.billingRead ? (
                       <ReservationFolio
                         bookingId={booking.id}

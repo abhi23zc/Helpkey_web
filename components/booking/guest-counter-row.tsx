@@ -26,13 +26,13 @@ export function GuestCounterRow({
   large?: boolean;
 }) {
   const atLimit = value >= max;
-  const button = `flex ${large ? "h-9 w-9" : "h-7 w-7"} items-center justify-center rounded-full border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent transition`;
+  const button = `flex ${large ? "h-11 w-11" : "h-8 w-8"} items-center justify-center rounded-full border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent transition`;
   return (
     <div className="flex items-center justify-between py-2 border-b border-slate-100 last:border-0">
       <div>
         <b className="block text-xs font-bold text-[var(--hk-navy)]">{label}</b>
         <span
-          className={`text-[11px] ${atLimit && limitNote ? "font-semibold text-amber-700" : "text-slate-400"}`}
+          className={`text-[11px] ${atLimit && limitNote ? "font-semibold text-amber-800" : "text-slate-600"}`}
         >
           {atLimit && limitNote ? limitNote : note}
         </span>

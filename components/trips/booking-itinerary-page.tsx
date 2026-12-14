@@ -24,6 +24,7 @@ import {
   HelpCircle,
   Hotel,
   IndianRupee,
+  KeyRound,
   Mail,
   MapPin,
   MessageSquare,
@@ -74,6 +75,7 @@ export type CustomerBooking = BookingReceiptData & Partial<StayBookingData> & {
   paymentStatus: string;
   specialRequest?: string | null;
   propertyId?: string;
+  physicalUnitLabel?: string | null;
 };
 
 function parseLocalDate(dateStr: string): Date {
@@ -670,14 +672,18 @@ export function BookingItineraryPage({ initialBooking }: { initialBooking: Custo
                       </p>
                     )}
 
-                    {/* Booking ID Highlight Box */}
-                    <div className="mt-4 flex flex-wrap items-center gap-3">
-                      <div className="rounded-xl border border-[#e7e4dc] bg-stone-50/70 px-3.5 py-2">
+                    {/* Booking ID, Guest & Assigned Room Strip */}
+                    <div
+                      className={`mt-4 grid grid-cols-1 divide-y sm:divide-y-0 sm:divide-x divide-[#e7e4dc] overflow-hidden rounded-xl border border-[#e7e4dc] bg-stone-50/70 ${
+                        booking.physicalUnitLabel ? "sm:grid-cols-3" : "sm:grid-cols-2"
+                      }`}
+                    >
+                      <div className="px-3.5 py-2.5">
                         <span className="block text-[10px] font-bold uppercase tracking-wider text-stone-500">
                           Booking ID
                         </span>
-                        <div className="flex items-center gap-2.5">
-                          <code className="font-mono text-base font-extrabold tracking-wider text-[#0b1f3a]">
+                        <div className="mt-0.5 flex items-center gap-2">
+                          <code className="font-mono text-sm sm:text-base font-extrabold tracking-wider text-[#0b1f3a]">
                             {booking.confirmationCode}
                           </code>
                           <button
@@ -701,16 +707,55 @@ export function BookingItineraryPage({ initialBooking }: { initialBooking: Custo
                         </div>
                       </div>
 
-                      {/* Primary Guest Tag */}
-                      <div className="rounded-xl border border-[#e7e4dc] bg-stone-50/70 px-3.5 py-2">
+                      {/* Primary Guest */}
+                      <div className="px-3.5 py-2.5">
                         <span className="block text-[10px] font-bold uppercase tracking-wider text-stone-500">
-                          Primary Staying Guest
+                          Primary Guest
                         </span>
-                        <p className="text-sm font-bold text-[#0f172a]">
+                        <p className="mt-0.5 truncate text-sm font-bold text-[#0f172a]">
                           {booking.leadGuest?.name || "Confirmed Guest"}
                         </p>
                       </div>
+
+                      {/* Assigned Room (when assigned by hotel) */}
+                      {booking.physicalUnitLabel && (
+                        <div className="bg-[#fbf7ee]/85 px-3.5 py-2.5">
+                          <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#785d1c]">
+                            <KeyRound className="h-3 w-3 text-[#b48a3c]" />
+                            Assigned Room
+                          </span>
+                          <p className="mt-0.5 text-sm font-extrabold text-[#0b1f3a]">
+                            {/^\s*room\b/i.test(booking.physicalUnitLabel)
+                              ? booking.physicalUnitLabel
+                              : `Room ${booking.physicalUnitLabel}`}
+                          </p>
+                        </div>
+                      )}
                     </div>
+
+                    {/* Pending Room Assignment Notice (for active stays awaiting room number) */}
+                    {!booking.physicalUnitLabel &&
+                      ["confirmed", "pending_payment", "checked_in"].includes(
+                        booking.bookingStatus,
+                      ) && (
+                        <div className="mt-3.5 flex items-start gap-2.5 rounded-xl border border-[#e8d9b5] bg-[#fbf7ee]/75 px-3.5 py-2.5">
+                          <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-lg border border-[#e8d9b5] bg-white text-[#785d1c]">
+                            <KeyRound className="h-3.5 w-3.5" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-[#785d1c]">
+                              Room Assignment
+                            </p>
+                            <p className="mt-0.5 text-xs leading-relaxed text-stone-700">
+                              We will show your room number shortly after{" "}
+                              <span className="font-semibold text-[#0b1f3a]">
+                                {booking.propertyName}
+                              </span>{" "}
+                              approves your room.
+                            </p>
+                          </div>
+                        </div>
+                      )}
                   </div>
 
                   {/* Scannable Vector QR Code Frame */}

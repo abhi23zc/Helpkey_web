@@ -114,7 +114,7 @@ export function StayRequestList({
               </div>
             )}
             <div className="min-w-0 flex-1 basis-32">
-              <h4 className="break-words text-sm font-bold text-[#061224]">
+              <h4 className="break-words text-sm font-bold leading-snug tracking-[-0.01em] text-[#061224]">
                 {r.name}
                 {!compactStaff && r.variantName ? ` · ${r.variantName}` : ""}
                 {(compactStaff ? r.quantity > 1 : staff || r.quantity > 1)
@@ -122,18 +122,20 @@ export function StayRequestList({
                   : ""}
               </h4>
               {compactStaff && r.variantName && (
-                <p className="mt-0.5 break-words text-xs font-semibold text-[#8b96aa]">{r.variantName}</p>
+                <p className="mt-0.5 break-words text-xs font-medium leading-relaxed text-[#68758c]">
+                  {r.variantName}
+                </p>
               )}
             </div>
             <span
-              className={`max-w-full sm:max-w-[50%] whitespace-normal break-words rounded-full px-2.5 py-0.5 text-xs font-bold capitalize border ${
+              className={`max-w-full sm:max-w-[52%] whitespace-normal break-words rounded-full px-2.5 py-0.5 text-[11px] font-bold leading-4 border ${
                 ["ready", "fulfilled", "confirmed"].includes(r.status)
-                  ? "border-slate-200 bg-slate-100 text-[#141b2b]"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                   : r.status === "preparing"
-                    ? "border-blue-200 bg-blue-50 text-blue-800"
+                    ? "border-sky-200 bg-sky-50 text-sky-800"
                     : ["declined", "cancelled"].includes(r.status)
                       ? "border-slate-200 bg-slate-100 text-slate-600"
-                      : "border-[#e8d9b5] bg-[#fbf7ee] text-[#785d1c]"
+                      : "border-amber-200 bg-amber-50 text-amber-900"
               }`}
             >
               {requestLabel(r) ?? statusLabels[r.status]}
@@ -228,7 +230,7 @@ export function StayRequestList({
             key={r.id}
             className={
               compactStaff
-                ? "rounded-2xl border border-[#ede7dc] bg-white p-4.5 shadow-2xs space-y-3.5 hover:border-[#c89b3c]/40 transition-colors"
+                ? "rounded-2xl border border-[#e4ded2] bg-[#fdfcfa] p-4 shadow-2xs space-y-3 hover:border-[#c89b3c]/50 transition-colors"
                 : "rounded-xl border border-slate-200 bg-white p-4"
             }
           >
@@ -238,20 +240,20 @@ export function StayRequestList({
               {summary}
             </Summary>
             {compactStaff && r.inputs?.note && (
-              <div className="rounded-xl border border-amber-200/60 bg-[#fffdfa] px-3 py-2 text-xs leading-relaxed text-[#5a482b]">
-                <span className="font-bold text-[#c89b3c]">Guest note: </span>
-                <span className="text-[#384252]">{r.inputs.note}</span>
+              <div className="rounded-xl border border-amber-200/70 bg-amber-50/50 px-3 py-2 text-xs leading-relaxed text-[#4d5870]">
+                <span className="font-bold text-amber-900">Guest note: </span>
+                <span>{r.inputs.note}</span>
               </div>
             )}
             <div
               className={
                 compactStaff
-                  ? "flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#f3efe8]"
+                  ? "flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[#efe9de]"
                   : "mt-2"
               }
             >
               <span
-                className={`text-xs ${
+                className={`text-xs leading-4 ${
                   r.totalPaise === 0 && !r.quote && r.source !== "unlisted" && !r.priceOnRequest
                     ? "inline-flex items-center gap-1 font-bold text-[#785d1c] bg-[#fbf7ee] px-2.5 py-1 rounded-lg border border-[#e8d9b5]"
                     : "inline-flex items-center gap-1 font-bold text-[#061224] bg-[#f4f2ee] px-2.5 py-1 rounded-lg"
@@ -266,14 +268,14 @@ export function StayRequestList({
               </span>
               {compactStaff && (
                 <details className="group ml-auto open:ml-0 open:w-full">
-                  <summary className="flex min-h-8 cursor-pointer list-none items-center gap-1 text-xs font-semibold text-[#8b96aa] hover:text-[#061224] transition-colors">
+                  <summary className="flex min-h-8 cursor-pointer list-none items-center gap-1 text-xs font-semibold text-[#68758c] hover:text-[#061224] transition-colors">
                     <span>Request details</span>
                     <ChevronDown
                       size={13}
-                      className="transition-transform group-open:rotate-180"
+                      className="transition-transform duration-200 group-open:rotate-180"
                     />
                   </summary>
-                  <div className="mt-2.5 space-y-2.5 rounded-xl border border-[#f0ece4] bg-[#fbfbf9] p-3 text-xs text-[#4d5870]">
+                  <div className="mt-2 space-y-2 rounded-xl border border-[#efe9de] bg-white p-3.5 text-xs leading-relaxed text-[#4d5870]">
                     {details}
                   </div>
                 </details>
@@ -328,39 +330,55 @@ export function StayRequestList({
                 <div
                   className={
                     compactStaff
-                      ? "mt-4 flex flex-wrap items-center justify-between gap-3"
+                      ? "flex flex-wrap items-center justify-between gap-2.5 pt-1"
                       : "mt-3 space-y-2"
                   }
                 >
                   <ResponseContainer className="group open:w-full">
                     {compactStaff && (
-                      <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-slate-500">
-                        <MessageSquare size={13} />
-                        Message guest <ChevronDown size={13} />
+                      <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-lg border border-[#e4ded2] bg-white px-2.5 py-1 text-xs font-semibold text-[#4d5870] hover:border-[#c89b3c] hover:text-[#061224] transition-colors">
+                        <MessageSquare size={13} className="text-[#c89b3c]" />
+                        <span>Message guest</span>
+                        <ChevronDown
+                          size={13}
+                          className="transition-transform duration-200 group-open:rotate-180"
+                        />
                       </summary>
                     )}
-                    <label className="block text-xs">
-                      Message to guest (optional)
-                      <input
-                        value={responses[r.id] ?? ""}
-                        onChange={(e) =>
-                          setResponses({ ...responses, [r.id]: e.target.value })
-                        }
-                        maxLength={1000}
-                        className="mt-2 min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                      />
-                    </label>
-                    {compactStaff && (
-                      <p className="mt-2 text-xs text-slate-500">
-                        Sent with your next preparation update.
-                      </p>
-                    )}
+                    <div
+                      className={
+                        compactStaff
+                          ? "mt-2 rounded-xl border border-[#efe9de] bg-white p-3"
+                          : ""
+                      }
+                    >
+                      <label className="block text-[11px] font-semibold text-[#68758c]">
+                        Message to guest (optional)
+                        <input
+                          value={responses[r.id] ?? ""}
+                          onChange={(e) =>
+                            setResponses({
+                              ...responses,
+                              [r.id]: e.target.value,
+                            })
+                          }
+                          maxLength={1000}
+                          placeholder="Add an update or note for the guest…"
+                          className="mt-1.5 min-h-10 w-full rounded-xl border border-[#e4ded2] bg-[#fdfdfc] px-3 py-2 text-xs font-medium text-[#061224] placeholder:text-[#a0aec0] focus:border-[#c89b3c] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#c89b3c]/15"
+                        />
+                      </label>
+                      {compactStaff && (
+                        <p className="mt-1.5 text-[11px] text-[#8b96aa]">
+                          Sent with your next request update.
+                        </p>
+                      )}
+                    </div>
                   </ResponseContainer>
                   <div className="flex flex-wrap gap-2">
                     {(r.status === "requested"
                       ? (permits("requests.manage") ? ["confirmed", "declined"] : ["confirmed"])
                       : r.status === "confirmed"
-                        ? ["preparing"]
+                        ? []
                         : r.status === "preparing"
                           ? ["ready"]
                           : ["fulfilled"]

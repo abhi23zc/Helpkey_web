@@ -102,7 +102,7 @@ export function CheckoutProgress({
                   {value === "details"
                     ? "Details"
                     : value === "extras"
-                      ? "Personalize"
+                      ? "Extras"
                       : "Review"}
                 </span>
                 <span className="hidden sm:inline">{checkoutStepLabels[value]}</span>
@@ -110,7 +110,7 @@ export function CheckoutProgress({
               {subtitle && (
                 <p
                   className={`mt-0.5 hidden truncate text-[11px] leading-tight sm:block ${
-                    isCurrent ? "text-slate-300" : "text-slate-400"
+                    isCurrent ? "text-slate-200" : "text-slate-600"
                   }`}
                 >
                   {subtitle}
@@ -202,7 +202,7 @@ export function CheckoutReview({
       {/* ── Card 1: Your Stay ─────────────────────────── */}
       <section className="overflow-hidden rounded-2xl border border-[#e5e1d8] bg-white shadow-xs">
         {/* Hotel visual header */}
-        <div className="relative h-28 w-full bg-slate-200 overflow-hidden sm:h-36">
+        <div className="relative h-40 w-full overflow-hidden bg-slate-200 sm:h-52">
           <img
             src={propertyCoverImageUrl || HOTEL_FALLBACK}
             alt={propertyName}
@@ -212,15 +212,15 @@ export function CheckoutReview({
               if (img.src !== HOTEL_FALLBACK) img.src = HOTEL_FALLBACK;
             }}
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
-          <div className="absolute bottom-0 left-0 right-0 p-4">
+          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-black/10" />
+          <div className="absolute bottom-0 left-0 right-0 p-4 sm:p-5">
             <div className="flex items-end justify-between gap-2">
               <div>
-                <p className="text-xs font-semibold text-white/70 uppercase tracking-wider">Your stay</p>
-                <h2 className="text-base font-bold text-white leading-snug">{propertyName}</h2>
-                <p className="text-xs text-white/80 mt-0.5">{roomName}</p>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-white/85">Your stay</p>
+                <h2 className="mt-0.5 text-lg font-bold leading-snug text-white sm:text-xl">{propertyName}</h2>
+                <p className="mt-0.5 text-xs font-medium text-white/90 sm:text-sm">{roomName}</p>
               </div>
-              <span className="shrink-0 rounded-full border border-white/25 bg-white/20 px-2.5 py-1 text-[10px] font-semibold text-white backdrop-blur-md">
+              <span className="shrink-0 rounded-full border border-white/25 bg-white/20 px-3 py-1 text-[11px] font-semibold text-white backdrop-blur-md">
                 Ready to confirm
               </span>
             </div>
@@ -231,9 +231,9 @@ export function CheckoutReview({
         <div className="p-4 sm:p-5">
           <div className="grid grid-cols-2 gap-3 sm:gap-4">
             <div className="flex items-start gap-2.5">
-              <CalendarDays className="h-4 w-4 shrink-0 text-[#b48a3c] mt-0.5" />
+              <CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-[#785d1c]" />
               <div>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-600">
                   Dates &amp; times
                 </p>
                 <p className="mt-0.5 text-xs font-semibold leading-snug text-[#141b2b]">
@@ -243,9 +243,9 @@ export function CheckoutReview({
               </div>
             </div>
             <div className="flex items-start gap-2.5">
-              <Users className="mt-0.5 h-4 w-4 shrink-0 text-[#b48a3c]" />
+              <Users className="mt-0.5 h-4 w-4 shrink-0 text-[#785d1c]" />
               <div>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-600">
                   Guests
                 </p>
                 <p className="mt-0.5 text-xs font-semibold text-[#141b2b]">
@@ -258,8 +258,8 @@ export function CheckoutReview({
 
           {uniqueAmenities.length > 0 && (
             <details className="mt-4 border-t border-[#e5e1d8] pt-3">
-              <summary className="flex cursor-pointer list-none items-center gap-1.5 py-1 text-xs font-semibold text-[#141b2b] transition hover:text-[#b48a3c]">
-                <Info className="h-3.5 w-3.5 text-[#b48a3c]" />
+              <summary className="flex cursor-pointer list-none items-center gap-1.5 py-1 text-xs font-semibold text-[#141b2b] transition hover:text-[#785d1c]">
+                <Info className="h-3.5 w-3.5 text-[#785d1c]" />
                 What&apos;s included with your room ({uniqueAmenities.length})
               </summary>
               <div className="mt-2.5 flex flex-wrap gap-1.5">
@@ -293,12 +293,19 @@ export function CheckoutReview({
         <div className="mt-3 space-y-1.5 pl-9">
           <p className="text-sm font-semibold text-[#141b2b]">{names.join(", ")}</p>
           {contactName && (
-            <p className="text-xs text-slate-500">Booking contact: {contactName}</p>
+            <p className="text-xs text-slate-600">Booking contact: {contactName}</p>
           )}
-          <p className="text-xs text-slate-500 break-all">{email}</p>
-          <p className="text-xs text-slate-500">{phone}</p>
+          <p className="text-xs text-slate-600 break-all">{email}</p>
+          <p className="text-xs text-slate-600">
+            {/^\d{10}$/.test(phone.replace(/\D/g, ""))
+              ? `+91 ${phone.replace(/\D/g, "").slice(0, 5)} ${phone.replace(/\D/g, "").slice(5)}`
+              : phone}
+          </p>
+          <p className="text-xs text-slate-600">
+            Check-in ID: Government photo ID verified at property
+          </p>
           {billing && (
-            <p className="mt-1 text-xs text-slate-500 rounded-lg bg-slate-50 border border-slate-100 px-2.5 py-1.5">
+            <p className="mt-1 text-xs text-slate-600 rounded-lg bg-slate-50 border border-slate-100 px-2.5 py-1.5">
               🧾 GST Invoice: {billing}
             </p>
           )}

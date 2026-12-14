@@ -9,10 +9,15 @@ import {
   Clock,
   CreditCard,
   Info,
+  Loader2,
   MessageSquare,
+  Pencil,
   Receipt,
+  Search,
   Send,
+  Sparkles,
   User,
+  X,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api/client";
@@ -52,6 +57,7 @@ type Row = {
   from?: string;
   to?: string;
   label?: string;
+  floor?: number | string;
   unitId?: string;
   roomTypeId?: string;
   housekeepingStatus?: string;
@@ -158,6 +164,381 @@ function HousekeepingStatusBadge({ status }: { status?: string | null }) {
   );
 }
 
+function getFloorName(label: string, explicitFloor?: number | string): string {
+  if (
+    explicitFloor !== undefined &&
+    explicitFloor !== null &&
+    explicitFloor !== ""
+  ) {
+    return typeof explicitFloor === "number"
+      ? `Floor ${explicitFloor}`
+      : String(explicitFloor);
+  }
+  const clean = label.trim();
+  if (/^G-?\d+/i.test(clean)) return "Ground Floor";
+  if (/^B-?\d+/i.test(clean)) return "Basement";
+  const match = clean.match(/^(\d+)/);
+  if (match) {
+    const num = match[1];
+    if (num.length >= 3) return `Floor ${num.slice(0, -2)}`;
+    return `Floor ${num[0]}`;
+  }
+  return "Main Level";
+}
+
+function RoomAssignmentModal({
+  open,
+  onClose,
+  units,
+  roomName,
+  bookingStatus,
+  assignedUnitId,
+  assignedUnitLabel,
+  busy,
+  savingUnitId,
+  loadingUnits,
+  error,
+  onSelectUnit,
+}: {
+  open: boolean;
+  onClose: () => void;
+  units: Row[];
+  roomName: string;
+  bookingStatus: string;
+  assignedUnitId: string | null;
+  assignedUnitLabel: string | null;
+  busy: boolean;
+  savingUnitId: string | null;
+  loadingUnits: boolean;
+  error: string;
+  onSelectUnit: (unitId: string | null) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<"all" | "clean" | "dirty">("all");
+
+  useEffect(() => {
+    if (!open) return;
+    // Reopening the same mounted dialog starts a fresh search.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSearch("");
+    setFilter("all");
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busy) onClose();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [open, busy, onClose]);
+
+  if (!open) return null;
+
+  const isClean = (u: Row) => {
+    const s = u.housekeepingStatus?.toLowerCase();
+    return s === "clean" || s === "inspected";
+  };
+  const isDirty = (u: Row) => u.housekeepingStatus?.toLowerCase() === "dirty";
+
+  const cleanCount = units.filter(isClean).length;
+  const dirtyCount = units.filter(isDirty).length;
+
+  const filtered = units.filter((u) => {
+    if (filter === "clean" && !isClean(u)) return false;
+    if (filter === "dirty" && !isDirty(u)) return false;
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      if (!(u.label || "").toLowerCase().includes(q)) return false;
+    }
+    return true;
+  });
+
+  const floorMap = new Map<string, Row[]>();
+  for (const u of filtered) {
+    const floor = getFloorName(u.label || "", u.floor);
+    const list = floorMap.get(floor) || [];
+    list.push(u);
+    floorMap.set(floor, list);
+  }
+  const floorGroups = Array.from(floorMap.entries())
+    .sort(([a], [b]) => {
+      if (a === "Ground Floor") return -1;
+      if (b === "Ground Floor") return 1;
+      return a.localeCompare(b, undefined, { numeric: true });
+    })
+    .map(([floor, groupUnits]) => ({
+      floor,
+      units: [...groupUnits].sort((a, b) =>
+        (a.label || "").localeCompare(b.label || "", undefined, {
+          numeric: true,
+        }),
+      ),
+    }));
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-[#061224]/55 p-3 sm:p-4 backdrop-blur-[2px]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Room assignment"
+        className="flex max-h-[86vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#e4ded2] bg-[#faf8f4] shadow-2xl"
+      >
+        {/* Header */}
+        <div className="flex items-start justify-between gap-3 border-b border-[#efe9de] bg-white px-5 py-4">
+          <div className="flex items-center gap-3">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#fbf5e8] text-[#c89b3c] border border-[#efe2c2]">
+              <BedDouble className="h-4 w-4" />
+            </span>
+            <div>
+              <h3 className="text-sm font-bold text-[#061224]">
+                {assignedUnitId ? "Edit Room Assignment" : "Assign Room"}
+              </h3>
+              <p className="text-xs text-[#68758c]">
+                {roomName} ·{" "}
+                {assignedUnitLabel ? (
+                  <span className="font-semibold text-emerald-700">
+                    Currently Room {assignedUnitLabel}
+                  </span>
+                ) : (
+                  <span className="font-semibold text-amber-700">
+                    Unassigned
+                  </span>
+                )}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onClose}
+            aria-label="Close room assignment modal"
+            className="grid h-8 w-8 place-items-center rounded-xl text-[#68758c] hover:bg-[#f4f2ee] hover:text-[#061224] transition-colors disabled:opacity-40 cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Search & Filter Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#efe9de] bg-white/80 px-5 py-3">
+          <div className="relative min-w-[170px] flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8b96aa]" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search room #…"
+              aria-label="Search room number"
+              className="w-full rounded-xl border border-[#e4ded2] bg-white py-1.5 pl-8 pr-3 text-xs font-medium text-[#061224] placeholder:text-[#a0aec0] focus:border-[#c89b3c] focus:outline-none focus:ring-2 focus:ring-[#c89b3c]/15"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                ["all", `All (${units.length})`],
+                ["clean", `Clean (${cleanCount})`],
+                ["dirty", `Needs cleaning (${dirtyCount})`],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setFilter(key)}
+                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer ${
+                  filter === key
+                    ? "bg-[#061224] text-white shadow-2xs"
+                    : "border border-[#e4ded2] bg-white text-[#4d5870] hover:border-[#c89b3c] hover:text-[#061224]"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Body: Floor-grouped Room Grid */}
+        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          {error && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
+            >
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {loadingUnits && units.length === 0 ? (
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              {[1, 2, 3, 4, 5, 6].map((n) => (
+                <div
+                  key={n}
+                  className="h-24 animate-pulse rounded-xl border border-[#e4ded2] bg-white p-3"
+                />
+              ))}
+            </div>
+          ) : floorGroups.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[#dfd7c8] bg-white/70 p-8 text-center">
+              <BedDouble className="mx-auto h-6 w-6 text-[#8b96aa]" />
+              <p className="mt-2 text-xs font-bold text-[#061224]">
+                No matching rooms found
+              </p>
+              <p className="mt-1 text-[11px] text-[#68758c]">
+                Try clearing your search or switching the housekeeping filter.
+              </p>
+            </div>
+          ) : (
+            floorGroups.map(({ floor, units: groupUnits }) => {
+              const groupClean = groupUnits.filter(isClean).length;
+              return (
+                <div key={floor} className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="h-3.5 w-1 rounded-full bg-[#c89b3c]" />
+                      <h4 className="text-xs font-bold text-[#061224]">
+                        {floor}
+                      </h4>
+                      <span className="rounded-full border border-[#e4ded2] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#68758c]">
+                        {groupUnits.length}{" "}
+                        {groupUnits.length === 1 ? "room" : "rooms"}
+                      </span>
+                    </div>
+                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-200/70">
+                      {groupClean} ready
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                    {groupUnits.map((u) => {
+                      const isCurrent = u.id === assignedUnitId;
+                      const isSavingThis = savingUnitId === u.id;
+                      const hk = u.housekeepingStatus?.toLowerCase() || "unknown";
+                      const clean = hk === "clean" || hk === "inspected";
+                      const dirty = hk === "dirty";
+                      const borderAccent = isCurrent
+                        ? "border-[#061224] border-l-4 border-l-[#c89b3c] bg-[#fbf5e8]/65 ring-1 ring-[#c89b3c]/40"
+                        : clean
+                          ? "border-[#e4ded2] border-l-4 border-l-emerald-500 bg-white hover:border-emerald-400 hover:shadow-sm"
+                          : dirty
+                            ? "border-amber-200/90 border-l-4 border-l-amber-500 bg-amber-50/40 hover:border-amber-400 hover:shadow-sm"
+                            : "border-[#e4ded2] border-l-4 border-l-slate-300 bg-white hover:border-[#c89b3c] hover:shadow-sm";
+
+                      return (
+                        <button
+                          key={u.id}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => onSelectUnit(u.id)}
+                          className={`group flex flex-col justify-between gap-2 rounded-xl border p-3 text-left transition-all cursor-pointer disabled:cursor-not-allowed ${
+                            busy && !isSavingThis ? "opacity-55" : ""
+                          } ${borderAccent}`}
+                        >
+                          <div className="flex items-start justify-between gap-1.5 w-full">
+                            <span className="text-base font-extrabold tracking-tight text-[#061224]">
+                              {u.label}
+                            </span>
+                            {isCurrent ? (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-[#061224] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                Current
+                              </span>
+                            ) : (
+                              <span className="truncate rounded-md border border-[#efe9de] bg-[#faf8f4] px-1.5 py-0.5 text-[10px] font-semibold text-[#68758c]">
+                                {roomName}
+                              </span>
+                            )}
+                          </div>
+
+                          <div>
+                            {clean ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-200/60">
+                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                                {hk === "inspected" ? "Inspected" : "Clean"}
+                              </span>
+                            ) : dirty ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100/90 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                                <Sparkles className="h-2.5 w-2.5 text-amber-700" />
+                                Needs Cleaning
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+                                <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+                                {hk === "cleaning_in_progress"
+                                  ? "Cleaning"
+                                  : "Status unknown"}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center justify-between pt-0.5 text-[11px] font-semibold">
+                            {isSavingThis ? (
+                              <span className="inline-flex items-center gap-1.5 text-[#061224]">
+                                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#c89b3c]" />
+                                Assigning…
+                              </span>
+                            ) : isCurrent ? (
+                              <span className="inline-flex items-center gap-1 text-emerald-700">
+                                <CheckCircle2 className="h-3 w-3" />
+                                Assigned
+                              </span>
+                            ) : (
+                              <span className="text-[#8b96aa] group-hover:text-[#061224] transition-colors">
+                                Select room →
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[#efe9de] bg-white px-5 py-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {assignedUnitId && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onSelectUnit(null)}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/70 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100/80 transition disabled:opacity-50 cursor-pointer"
+              >
+                {savingUnitId === "__unassign__" && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                )}
+                {savingUnitId === "__unassign__"
+                  ? "Unassigning…"
+                  : "Unassign room"}
+              </button>
+            )}
+            {bookingStatus === "checked_in" && (
+              <span className="text-[11px] text-[#68758c]">
+                For rate changes, use <strong>In-house stay changes</strong>.
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onClose}
+            className="inline-flex min-h-9 items-center justify-center rounded-xl border border-[#e4ded2] bg-white px-4 py-1.5 text-xs font-bold text-[#4d5870] hover:bg-[#faf8f4] transition disabled:opacity-50 cursor-pointer"
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const emptySections: ReservationOperationSections = {
   assignment: null,
   notes: null,
@@ -201,6 +582,7 @@ export function ReservationOperations({
     [error, setError] = useState(""),
     [success, setSuccess] = useState("");
   const [unitId, setUnitId] = useState<string | null>(null),
+    [savingUnitId, setSavingUnitId] = useState<string | null>(null),
     [paymentAction, setPaymentAction] = useState("collect"),
     [amount, setAmount] = useState(""),
     [method, setMethod] = useState("cash"),
@@ -273,6 +655,7 @@ export function ReservationOperations({
       if (body.action === "assign") {
         assignmentRevision.current = null;
         setUnitId(null);
+        setSavingUnitId(null);
         setAssignmentOpen(false);
       }
       if (["collect", "refund", "reverse"].includes(String(body.action))) {
@@ -288,6 +671,7 @@ export function ReservationOperations({
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to save.");
     } finally {
+      setSavingUnitId(null);
       setBusy(false);
     }
   };
@@ -366,71 +750,58 @@ export function ReservationOperations({
               {["confirmed", "checked_in"].includes(booking.bookingStatus) && (
                 <button
                   type="button"
-                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold text-[#c89b3c] hover:bg-[#fbf5e8] transition"
-                  aria-expanded={assignmentOpen}
-                  onClick={() => setAssignmentOpen(!assignmentOpen)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#e4ded2] bg-white px-3 py-1.5 text-xs font-bold text-[#061224] shadow-2xs hover:border-[#c89b3c] hover:bg-[#fbf5e8] transition cursor-pointer"
+                  onClick={() => {
+                    assignmentRevision.current = data.revision;
+                    setError("");
+                    setAssignmentOpen(true);
+                  }}
                 >
-                  {assignmentOpen
-                    ? "Hide room editor"
-                    : data.assignedUnitId
-                      ? "Change room"
-                      : "Assign room"}
+                  {data.assignedUnitId ? (
+                    <>
+                      <Pencil className="h-3 w-3 text-[#c89b3c]" />
+                      <span>Edit room</span>
+                    </>
+                  ) : (
+                    <>
+                      <BedDouble className="h-3.5 w-3.5 text-[#c89b3c]" />
+                      <span>Assign room</span>
+                    </>
+                  )}
                 </button>
               )}
             </div>
-            {assignmentOpen &&
-              ["confirmed", "checked_in"].includes(booking.bookingStatus) && (
-                <div className="pt-3 border-t border-slate-200/80 space-y-2">
-                  <div className="flex flex-wrap sm:flex-nowrap items-end gap-2">
-                    <label className="flex-1 min-w-[200px] text-xs font-semibold text-[#4d5870]">
-                      Physical room
-                      <select
-                        aria-label="Physical room"
-                        className={input}
-                        value={unitId ?? data.assignedUnitId ?? ""}
-                        onChange={(e) => {
-                          assignmentRevision.current ??= data.revision;
-                          setUnitId(e.target.value);
-                        }}
-                      >
-                        <option value="">Unassigned</option>
-                        {(data.units ?? [])
-                          .filter(
-                            (u) =>
-                              u.status === "active" &&
-                              u.roomTypeId === booking.roomTypeId,
-                          )
-                          .map((u) => (
-                            <option key={u.id} value={u.id}>
-                              Room {u.label}{" "}
-                              {u.housekeepingStatus
-                                ? `· ${u.housekeepingStatus.replaceAll("_", " ")}`
-                                : ""}
-                            </option>
-                          ))}
-                      </select>
-                    </label>
-                    <button
-                      disabled={busy}
-                      className="inline-flex min-h-10 items-center justify-center rounded-xl bg-[#061224] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#0c1f3b] disabled:opacity-50 transition-all shrink-0"
-                      onClick={() =>
-                        void send({
-                          action: "assign",
-                          unitId: (unitId ?? data.assignedUnitId) || null,
-                          revision: assignmentRevision.current ?? data.revision,
-                        })
-                      }
-                    >
-                      {busy ? "Saving…" : "Save room"}
-                    </button>
-                  </div>
-                  {booking.bookingStatus === "checked_in" && (
-                    <p className="text-[11px] text-slate-500 font-medium">
-                      💡 Tip: For checked-in guests needing rate adjustments or audited transfers, use <strong>In-house stay changes</strong> below.
-                    </p>
-                  )}
-                </div>
-              )}
+            {["confirmed", "checked_in"].includes(booking.bookingStatus) && (
+              <RoomAssignmentModal
+                open={assignmentOpen}
+                onClose={() => {
+                  if (busy) return;
+                  setAssignmentOpen(false);
+                  setError("");
+                }}
+                units={(data.units ?? []).filter(
+                  (u) =>
+                    u.status === "active" &&
+                    u.roomTypeId === booking.roomTypeId,
+                )}
+                roomName={booking.roomName}
+                bookingStatus={booking.bookingStatus}
+                assignedUnitId={data.assignedUnitId}
+                assignedUnitLabel={data.assignedUnitLabel}
+                busy={busy}
+                savingUnitId={savingUnitId}
+                loadingUnits={query.isFetching}
+                error={error}
+                onSelectUnit={(targetUnitId) => {
+                  setSavingUnitId(targetUnitId ?? "__unassign__");
+                  void send({
+                    action: "assign",
+                    unitId: targetUnitId,
+                    revision: assignmentRevision.current ?? data.revision,
+                  });
+                }}
+              />
+            )}
           </section>
         )}
       </>

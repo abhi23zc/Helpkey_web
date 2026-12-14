@@ -230,9 +230,11 @@ export function LiveHotelDetail({ slug }: { slug: string }) {
           rate.totalPaise,
           rate.payableNowPaise,
           rate.balanceDuePaise,
+          rate.paymentMode,
           rate.startAt,
           rate.endAt,
           rate.cancellationTerms,
+          rate.cancellation,
           rate.breakfastIncluded,
         ])
       : "";
@@ -240,6 +242,11 @@ export function LiveHotelDetail({ slug }: { slug: string }) {
 
   const setSelectedChoice = (choice: string) => {
     if (pricesUnavailable) return;
+    // The timer may not have rendered yet when an offer is clicked.
+    if (availabilityRemaining(roomsQuery.data) <= 0) {
+      refreshRooms();
+      return;
+    }
     setSelection({ stayKey, choice, signature: signature(choice) });
     const [roomId, rateId] = choice.split(":");
     const rate = rooms
@@ -273,6 +280,50 @@ export function LiveHotelDetail({ slug }: { slug: string }) {
       .getElementById("reserve")
       ?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [searchParams]);
+
+  const linkedRoom = searchParams.get("roomTypeId") ?? searchParams.get("room");
+  const linkedRateId =
+    searchParams.get("ratePlanId") ?? searchParams.get("rate");
+  const linkedMode = linkedRateId
+    ? displayedRooms?.ratePlanModes?.[linkedRateId]
+    : undefined;
+  const linkedChoice =
+    linkedRoom &&
+    linkedRateId &&
+    (!linkedMode || linkedMode === (stay?.bookingMode ?? "overnight"))
+      ? `${linkedRoom}:${linkedRateId}`
+      : "";
+  const preferredChoice = selectedChoice || linkedChoice;
+  const linkedRate = rooms
+    .flatMap((room) => room.rates.map((rate) => ({ room, rate })))
+    .find(({ room, rate }) => `${room.id}:${rate.id}` === linkedChoice)?.rate;
+  const effectiveSelectedChoice = rooms.some((room) =>
+    room.rates.some((rate) => `${room.id}:${rate.id}` === preferredChoice),
+  )
+    ? preferredChoice
+    : "";
+  const offerChanged =
+    !!preferredChoice &&
+    offersCurrent &&
+    roomsQuery.isSuccess &&
+    (!effectiveSelectedChoice ||
+      (acceptedOffer
+        ? acceptedOffer !== signature(preferredChoice)
+        : !!linkedChoice &&
+          (!linkedRate ||
+            (searchParams.has("searchTotalPaise") &&
+              linkedRate.totalPaise !==
+                Number(searchParams.get("searchTotalPaise"))))));
+
+  const linkedSignature = signature(linkedChoice);
+  useEffect(() => {
+    if (!offersCurrent || offerChanged || !linkedChoice || !linkedRate || selection?.stayKey === stayKey) return;
+    // Capture the initially displayed linked offer so later refreshes compare
+    // its terms as well as the price provided in the search URL.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSelection({ stayKey, choice: linkedChoice, signature: linkedSignature });
+  }, [offersCurrent, offerChanged, linkedChoice, linkedRate, selection?.stayKey, stayKey, linkedSignature]);
+
 
   if (error) {
     return (
@@ -340,39 +391,6 @@ export function LiveHotelDetail({ slug }: { slug: string }) {
   }
 
   const rating = property.ratingAverage;
-  const linkedRoom = searchParams.get("roomTypeId") ?? searchParams.get("room");
-  const linkedRateId =
-    searchParams.get("ratePlanId") ?? searchParams.get("rate");
-  const linkedMode = linkedRateId
-    ? displayedRooms?.ratePlanModes?.[linkedRateId]
-    : undefined;
-  const linkedChoice =
-    linkedRoom &&
-    linkedRateId &&
-    (!linkedMode || linkedMode === (stay?.bookingMode ?? "overnight"))
-      ? `${linkedRoom}:${linkedRateId}`
-      : "";
-  const preferredChoice = selectedChoice || linkedChoice;
-  const linkedRate = rooms
-    .flatMap((room) => room.rates.map((rate) => ({ room, rate })))
-    .find(({ room, rate }) => `${room.id}:${rate.id}` === linkedChoice)?.rate;
-  const effectiveSelectedChoice = rooms.some((room) =>
-    room.rates.some((rate) => `${room.id}:${rate.id}` === preferredChoice),
-  )
-    ? preferredChoice
-    : "";
-  const offerChanged =
-    !!preferredChoice &&
-    offersCurrent &&
-    roomsQuery.isSuccess &&
-    (!effectiveSelectedChoice ||
-      (acceptedOffer
-        ? acceptedOffer !== signature(preferredChoice)
-        : !!linkedChoice &&
-          (!linkedRate ||
-            (searchParams.has("searchTotalPaise") &&
-              linkedRate.totalPaise !==
-                Number(searchParams.get("searchTotalPaise"))))));
 
   const reviewCount = property.ratingCount;
   const location = `${property.city}${property.state ? `, ${property.state}` : ""}`;

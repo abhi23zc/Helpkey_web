@@ -216,11 +216,25 @@ function GuestForm({
       ? new Date(value).toLocaleString("en-IN", { timeZone: data.timezone })
       : "Not recorded";
 
+  const hasRecordedTimings = Boolean(
+    initialData.recordedArrivalAt ||
+      initialData.actualCheckInAt ||
+      initialData.actualCheckOutAt,
+  );
+  const occupancyLabel = `${data.adults} adult${data.adults > 1 ? "s" : ""}${
+    data.children > 0
+      ? `, ${data.children} child${data.children > 1 ? "ren" : ""}`
+      : ""
+  }${
+    data.infants > 0
+      ? `, ${data.infants} infant${data.infants > 1 ? "s" : ""}`
+      : ""
+  }`;
+
   return (
     <section className="space-y-4 rounded-2xl border border-[#ede7dc] bg-white p-4 sm:p-5 text-[#061224] shadow-xs">
-      <ReservationGuestIds key={bookingId} bookingId={bookingId} audience="partner" />
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#f3efe8] pb-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#f3efe8] pb-3.5">
         <div className="flex items-center gap-2.5">
           <span className="grid h-7 w-7 place-items-center rounded-lg bg-[#fbf5e8] text-[#c89b3c]">
             <Users className="h-4 w-4" />
@@ -234,96 +248,75 @@ function GuestForm({
             </p>
           </div>
         </div>
-        <span
-          className={`rounded-full px-2.5 py-0.5 text-xs font-bold border ${
-            initialData.registrationIncomplete
-              ? "border-amber-200 bg-amber-50 text-amber-800"
-              : "border-emerald-200 bg-emerald-50 text-emerald-800"
-          }`}
-        >
-          {!data.registrationEditable
-            ? "Completed stay"
-            : initialData.registrationIncomplete
-              ? "Registration incomplete — accompanying details are still needed."
-              : "Registration complete."}
-        </span>
-      </div>
-
-      {/* Metadata Channel & Account */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 rounded-xl border border-[#ede7dc] bg-[#fbfaf8] p-3 text-xs">
-        <div>
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8b96aa]">
-            Booking Channel
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="rounded-full border border-[#e4ded2] bg-[#fbfaf8] px-2.5 py-0.5 text-[11px] font-bold text-[#4d5870]">
+            {occupancyLabel}
           </span>
-          <p className="mt-0.5 font-bold text-[#061224]">
-            {data.createdByStaffId ? "Front Desk" : "Helpkey Online"}
-          </p>
-        </div>
-        <div>
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8b96aa]">
-            Guest Account
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold border ${
+              initialData.linked
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : "border-slate-200 bg-slate-100 text-[#4d5870]"
+            }`}
+          >
+            {initialData.linked ? "Verified & Linked" : "Guest booking"}
           </span>
-          <div className="mt-0.5">
-            <span
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold border ${
-                initialData.linked
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                  : "border-slate-200 bg-slate-100 text-[#4d5870]"
-              }`}
-            >
-              {initialData.linked ? "Verified & Linked" : "Guest booking"}
-            </span>
-          </div>
-        </div>
-        <div className="col-span-2 sm:col-span-1">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8b96aa]">
-            Occupancy
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold border ${
+              initialData.registrationIncomplete
+                ? "border-amber-200 bg-amber-50 text-amber-800"
+                : "border-emerald-200 bg-emerald-50 text-emerald-800"
+            }`}
+          >
+            {!data.registrationEditable
+              ? "Completed stay"
+              : initialData.registrationIncomplete
+                ? "Registration incomplete"
+                : "Registration complete"}
           </span>
-          <p className="mt-0.5 font-bold text-[#061224]">
-            {data.adults} adult{data.adults > 1 ? "s" : ""}
-            {data.children > 0
-              ? `, ${data.children} child${data.children > 1 ? "ren" : ""}`
-              : ""}
-            {data.infants > 0
-              ? `, ${data.infants} infant${data.infants > 1 ? "s" : ""}`
-              : ""}
-          </p>
         </div>
       </div>
 
-      {/* Stay Timings Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded-xl border border-[#f0ece4] bg-[#fdfdfc] p-3 text-xs">
-        <div className="space-y-0.5">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#8b96aa]">
-            <Clock className="h-3 w-3 text-[#c89b3c]" />
-            <span>Recorded arrival</span>
-          </div>
-          <p className="font-semibold text-[#061224]">
-            {when(initialData.recordedArrivalAt)}
-          </p>
+      <ReservationGuestIds key={bookingId} bookingId={bookingId} audience="partner" />
+
+      {/* Stay Timings Grid (shown only when at least one timestamp is recorded) */}
+      {hasRecordedTimings && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded-xl border border-[#f0ece4] bg-[#fdfdfc] p-3 text-xs">
+          {initialData.recordedArrivalAt && (
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#8b96aa]">
+                <Clock className="h-3 w-3 text-[#c89b3c]" />
+                <span>Recorded arrival</span>
+              </div>
+              <p className="font-semibold text-[#061224]">
+                {when(initialData.recordedArrivalAt)}
+              </p>
+            </div>
+          )}
+          {initialData.actualCheckInAt && (
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#8b96aa]">
+                <Clock className="h-3 w-3 text-emerald-600" />
+                <span>Actual check-in</span>
+              </div>
+              <p className="font-semibold text-[#061224]">
+                {when(initialData.actualCheckInAt)}
+              </p>
+            </div>
+          )}
+          {initialData.actualCheckOutAt && (
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#8b96aa]">
+                <Clock className="h-3 w-3 text-[#8b96aa]" />
+                <span>Actual checkout</span>
+              </div>
+              <p className="font-semibold text-[#061224]">
+                {when(initialData.actualCheckOutAt)}
+              </p>
+            </div>
+          )}
         </div>
-        <div className="space-y-0.5">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#8b96aa]">
-            <Clock className="h-3 w-3 text-emerald-600" />
-            <span>Actual check-in</span>
-          </div>
-          <p className="font-semibold text-[#061224]">
-            {when(initialData.actualCheckInAt)}
-          </p>
-        </div>
-        <div className="space-y-0.5">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#8b96aa]">
-            <Clock className="h-3 w-3 text-[#8b96aa]" />
-            <span>Actual checkout</span>
-          </div>
-          <p className="font-semibold text-[#061224]">
-            {when(initialData.actualCheckOutAt)}{" "}
-            <span className="text-[10px] text-[#8b96aa]">
-              ({data.timezone})
-            </span>
-          </p>
-        </div>
-      </div>
+      )}
 
       {/* Alerts & Notices */}
       {error && (
@@ -366,21 +359,6 @@ function GuestForm({
         </div>
       ) : (
         <>
-          {/* Reload Saved Details Action */}
-          <div className="flex justify-end">
-            <button
-              type="button"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#ede7dc] bg-[#fbfaf8] px-3 py-1.5 text-xs font-semibold text-[#68758c] hover:bg-[#fbf5e8] hover:text-[#061224] hover:border-[#c89b3c] transition-colors disabled:opacity-50"
-              disabled={busy || registrationSaving}
-              onClick={() => void reload()}
-            >
-              <RotateCcw className="h-3 w-3 text-[#c89b3c]" />
-              <span>
-                Reload saved guest details (replaces unsaved registration)
-              </span>
-            </button>
-          </div>
-
           {/* Occupants Registration Form */}
           <form
             key={`${data.revision}:${formVersion}`}
@@ -477,7 +455,7 @@ function GuestForm({
             </div>
 
             {editable && (
-              <div className="pt-1">
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
                 <button
                   type="submit"
                   disabled={busy || registrationSaving}
@@ -486,6 +464,18 @@ function GuestForm({
                   <UserCheck className="h-4 w-4 text-[#c89b3c]" />
                   <span>Save guest registration</span>
                 </button>
+                {dirty && (
+                  <button
+                    type="button"
+                    aria-label="Reload saved guest details (replaces unsaved registration)"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#ede7dc] bg-[#fbfaf8] px-3 py-2 text-xs font-semibold text-[#68758c] hover:bg-[#fbf5e8] hover:text-[#061224] hover:border-[#c89b3c] transition-colors disabled:opacity-50"
+                    disabled={busy || registrationSaving}
+                    onClick={() => void reload()}
+                  >
+                    <RotateCcw className="h-3 w-3 text-[#c89b3c]" />
+                    <span>Reset changes</span>
+                  </button>
+                )}
               </div>
             )}
           </form>

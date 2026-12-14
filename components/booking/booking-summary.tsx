@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowRight,
   BedDouble,
@@ -16,6 +16,7 @@ import { getOfferingImageUrl } from "@/lib/stay/imagery";
 import { PublicMediaImage } from "@/components/shared/public-media-image";
 import type { CheckoutStep } from "./checkout-journey";
 import {
+  formatClock12h,
   formatDurationStayLabel,
   resolveCancellationDisplay,
   shortCheckoutDate,
@@ -58,6 +59,11 @@ export function BookingSummary({
 }) {
   const [mobileBreakdownOpen, setMobileBreakdownOpen] = useState(false);
 
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setMobileBreakdownOpen(false);
+  }, [step]);
+
   const cta =
     actionLabel ??
     (!appUserReady
@@ -88,9 +94,9 @@ export function BookingSummary({
   const stayScheduleLine = checkIn
     ? isHourly
       ? checkOut && checkOut !== checkIn
-        ? `${shortCheckoutDate(checkIn)} ${arrivalTime}–${shortCheckoutDate(checkOut)} ${departureTime} · ${formatDurationStayLabel(durationMinutes)}`
-        : `${shortCheckoutDate(checkIn)} · ${arrivalTime}${departureTime ? `–${departureTime}` : ""} · ${formatDurationStayLabel(durationMinutes)}`
-      : `${shortCheckoutDate(checkIn)}–${shortCheckoutDate(checkOut)} · ${stayNights} ${stayNights === 1 ? "night" : "nights"}`
+        ? `${shortCheckoutDate(checkIn)} ${formatClock12h(arrivalTime)}–${shortCheckoutDate(checkOut)} ${formatClock12h(departureTime)} · ${formatDurationStayLabel(durationMinutes)}`
+        : `${shortCheckoutDate(checkIn)} · ${formatClock12h(arrivalTime)}${departureTime ? `–${formatClock12h(departureTime)}` : ""} · ${formatDurationStayLabel(durationMinutes)}`
+      : `${shortCheckoutDate(checkIn)} (${formatClock12h(arrivalTime)})–${shortCheckoutDate(checkOut)} (${formatClock12h(departureTime)}) · ${stayNights} ${stayNights === 1 ? "night" : "nights"}`
     : "";
 
   const policyInfo = quote
@@ -131,19 +137,19 @@ export function BookingSummary({
               <h2 className="truncate text-base font-bold leading-snug text-[#000615]">
                 {display?.propertyName ?? "Your hotel"}
               </h2>
-              <p className="mt-0.5 truncate text-xs text-slate-500">
+              <p className="mt-0.5 truncate text-xs text-slate-600">
                 {display?.roomType.name ?? "Room"}
                 {display?.propertyCity ? ` · ${display.propertyCity}` : ""}
               </p>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-xs text-slate-600">
                 {stayScheduleLine ? `${stayScheduleLine} · ` : ""}
                 {guestCount} {guestCount === 1 ? "guest" : "guests"}
               </p>
             </div>
           </div>
 
-          {/* 2. Visual Selected Extras (Direct Feedback) */}
-          {quote && Boolean(quote.customizations.length) && (
+          {/* 2. Visual Selected Extras (Collapsed to count on Step 3 to avoid left/right duplication) */}
+          {quote && Boolean(quote.customizations.length) && step !== "review" && (
             <div className="border-b border-slate-100 p-5">
               <h3 className="mb-3 text-sm font-bold text-[#000615]">
                 Your selected extras
@@ -202,11 +208,9 @@ export function BookingSummary({
 
           {/* 3. Price Breakdown */}
           <div className="p-5">
-            {step !== "extras" && (
-              <h3 className="mb-3 text-sm font-bold text-[#000615]">
-                Your booking summary
-              </h3>
-            )}
+            <h3 className="mb-3 text-sm font-bold text-[#000615]">
+              Your booking summary
+            </h3>
 
             {quote ? (
               <div className="space-y-2.5 text-xs text-slate-600 sm:text-sm">
@@ -230,6 +234,24 @@ export function BookingSummary({
                     </span>
                   </div>
                 )}
+                {quote.customizations.some(
+                  (r) => r.settlement === "pending_hotel" || r.priceOnRequest,
+                ) && (
+                  <div className="flex justify-between gap-3 text-xs text-amber-800">
+                    <span>
+                      Pending requests (
+                      {
+                        quote.customizations.filter(
+                          (r) =>
+                            r.settlement === "pending_hotel" ||
+                            r.priceOnRequest,
+                        ).length
+                      }
+                      )
+                    </span>
+                    <span className="font-semibold">Not billed now</span>
+                  </div>
+                )}
                 {quote.customerFeePaise > 0 && (
                   <div className="flex justify-between gap-3">
                     <span>Helpkey service fee</span>
@@ -242,7 +264,7 @@ export function BookingSummary({
                 <div className="mt-2 flex items-center justify-between gap-3 rounded-xl bg-[#fbf7ee] px-4 py-3 font-bold text-[#000615]">
                   <div>
                     <span className="block text-sm">Booking total</span>
-                    <span className="block text-[10px] font-medium text-slate-500">
+                    <span className="block text-[10px] font-medium text-slate-700">
                       Includes all taxes &amp; fees
                     </span>
                   </div>
@@ -387,13 +409,13 @@ export function BookingSummary({
                     type="button"
                     aria-expanded={mobileBreakdownOpen}
                     onClick={() => setMobileBreakdownOpen((open) => !open)}
-                    className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#785d1c] underline"
+                    className="inline-flex min-h-10 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-[#785d1c] underline hover:bg-[#fbf7ee]"
                   >
                     Details
                     {mobileBreakdownOpen ? (
-                      <ChevronDown className="h-3 w-3" />
+                      <ChevronDown className="h-3.5 w-3.5" />
                     ) : (
-                      <ChevronUp className="h-3 w-3" />
+                      <ChevronUp className="h-3.5 w-3.5" />
                     )}
                   </button>
                 )}

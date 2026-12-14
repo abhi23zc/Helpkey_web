@@ -66,6 +66,7 @@ export function UnlistedRequestForm({
             <input
               name="unlistedItemName"
               aria-label="Requested item or service"
+              placeholder="e.g. Early check-in, baby crib, room fragrance"
               maxLength={120}
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -76,6 +77,7 @@ export function UnlistedRequestForm({
             Short note
             <textarea
               name="unlistedItemNote"
+              placeholder="Any quantity, timing, or preparation preference..."
               maxLength={500}
               value={note}
               onChange={(e) => setNote(e.target.value)}

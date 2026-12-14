@@ -63,6 +63,15 @@ export function formatDurationStayLabel(durationMinutes: number) {
     : `${hours.toFixed(1)}h stay`;
 }
 
+export function formatClock12h(hhmm: string) {
+  if (!hhmm || !/^\d{1,2}:\d{2}$/.test(hhmm)) return hhmm;
+  const [hStr, mStr] = hhmm.split(":");
+  const h = Number(hStr);
+  const period = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 || 12;
+  return `${h12}:${mStr} ${period}`;
+}
+
 export function resolveCancellationDisplay(
   policy: CheckoutQuote["cancellationPolicy"],
   currency: string,

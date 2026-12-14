@@ -236,7 +236,7 @@ export function BookingCard({
       ref={containerRef}
     >
       <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:sticky lg:top-32">
-        {property.bookingModes?.includes("hourly") && (
+        {property.bookingModes?.includes("hourly") ? (
           <div
             role="group"
             aria-label="Stay type"
@@ -259,6 +259,15 @@ export function BookingCard({
                   {mode === "hourly" ? "Hourly stay" : "Overnight stay"}
                 </button>
               ))}
+          </div>
+        ) : (
+          <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2">
+            <span className="text-xs font-bold text-[var(--hk-navy)]">
+              Overnight stay
+            </span>
+            <span className="text-[11px] font-medium text-slate-500">
+              Instant confirmation
+            </span>
           </div>
         )}
 
@@ -313,10 +322,14 @@ export function BookingCard({
               </span>
             )}
           </div>
-          {property.ratingCount > 0 && (
+          {property.ratingCount > 0 ? (
             <span className="inline-flex shrink-0 items-center gap-1 text-sm font-bold text-[#0F172A]">
               <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
               {rating.toFixed(1)}
+            </span>
+          ) : (
+            <span className="shrink-0 rounded-full border border-[#e8d9b5] bg-[#fbf7ee] px-2.5 py-0.5 text-[11px] font-semibold text-[#785d1c]">
+              Verified stay
             </span>
           )}
         </div>
@@ -583,9 +596,10 @@ export function BookingCard({
         <div className="relative mt-2.5">
           <button
             type="button"
-            onClick={() =>
-              setOpenPopover((prev) => (prev === "rooms" ? null : "rooms"))
-            }
+            onClick={() => {
+              if (expired && !failed) onRefresh();
+              setOpenPopover((prev) => (prev === "rooms" ? null : "rooms"));
+            }}
             className={`w-full rounded-xl border p-3 text-left transition-all ${
               openPopover === "rooms"
                 ? "border-[var(--hk-navy)] bg-white ring-2 ring-[var(--hk-navy)]/10"
@@ -732,7 +746,7 @@ export function BookingCard({
             type="button"
             disabled={checking || invalid || (!expired && !failed)}
             onClick={onRefresh}
-            className="mt-5 w-full rounded-xl bg-slate-200 py-3.5 text-sm font-bold text-slate-600 disabled:cursor-not-allowed disabled:text-slate-400"
+            className="mt-5 w-full rounded-xl bg-[var(--hk-navy)] py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:shadow-none"
           >
             {checking
               ? "Checking availability…"
@@ -741,7 +755,9 @@ export function BookingCard({
                 : failed
                   ? "Retry availability"
                   : expired
-                    ? "Refresh availability"
+                    ? selected
+                      ? "Reserve this room"
+                      : "Select a room"
                     : !checkIn
                       ? "Choose dates"
                       : !rooms.length

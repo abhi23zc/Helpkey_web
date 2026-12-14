@@ -13,6 +13,7 @@ vi.mock("@/lib/firebase/admin", () => {
     id: path.split("/").at(-1)!,
     exists: fixture.records.has(path),
     data: () => fixture.records.get(path),
+    get: (field: string) => fixture.records.get(path)?.[field],
   });
   return { adminDb: {
     collection: (name: string) => ({

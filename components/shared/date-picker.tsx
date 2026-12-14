@@ -630,7 +630,7 @@ export function DateTimeField({
               id={id ? `${id}-time` : undefined}
               name="serviceTime"
               disabled={disabled}
-              aria-label={ariaLabel ? `${ariaLabel} time` : "Time"}
+              aria-label={ariaLabel ? `${ariaLabel} slot` : "Time"}
               value={timePart}
               onChange={(e) => handleTimeChange(e.target.value)}
               className="w-full appearance-none bg-transparent pr-6 text-xs font-semibold text-[#000615] focus:outline-none md:text-sm"
