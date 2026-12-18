@@ -70,11 +70,12 @@ const POLICY_ITEMS: PolicyItemConfig[] = [
 ];
 
 const COMMON_RULES = [
-  "Quiet hours from 10:00 PM to 7:00 AM.",
-  "Parties or large group events are strictly prohibited.",
-  "Non-registered visitors are not allowed in rooms after 9:00 PM.",
-  "Swimming pool open from 7:00 AM to 8:00 PM.",
-  "Free on-site parking available for registered guests only.",
+  "Quiet hours are observed from 10:00 PM to 7:00 AM.",
+  "Parties, events, and loud gatherings are strictly prohibited.",
+  "Unregistered visitors are not allowed in guest rooms.",
+  "Early check-in and late check-out are subject to availability and additional charges.",
+  "Extra guests beyond room capacity are subject to additional charges.",
+  "Guests are responsible for any damage to hotel property during their stay.",
 ];
 
 export function GuestPolicyFields({
@@ -266,7 +267,7 @@ export function GuestPolicyFields({
                 <span className="font-medium text-slate-400">(optional)</span>
               </p>
               <p className="mt-0.5 truncate text-xs text-slate-500">
-                Quiet hours, visitor rules, or pool timings
+                Quiet hours, visitor rules, or check-in terms
               </p>
             </div>
           </div>
@@ -331,7 +332,7 @@ export function GuestPolicyFields({
               rows={4}
               maxLength={2000}
               value={value.additionalHouseRules ?? ""}
-              placeholder="Enter quiet hours, visitor policy, pool rules, parking instructions, or any special terms..."
+              placeholder="Enter quiet hours, visitor policy, early check-in terms, or any special house rules..."
               onChange={(e) =>
                 onChange({ ...value, additionalHouseRules: e.target.value })
               }

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, ArrowRight } from "lucide-react";
 import { Drawer } from "./drawer";
 import { RoomNumbersSection } from "./settings/room-numbers-section";
 import { PartnerDatePicker } from "./partner-date-picker";
@@ -75,25 +76,109 @@ function Workspace({ propertyId, date }: { propertyId: string; date: string }) {
     q.set("section", section);
     router.replace(`/partner/rooms?${q}`, { scroll: false });
   };
+  const tabsNav = (
+    <nav
+      aria-label="Room management sections"
+      className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-slate-200/80 bg-white/90 p-1 shadow-2xs [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden shrink-0"
+    >
+      {[
+        ["board", "Live Room Board"],
+        ["types", "Room types"],
+        ["calendar", "Availability & rates"],
+        ["housekeeping", "Housekeeping"],
+      ].map(([id, label]) => {
+        const isActive = tab === id;
+        const disabled = id === "board" && boardDisabled;
+        return (
+          <button
+            key={id}
+            type="button"
+            disabled={disabled}
+            title={
+              disabled
+                ? "Register physical room numbers to unlock the Live Room Board."
+                : undefined
+            }
+            aria-current={isActive ? "page" : undefined}
+            onClick={() => setTab(id)}
+            className={`inline-flex h-9 shrink-0 whitespace-nowrap items-center gap-2 rounded-lg px-3.5 text-[13px] font-semibold tracking-[-0.005em] transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c] disabled:cursor-not-allowed ${
+              isActive
+                ? "bg-[#061224] text-white shadow-xs"
+                : disabled
+                  ? "text-slate-400"
+                  : "text-slate-600 hover:bg-slate-100/80 hover:text-[#061224]"
+            }`}
+          >
+            <span>{label}</span>
+            {id === "board" && query.data?.units && (
+              <span
+                className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums ${
+                  isActive
+                    ? "bg-[#c89b3c] text-[#061224]"
+                    : "bg-slate-100 text-slate-600"
+                }`}
+              >
+                {activeUnitCount}
+              </span>
+            )}
+            {id === "types" && listing.data?.roomTypes && (
+              <span
+                className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums ${
+                  isActive
+                    ? "bg-white/20 text-white"
+                    : "bg-slate-100 text-slate-600"
+                }`}
+              >
+                {listing.data.roomTypes.length}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </nav>
+  );
   return (
-    <div className="space-y-5 text-[#061224] pb-10">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200/80 pb-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl sm:text-[26px] font-bold tracking-[-0.02em] leading-tight text-[#061224]">
-              Rooms
-            </h1>
-            <span className="inline-flex items-center rounded-full border border-slate-200/80 bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-600 shadow-2xs">
-              {listing.property?.name || "Property Workspace"}
-            </span>
-          </div>
+    <div className="space-y-4 text-[#061224] pb-10">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200/80 pb-3.5">
+        <div className="space-y-0.5">
+          <h1 className="text-2xl sm:text-[26px] font-bold tracking-[-0.02em] leading-tight text-[#061224]">
+            Rooms
+          </h1>
           <p className="text-[13px] sm:text-sm leading-relaxed text-slate-500">
             Manage your room inventory, rate plans, live calendar, and
             housekeeping operations.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
-          <button type="button" onClick={() => setRegisterOpen(true)} className="inline-flex h-10 items-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-[#061224] hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c]">Manage room numbers</button>
+          {boardDisabled ? (
+            <button
+              type="button"
+              onClick={() => setRegisterOpen(true)}
+              title="Add physical room numbers to unlock the Live Room Board"
+              className="group inline-flex items-center gap-2.5 rounded-xl border border-amber-300/90 bg-amber-50/95 px-3.5 py-2 text-left shadow-xs hover:bg-amber-100/80 hover:border-amber-400 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c]"
+            >
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-200/75 text-amber-800">
+                <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[10px] font-bold uppercase tracking-[0.06em] text-amber-800 leading-none">
+                  Attention · Next step
+                </span>
+                <span className="mt-1 flex items-center gap-1 text-xs font-bold text-[#061224] leading-none">
+                  <span>Register room numbers to unlock board</span>
+                  <ArrowRight className="h-3.5 w-3.5 text-amber-800 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                </span>
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setRegisterOpen(true)}
+              className="inline-flex h-9 items-center rounded-xl border border-slate-200/90 bg-white px-3.5 text-[13px] font-semibold text-[#061224] shadow-2xs hover:bg-slate-50 hover:border-slate-300 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c]"
+            >
+              Manage room numbers
+            </button>
+          )}
           {tab === "calendar" && (
             <div className="w-full sm:w-auto">
               <PartnerDatePicker
@@ -111,75 +196,7 @@ function Workspace({ propertyId, date }: { propertyId: string; date: string }) {
         </div>
       </header>
 
-      {/* Navigation tabs */}
-      <nav
-        aria-label="Room management sections"
-        className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-slate-200/80 bg-white/90 p-1 shadow-2xs [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden shrink-0"
-      >
-        {[
-          ["board", "Live Room Board"],
-          ["types", "Room types"],
-          ["calendar", "Availability & rates"],
-          ["housekeeping", "Housekeeping"],
-        ].map(([id, label]) => {
-          const isActive = tab === id;
-          const disabled = id === "board" && boardDisabled;
-          return (
-            <button
-              key={id}
-              type="button"
-              disabled={disabled}
-              title={
-                disabled
-                  ? "Register physical room numbers to unlock the Live Room Board."
-                  : undefined
-              }
-              aria-current={isActive ? "page" : undefined}
-              onClick={() => setTab(id)}
-              className={`inline-flex h-9 shrink-0 whitespace-nowrap items-center gap-2 rounded-lg px-3.5 text-[13px] font-semibold tracking-[-0.005em] transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c] disabled:cursor-not-allowed ${
-                isActive
-                  ? "bg-[#061224] text-white shadow-xs"
-                  : disabled
-                    ? "text-slate-400"
-                    : "text-slate-600 hover:bg-slate-100/80 hover:text-[#061224]"
-              }`}
-            >
-              <span>{label}</span>
-              {id === "board" && query.data?.units && (
-                <span
-                  className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums ${
-                    isActive
-                      ? "bg-[#c89b3c] text-[#061224]"
-                      : "bg-slate-100 text-slate-600"
-                  }`}
-                >
-                  {activeUnitCount}
-                </span>
-              )}
-              {id === "types" && listing.data?.roomTypes && (
-                <span
-                  className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums ${
-                    isActive
-                      ? "bg-white/20 text-white"
-                      : "bg-slate-100 text-slate-600"
-                  }`}
-                >
-                  {listing.data.roomTypes.length}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
-
-      {boardDisabled && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
-          <span>
-            Register physical room numbers to unlock the Live Room Board.
-          </span>
-          <button type="button" onClick={() => setRegisterOpen(true)} className="inline-flex h-8 items-center rounded-lg border border-amber-200 bg-white px-3 text-xs font-semibold text-amber-800 hover:bg-amber-100/60 transition-colors">Register room numbers</button>
-        </div>
-      )}
+      {tab !== "types" && tabsNav}
 
       <Drawer open={registerOpen} onClose={() => setRegisterOpen(false)} title="Room numbers" description="Add and manage the physical rooms in your hotel." spacious>
         {registerOpen && <RoomNumbersSection propertyId={propertyId} embedded />}
@@ -231,6 +248,7 @@ function Workspace({ propertyId, date }: { propertyId: string; date: string }) {
         <PartnerRoomsRatesView
           propertyId={propertyId}
           propertyName={listing.property?.name || "Property"}
+          tabsBar={tabsNav}
         />
       ) : (
         <>

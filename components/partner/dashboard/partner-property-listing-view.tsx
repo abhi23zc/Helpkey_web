@@ -65,9 +65,9 @@ const SECTIONS: SectionConfig[] = [
   },
   {
     key: "photos",
-    title: "Photos",
-    shortTitle: "Photos",
-    description: "Add bedroom and bathroom photos for every room type before your hotel can accept bookings.",
+    title: "Photos and videos",
+    shortTitle: "Photos & videos",
+    description: "Add bedroom and bathroom photos for every room type and an optional walkthrough video.",
     checklistId: "photos",
     icon: ImageIcon,
   },

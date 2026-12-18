@@ -843,7 +843,62 @@ export function PhotosEditor({
         </div>
       ) : null}
 
-      {/* SECTION 1: Property & Exterior Spaces */}
+      {/* SECTION 1 (Upper Highlight): Hotel Video */}
+      {(() => {
+        const videoOpen = isSectionOpen("video");
+        return (
+          <section
+            aria-label="Hotel Video"
+            className="rounded-2xl border border-[#e8d9b5] bg-gradient-to-br from-[#fbf7ee] via-white to-white p-4 shadow-xs sm:p-5"
+          >
+            <div
+              role="button"
+              tabIndex={0}
+              aria-expanded={videoOpen}
+              onClick={() => toggleSection("video")}
+              onKeyDown={(e) => onHeaderKeyDown("video", e)}
+              className="flex cursor-pointer select-none items-center justify-between gap-3 rounded-xl p-1 -m-1 transition-colors hover:bg-[#fbf7ee]/70 focus-visible:outline-2 focus-visible:outline-[#c89b3c]"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#061224] text-[#FED88B] shadow-2xs">
+                  <Video className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-sm font-bold text-[#061224]">
+                      Hotel Video
+                    </h2>
+                    <span className="rounded-full border border-[#e8d9b5] bg-[#fbf7ee] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#785d1c]">
+                      Optional · Stand out
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    Add an MP4 or MOV walkthrough video for your hotel.
+                  </p>
+                </div>
+              </div>
+              <span
+                aria-hidden="true"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-[#785d1c]"
+              >
+                {videoOpen ? (
+                  <ChevronUp className="h-4 w-4" />
+                ) : (
+                  <ChevronDown className="h-4 w-4" />
+                )}
+              </span>
+            </div>
+
+            {videoOpen ? (
+              <div className="mt-4 border-t border-[#e8d9b5]/60 pt-4">
+                <RoomVideoEditor propertyId={propertyId} roomName="your hotel" embedded />
+              </div>
+            ) : null}
+          </section>
+        );
+      })()}
+
+      {/* SECTION 2: Property & Exterior Spaces */}
       {(() => {
         const propertyOpen = isSectionOpen("property");
         return (
@@ -1202,57 +1257,6 @@ export function PhotosEditor({
             )}
         </div>
       </section>
-
-      {/* SECTION 3: Hotel Video */}
-      {(() => {
-        const videoOpen = isSectionOpen("video");
-        return (
-          <section
-            aria-label="Hotel Video"
-            className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5"
-          >
-            <div
-              role="button"
-              tabIndex={0}
-              aria-expanded={videoOpen}
-              onClick={() => toggleSection("video")}
-              onKeyDown={(e) => onHeaderKeyDown("video", e)}
-              className="flex cursor-pointer select-none items-center justify-between gap-3 rounded-xl p-1 -m-1 transition-colors hover:bg-slate-50/70 focus-visible:outline-2 focus-visible:outline-[#c89b3c]"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-slate-100 text-[#061224]">
-                  <Video className="h-4 w-4 text-[#c89b3c]" />
-                </span>
-                <div className="min-w-0">
-                  <h2 className="text-sm font-bold text-[#061224]">
-                    Hotel Video{" "}
-                    <span className="font-medium text-slate-400">(optional)</span>
-                  </h2>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    Add an MP4 or MOV walkthrough video for your hotel.
-                  </p>
-                </div>
-              </div>
-              <span
-                aria-hidden="true"
-                className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-slate-500"
-              >
-                {videoOpen ? (
-                  <ChevronUp className="h-4 w-4" />
-                ) : (
-                  <ChevronDown className="h-4 w-4" />
-                )}
-              </span>
-            </div>
-
-            {videoOpen ? (
-              <div className="mt-4 border-t border-slate-100 pt-4">
-                <RoomVideoEditor propertyId={propertyId} roomName="your hotel" embedded />
-              </div>
-            ) : null}
-          </section>
-        );
-      })()}
 
       {editingPhoto ? (
         <EditPhotoModal

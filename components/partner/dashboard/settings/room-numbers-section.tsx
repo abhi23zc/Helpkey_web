@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BedDouble, Layers, Plus, Search } from "lucide-react";
 import { apiFetch } from "@/lib/api/client";
@@ -65,6 +65,7 @@ export function RoomNumbersSection({
 
   const [room, setRoom] = useState("");
   const [label, setLabel] = useState("");
+  const roomNumberInputRef = useRef<HTMLInputElement>(null);
   const [editingUnit, setEditingUnit] = useState<PhysicalUnit | null>(null);
   const [editLabel, setEditLabel] = useState("");
   const [search, setSearch] = useState("");
@@ -85,6 +86,7 @@ export function RoomNumbersSection({
     () => allRooms.filter((r) => r.status !== "paused"),
     [allRooms],
   );
+  const effectiveRoom = room || (activeRooms.length === 1 ? activeRooms[0].id : "");
   const allUnits = useMemo(() => query.data?.units ?? [], [query.data?.units]);
 
   const totalCapacity = activeRooms.reduce(
@@ -170,7 +172,6 @@ export function RoomNumbersSection({
           </button>
         }
       />}
-      {embedded && <p className="text-sm leading-relaxed text-slate-600">Add room numbers within each room type’s capacity. This does not change the number of rooms available for sale.</p>}
 
       <SettingsNoticeBanner
         notice={notice}
@@ -237,60 +238,101 @@ export function RoomNumbersSection({
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-                <div className="relative min-w-0 sm:w-56">
-                  <Search
-                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-                    aria-hidden="true"
-                  />
-                  <input
-                    type="search"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search room number…"
-                    aria-label="Search room number"
-                    className={`${pmsInput} !min-h-10 pl-9`}
-                  />
+              {allUnits.length > 0 && (
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                  <div className="relative min-w-0 sm:w-56">
+                    <Search
+                      className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="search"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Search room number…"
+                      aria-label="Search room number"
+                      className={`${pmsInput} !min-h-10 pl-9`}
+                    />
+                  </div>
+                  <div
+                    role="group"
+                    aria-label="Filter rooms by status"
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-50/80 p-1"
+                  >
+                    {(["all", "active", "inactive"] as const).map((status) => (
+                      <button
+                        key={status}
+                        type="button"
+                        aria-pressed={statusFilter === status}
+                        onClick={() => setStatusFilter(status)}
+                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold capitalize transition cursor-pointer ${
+                          statusFilter === status
+                            ? "bg-[#061224] text-white shadow-2xs"
+                            : "text-slate-600 hover:bg-white hover:text-[#061224]"
+                        }`}
+                      >
+                        {status}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div
-                  role="group"
-                  aria-label="Filter rooms by status"
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-50/80 p-1"
-                >
-                  {(["all", "active", "inactive"] as const).map((status) => (
-                    <button
-                      key={status}
-                      type="button"
-                      aria-pressed={statusFilter === status}
-                      onClick={() => setStatusFilter(status)}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold capitalize transition cursor-pointer ${
-                        statusFilter === status
-                          ? "bg-[#061224] text-white shadow-2xs"
-                          : "text-slate-600 hover:bg-white hover:text-[#061224]"
-                      }`}
-                    >
-                      {status}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              )}
             </div>
 
-            {embedded && <div className="mt-5 border-t border-slate-100 pt-5"><h3 className="text-sm font-bold text-[#061224]">Add room numbers</h3><div role="group" aria-label="How to add room numbers" className="mt-3 inline-flex rounded-xl bg-slate-100 p-1"><button type="button" aria-pressed={!bulkOpen} onClick={() => setBulkOpen(false)} className={`rounded-lg px-3 py-2 text-xs font-semibold ${!bulkOpen ? "bg-white text-[#061224] shadow-sm" : "text-slate-600"}`}>Add one</button><button type="button" aria-pressed={bulkOpen} onClick={() => { setBulkVisited(true); setBulkOpen(true); }} className={`rounded-lg px-3 py-2 text-xs font-semibold ${bulkOpen ? "bg-white text-[#061224] shadow-sm" : "text-slate-600"}`}>Add multiple room numbers</button></div></div>}
+            {embedded && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
+                <h3 className="text-xs font-bold uppercase tracking-[0.06em] text-slate-500">
+                  Add room numbers
+                </h3>
+                <div
+                  role="group"
+                  aria-label="How to add room numbers"
+                  className="inline-flex rounded-xl border border-slate-200/80 bg-slate-100/75 p-1"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={!bulkOpen}
+                    onClick={() => setBulkOpen(false)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                      !bulkOpen
+                        ? "bg-[#061224] text-white shadow-2xs"
+                        : "text-slate-600 hover:text-[#061224]"
+                    }`}
+                  >
+                    Add one
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={bulkOpen}
+                    onClick={() => {
+                      setBulkVisited(true);
+                      setBulkOpen(true);
+                    }}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                      bulkOpen
+                        ? "bg-[#061224] text-white shadow-2xs"
+                        : "text-slate-600 hover:text-[#061224]"
+                    }`}
+                  >
+                    Add multiple room numbers
+                  </button>
+                </div>
+              </div>
+            )}
             {/* Single room quick-add form */}
             {(!embedded || !bulkOpen) && <form
               className={`grid gap-3 sm:grid-cols-[1fr_1fr_auto] ${embedded ? "mt-4" : "mt-5 border-t border-slate-100 pt-5"}`}
               onSubmit={(e) => {
                 e.preventDefault();
-                void save({ roomTypeId: room, label, status: "active" });
+                void save({ roomTypeId: effectiveRoom, label, status: "active" });
               }}
             >
-              <label className="space-y-1.5 text-sm font-medium text-[#061224]">
+              <label className="block space-y-1.5 text-sm font-medium text-[#061224]">
                 <span>Room type</span>
                 <select
                   required
                   className={pmsInput}
-                  value={room}
+                  value={effectiveRoom}
                   onChange={(e) => setRoom(e.target.value)}
                 >
                   <option value="">Choose room type</option>
@@ -301,9 +343,10 @@ export function RoomNumbersSection({
                   ))}
                 </select>
               </label>
-              <label className="space-y-1.5 text-sm font-medium text-[#061224]">
+              <label className="block space-y-1.5 text-sm font-medium text-[#061224]">
                 <span>Room number</span>
                 <input
+                  ref={roomNumberInputRef}
                   required
                   maxLength={40}
                   className={pmsInput}
@@ -321,7 +364,7 @@ export function RoomNumbersSection({
                 Add room number
               </button>
             </form>}
-            {embedded && bulkVisited && <div className="mt-4" hidden={!bulkOpen}><BulkRoomNumbers propertyId={propertyId} rooms={activeRooms} open onOpenChange={setBulkOpen} hideTrigger inline initialRoomTypeId={room} /></div>}
+            {embedded && bulkVisited && <div className="mt-4" hidden={!bulkOpen}><BulkRoomNumbers propertyId={propertyId} rooms={activeRooms} open onOpenChange={setBulkOpen} hideTrigger inline initialRoomTypeId={effectiveRoom} /></div>}
           </section>
 
           {/* Grouped Room-Type Cards */}
@@ -423,12 +466,22 @@ export function RoomNumbersSection({
                           remaining > 0 &&
                           Array.from({ length: Math.min(remaining, 4) }).map(
                             (_, idx) => (
-                              <div
+                              <button
                                 key={`slot-${idx}`}
-                                className="flex items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/40 px-3.5 py-2.5 text-xs font-medium text-slate-400"
+                                type="button"
+                                onClick={() => {
+                                  setRoom(roomType.id);
+                                  roomNumberInputRef.current?.focus();
+                                  roomNumberInputRef.current?.scrollIntoView({
+                                    behavior: "smooth",
+                                    block: "center",
+                                  });
+                                }}
+                                className="flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-200 bg-slate-50/40 px-3.5 py-2.5 text-xs font-medium text-slate-400 hover:border-[#c89b3c] hover:bg-amber-50/30 hover:text-[#061224] transition-colors cursor-pointer"
                               >
-                                Open slot
-                              </div>
+                                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Open slot</span>
+                              </button>
                             ),
                           )}
                       </div>
@@ -458,17 +511,17 @@ export function RoomNumbersSection({
               </section>
             )}
 
-            {allUnits.length === 0 && !embedded && (
+            {allRooms.length === 0 && !embedded && (
               <div className={`${pmsCard} text-center`}>
                 <BedDouble
                   className="mx-auto h-8 w-8 text-slate-300"
                   aria-hidden="true"
                 />
                 <p className="mt-2 text-sm font-semibold text-[#061224]">
-                  No physical room numbers registered yet.
+                  No room types configured yet.
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Add individual room numbers above or bulk-generate a range.
+                  Add a room type first before registering physical room numbers.
                 </p>
               </div>
             )}

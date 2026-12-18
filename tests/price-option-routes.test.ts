@@ -32,12 +32,10 @@ beforeEach(() => {
   fixture.records.set("cancellationPolicies/policy", { propertyId: "hotel", status: "active" });
   fixture.records.set("ratePlans/saved", { ...base, code: "LEGACY", propertyId: "hotel", status: "active", stayRules: { minimumNights: 2 }, bookingMode: "overnight", pricingModel: "nightly", taxBasisPoints: 1234, gstClassification: { categoryId: "old", priceTreatment: "included" } });
 });
-it.each(["not_submitted", "pending", "rejected", "changes_requested"])("blocks new prices for %s while permitting existing price edits", async approvalStatus => {
+it.each(["not_submitted", "pending", "rejected", "changes_requested"])("allows price creation and edits for %s", async approvalStatus => {
   fixture.records.set("properties/hotel", { bookingModes: ["overnight", "hourly"], approvalStatus });
   const created = await POST(request(base), context);
-  expect(created.status).toBe(422);
-  expect((await created.json()).error).toContain("after Helpkey approves");
-  expect(fixture.writes).not.toHaveBeenCalled();
+  expect(created.status).toBe(201);
   const edited = await PATCH(request({ basePricePaise: 80000 }), context);
   expect(edited.status).toBe(200);
 });

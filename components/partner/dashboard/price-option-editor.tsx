@@ -52,7 +52,7 @@ function GuestPaymentSummary({ policy, state }: { policy: Policy | null; state: 
     <section aria-label="Guest payment options" className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
       <div className="flex items-center gap-3 border-b border-slate-100 pb-3">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#eadfc6] bg-[#f8f3e7] text-[#8b6927]"><CreditCard className="h-4.5 w-4.5" aria-hidden="true" /></span>
-        <div><h3 className="text-[15px] font-bold tracking-[-0.015em] text-[#061224]">Guest payments</h3><p className="mt-0.5 text-xs font-medium text-slate-500">Payment options for this hotel</p></div>
+        <div><h3 className="text-[15px] font-bold tracking-[-0.015em] text-[#061224]">Guest payments</h3><p className="mt-0.5 text-xs font-medium text-slate-500">Managed by Helpkey admin</p></div>
       </div>
       {state === "loading" ? <p role="status" className="pt-4 text-xs text-slate-500">Loading payment options…</p> : state === "error" ? <p role="status" className="pt-4 text-xs text-slate-500">Payment options are unavailable.</p> : (
         <>
@@ -82,7 +82,6 @@ export function PriceOptionEditor({
   selectedRate: rate,
   selection,
   hourlyEnabled,
-  canAddPrices,
   onPricingReload,
   selectRate,
   saving,
@@ -94,7 +93,6 @@ export function PriceOptionEditor({
 }: {
   selection: string;
   hourlyEnabled: boolean;
-  canAddPrices: boolean;
   onPricingReload: () => void;
   propertyId: string;
   roomTypeId: string;
@@ -483,18 +481,18 @@ export function PriceOptionEditor({
                 ) : (
                   <div className="flex flex-col gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-3.5">
                     <p className="text-xs text-slate-500 leading-relaxed">
-                      {!canAddPrices ? "You can add room prices after Helpkey approves your hotel." : isHourlyCard
+                      {isHourlyCard
                         ? "Offer 2h, 4h, or 6h daytime stays to capture transit and day-use guests."
                         : "Set a base nightly rate, stay limits, and cancellation policy."}
                     </p>
-                    {canAddPrices && <button
+                    <button
                       type="button"
                       className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-xl bg-[#061224] px-4 text-xs font-bold text-white shadow-xs hover:bg-[#0c1f3b] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c89b3c] transition-all cursor-pointer"
                       onClick={() => switchOption(`new-${mode}`)}
                     >
                       <Plus className="h-3.5 w-3.5 text-[#c89b3c]" />
                       Set up {mode} stays
-                    </button>}
+                    </button>
                   </div>
                 )}
               </section>

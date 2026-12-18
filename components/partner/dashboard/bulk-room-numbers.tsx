@@ -10,7 +10,6 @@ import type {
 } from "@/lib/partner/reservations/bulk-unit-domain";
 import { Drawer } from "./drawer";
 import {
-  pmsButton,
   pmsInput,
   pmsPrimaryButton,
   StatusPill,
@@ -111,42 +110,43 @@ export function BulkRoomNumbers({
               void submit(false);
             }}
           >
-            <fieldset disabled={busy} className="space-y-4">
-              {inline && <p className="text-xs leading-relaxed text-slate-500">Add up to 100 numbers for one room type. Preview the list and check for existing numbers before saving.</p>}
-              <label className="block space-y-1.5 text-sm font-medium text-[#061224]">
-                <span>Room type for multiple numbers</span>
-                <select
-                  required
-                  className={pmsInput}
-                  value={roomTypeId}
-                  onChange={(e) => edit(() => setRoomTypeId(e.target.value))}
-                >
-                  <option value="">Choose room type</option>
-                  {rooms.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name} · capacity {r.inventory}
-                    </option>
-                  ))}
-                </select>
-              </label>
+            <fieldset disabled={busy} className="space-y-3.5">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block space-y-1.5 text-xs font-semibold text-slate-600">
+                  <span>Room type for multiple numbers</span>
+                  <select
+                    required
+                    className={pmsInput}
+                    value={roomTypeId}
+                    onChange={(e) => edit(() => setRoomTypeId(e.target.value))}
+                  >
+                    <option value="">Choose room type</option>
+                    {rooms.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name} · capacity {r.inventory}
+                      </option>
+                    ))}
+                  </select>
+                </label>
 
-              <label className="block space-y-1.5 text-sm font-medium text-[#061224]">
-                <span>Entry method</span>
-                <select
-                  className={pmsInput}
-                  value={mode}
-                  onChange={(e) =>
-                    edit(() => setMode(e.target.value as "range" | "list"))
-                  }
-                >
-                  <option value="range">Number range</option>
-                  <option value="list">Paste a list</option>
-                </select>
-              </label>
+                <label className="block space-y-1.5 text-xs font-semibold text-slate-600">
+                  <span>Entry method</span>
+                  <select
+                    className={pmsInput}
+                    value={mode}
+                    onChange={(e) =>
+                      edit(() => setMode(e.target.value as "range" | "list"))
+                    }
+                  >
+                    <option value="range">Number range</option>
+                    <option value="list">Paste a list</option>
+                  </select>
+                </label>
+              </div>
 
               {mode === "range" ? (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="space-y-1.5 text-sm font-medium text-[#061224]">
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="block space-y-1.5 text-xs font-semibold text-slate-600">
                     <span>First number</span>
                     <input
                       required
@@ -159,7 +159,7 @@ export function BulkRoomNumbers({
                       onChange={(e) => edit(() => setStart(e.target.value))}
                     />
                   </label>
-                  <label className="space-y-1.5 text-sm font-medium text-[#061224]">
+                  <label className="block space-y-1.5 text-xs font-semibold text-slate-600">
                     <span>Last number</span>
                     <input
                       required
@@ -174,11 +174,11 @@ export function BulkRoomNumbers({
                   </label>
                 </div>
               ) : (
-                <label className="block space-y-1.5 text-sm font-medium text-[#061224]">
+                <label className="block space-y-1.5 text-xs font-semibold text-slate-600">
                   <span>Room numbers (commas or one per line)</span>
                   <textarea
                     required
-                    rows={5}
+                    rows={4}
                     maxLength={5000}
                     className={pmsInput}
                     placeholder={"A101, A102\nB201"}
@@ -188,7 +188,7 @@ export function BulkRoomNumbers({
                 </label>
               )}
 
-              <button className={`${pmsButton} w-full`} type="submit">
+              <button className={`${pmsPrimaryButton} w-full`} type="submit">
                 {busy
                   ? "Working…"
                   : preview

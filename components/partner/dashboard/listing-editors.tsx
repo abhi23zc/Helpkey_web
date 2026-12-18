@@ -1306,9 +1306,9 @@ export { PhotosEditor } from "./photos-editor";
 /* ---------- Safety (KYC) ---------- */
 
 const KYC_DOCS = [
-  { value: "pan", label: "PAN card", required: false },
-  { value: "government_id_front", label: "Government ID front", required: false },
-  { value: "government_id_back", label: "Government ID back", required: false },
+  { value: "pan", label: "PAN card", required: true },
+  { value: "government_id_front", label: "Government ID front", required: true },
+  { value: "government_id_back", label: "Government ID back", required: true },
   { value: "gst", label: "GST document", required: false },
 ] as const;
 
@@ -1347,12 +1347,19 @@ export function SafetyEditor({ propertyId, listing, onSaved, mutations, onBusyCh
           <div key={doc.value} className="rounded-2xl border border-slate-200 p-3">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-xs font-bold text-[#061224]">{doc.label}</p>
+                <p className="text-xs font-bold text-[#061224]">
+                  {doc.label}{" "}
+                  {doc.value === "gst" && (
+                    <span className="font-medium text-slate-400">(optional)</span>
+                  )}
+                </p>
                 {doc.required ? (
                   <p className="text-[11px] font-medium text-slate-500">Required</p>
                 ) : null}
                 {existing ? (
                   <p className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-emerald-700"><CheckCircle2 className="h-3 w-3" /> Uploaded ({existing.status || "pending"})</p>
+                ) : doc.value === "gst" ? (
+                  <p className="mt-1 text-[11px] font-medium text-slate-400">Optional — upload if GST registered</p>
                 ) : (
                   <p className="mt-1 text-[11px] font-semibold text-amber-600">Not uploaded</p>
                 )}

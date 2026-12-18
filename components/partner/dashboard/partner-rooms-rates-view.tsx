@@ -67,8 +67,14 @@ function roomImage(
   const photos = media.filter(
     (asset) => asset.kind === "property_image" && Boolean(urlOf(asset)),
   );
+  const bedroomMatch = photos.find(
+    (asset) =>
+      asset.category === "room" &&
+      (room.mediaIds.includes(asset.id) || asset.roomTypeId === room.id),
+  );
   const candidateIds = [
     ...(room.coverMediaId ? [room.coverMediaId] : []),
+    ...(bedroomMatch ? [bedroomMatch.id] : []),
     ...room.mediaIds,
   ];
   for (const id of candidateIds) {
@@ -146,7 +152,6 @@ function RoomEditor({
   propertyId,
   timezone,
   propertyHourlyEnabled,
-  canAddPrices,
   onPricingReload,
   room,
   initialTab,
@@ -168,7 +173,6 @@ function RoomEditor({
   propertyId: string;
   timezone: string;
   propertyHourlyEnabled: boolean;
-  canAddPrices: boolean;
   onPricingReload: () => void;
   room: ListingRoomType;
   initialTab: EditorTab;
@@ -1231,7 +1235,6 @@ function RoomEditor({
             propertyId={propertyId}
             selection={selectedRateId}
             hourlyEnabled={propertyHourlyEnabled && (room.bookingModes?.includes("hourly") ?? false)}
-            canAddPrices={canAddPrices}
             onPricingReload={onPricingReload}
             roomTypeId={room.id}
             policies={policies}
@@ -1298,10 +1301,11 @@ function NumberField({
 
 export function PartnerRoomsRatesView({
   propertyId,
-  propertyName = "The Balmoral Hotel",
+  tabsBar,
 }: {
   propertyId?: string;
   propertyName?: string;
+  tabsBar?: React.ReactNode;
 }) {
   const [editorDirty, setEditorDirty] = useState(false);
   useEffect(() => {
@@ -1333,13 +1337,22 @@ export function PartnerRoomsRatesView({
     const roomCandidateIds = new Set<string>();
     for (const room of data.roomTypes) {
       if (room.coverMediaId) roomCandidateIds.add(room.coverMediaId);
-      else if (room.mediaIds[0]) roomCandidateIds.add(room.mediaIds[0]);
       else {
-        const roomAsset = data.media.find(
+        const bedroomAsset = data.media.find(
           (asset) =>
-            asset.kind === "property_image" && asset.roomTypeId === room.id,
+            asset.kind === "property_image" &&
+            asset.category === "room" &&
+            (room.mediaIds.includes(asset.id) || asset.roomTypeId === room.id),
         );
-        if (roomAsset) roomCandidateIds.add(roomAsset.id);
+        if (bedroomAsset) roomCandidateIds.add(bedroomAsset.id);
+        else if (room.mediaIds[0]) roomCandidateIds.add(room.mediaIds[0]);
+        else {
+          const roomAsset = data.media.find(
+            (asset) =>
+              asset.kind === "property_image" && asset.roomTypeId === room.id,
+          );
+          if (roomAsset) roomCandidateIds.add(roomAsset.id);
+        }
       }
     }
     const missing = data.media
@@ -1510,7 +1523,7 @@ export function PartnerRoomsRatesView({
   );
 
   return (
-    <div className="space-y-6 text-[#061224] pb-16">
+    <div className="space-y-5 text-[#061224] pb-14">
       {backgroundRefreshing && (
         <div
           className="fixed inset-x-0 top-0 z-[60] h-0.5 overflow-hidden bg-[#c89b3c]/15"
@@ -1521,18 +1534,10 @@ export function PartnerRoomsRatesView({
         </div>
       )}
 
-      {/* Sub-header / Actions */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-lg sm:text-xl font-bold tracking-[-0.015em] text-[#061224]">
-            Room configurations & rate plans
-          </h2>
-          <p className="text-xs sm:text-[13px] text-slate-500 mt-0.5 leading-relaxed font-medium">
-            Manage your physical room types, pricing models, and guest-facing details
-            for {property?.name ?? propertyName}.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
+      {/* Unified Tabs & Actions Row */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {tabsBar}
+        <div className="ml-auto flex flex-wrap items-center gap-2.5">
           {/* Integrated Hourly Stays Switch Chip */}
           <label
             title="Toggle flexible hourly stays (3h, 6h, 12h) for this property"
@@ -1637,7 +1642,6 @@ export function PartnerRoomsRatesView({
           icon={<CheckCircle2 className="h-[18px] w-[18px]" />}
           label="Configured capacity"
           value={`${totalRooms} ${totalRooms === 1 ? "Room" : "Rooms"}`}
-          valueClass="text-emerald-700"
           hint="Total capacity, not current availability"
         />
         <MetricCard
@@ -2074,7 +2078,6 @@ export function PartnerRoomsRatesView({
             propertyId={propertyId}
             timezone={property?.timezone ?? "Asia/Kolkata"}
             propertyHourlyEnabled={property?.bookingModes?.includes("hourly") ?? false}
-            canAddPrices={property?.approvalStatus === "approved"}
             onPricingReload={listing.reload}
             room={selected.room}
             initialTab={editorTab}
@@ -2113,7 +2116,6 @@ export function PartnerRoomsRatesView({
           propertyId={propertyId}
           timezone={property?.timezone ?? "Asia/Kolkata"}
           propertyHourlyEnabled={property?.bookingModes?.includes("hourly") ?? false}
-          canAddPrices={property?.approvalStatus === "approved"}
           onPricingReload={listing.reload}
           room={selected?.room ?? newRoom}
           initialTab="details"

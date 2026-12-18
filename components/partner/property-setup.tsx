@@ -3975,13 +3975,25 @@ function PhotoStep({
         )}
         <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
           {photos.length ? (
-            photos.map((asset) => (
-              <article
-                key={asset.id}
-                className={`group flex flex-col justify-between overflow-hidden rounded-xl border bg-white shadow-xs transition hover:shadow-md ${listing.property.coverMediaId === asset.id ? "border-emerald-600 ring-2 ring-emerald-100" : "border-slate-200/90 hover:border-slate-300"}`}
-              >
-                <div>
-                  <div className="relative aspect-[4/3] bg-slate-100 overflow-hidden">
+            photos.map((asset) => {
+              const isCover = listing.property.coverMediaId === asset.id;
+              const isSavingCover = coverPendingId === asset.id;
+              return (
+                <article
+                  key={asset.id}
+                  className={`group flex flex-col justify-between overflow-hidden rounded-xl border shadow-xs transition hover:shadow-md ${
+                    isCover
+                      ? "border-emerald-500 bg-emerald-50/40 ring-2 ring-emerald-500/25"
+                      : "border-slate-200/90 bg-white hover:border-emerald-400"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    disabled={coverPendingId !== null || isCover}
+                    aria-label={isCover ? "Main photo selected" : "Choose as main photo"}
+                    onClick={() => void setCover(asset.id)}
+                    className="relative block aspect-[4/3] w-full cursor-pointer overflow-hidden bg-slate-100 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:cursor-default"
+                  >
                     {asset.imageUrl || previewUrls[asset.id] ? (
                       // Private signed R2 URLs cannot be safely configured as static Next image hosts.
                       // eslint-disable-next-line @next/next/no-img-element
@@ -3999,8 +4011,9 @@ function PhotoStep({
                       </div>
                     )}
                     <div className="absolute left-2 top-2 flex flex-wrap items-center gap-1.5">
-                      {listing.property.coverMediaId === asset.id && (
-                        <span className="rounded-md bg-[#c89b3c] px-2 py-0.5 text-[10px] font-bold text-[#071633] shadow-sm">
+                      {isCover && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-sm">
+                          <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                           Main photo
                         </span>
                       )}
@@ -4020,29 +4033,30 @@ function PhotoStep({
                             : "Pending"}
                       </span>
                     </div>
-                  </div>
+                  </button>
 
-                  {/* Actions Bar right underneath the image without covering it */}
-                  <div className="flex items-center gap-2 border-b border-slate-100 bg-slate-50/70 p-2">
-                    {listing.property.coverMediaId === asset.id ? (
-                      <span className="flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-50 px-2 text-xs font-bold text-emerald-800">
-                        <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Main photo selected
+                  <div
+                    className={`flex items-center justify-between gap-2 border-t px-3 py-2 ${
+                      isCover
+                        ? "border-emerald-200 bg-emerald-50/70"
+                        : "border-slate-100 bg-slate-50/70"
+                    }`}
+                  >
+                    {isCover ? (
+                      <span className="flex items-center gap-1.5 text-xs font-bold text-emerald-700">
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        Main photo selected
                       </span>
                     ) : (
-                      <button
-                        type="button"
-                        disabled={coverPendingId !== null}
-                        onClick={() => void setCover(asset.id)}
-                        className="min-h-10 flex-1 rounded-lg border border-slate-300 bg-white px-2 text-xs font-bold text-[#092442] transition hover:border-[#092442] hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#092442] disabled:opacity-50"
-                      >
-                        {coverPendingId === asset.id ? "Saving…" : "Choose as main photo"}
-                      </button>
+                      <span className="text-xs font-medium text-slate-500 transition-colors group-hover:text-emerald-700">
+                        {isSavingCover ? "Saving…" : "Click photo to set main"}
+                      </span>
                     )}
                     <button
                       type="button"
                       disabled={removingId !== null}
                       onClick={() => void removeSaved(asset.id)}
-                      className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#092442] disabled:opacity-50"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#092442] disabled:opacity-50"
                       aria-label="Remove photo"
                       title="Delete photo"
                     >
@@ -4053,10 +4067,9 @@ function PhotoStep({
                       )}
                     </button>
                   </div>
-                </div>
-
-              </article>
-            ))
+                </article>
+              );
+            })
           ) : (
             <div className="col-span-full rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-8 text-center">
               <Upload className="mx-auto h-8 w-8 text-slate-300" />
@@ -4214,6 +4227,11 @@ function KycStep({
                 <div className="min-w-0">
                   <p className="font-semibold text-slate-900">
                     {item.label}{" "}
+                    {item.value === "gst" && (
+                      <span className="font-normal text-slate-400">
+                        (optional)
+                      </span>
+                    )}
                     {item.required && (
                       <span className="text-amber-700" aria-label="required">
                         *

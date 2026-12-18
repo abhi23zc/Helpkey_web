@@ -179,13 +179,12 @@ test("new room setup continues in the full editor", async ({ page }) => {
   await expect(dialog.getByLabel("Choose room photos")).toBeVisible();
 });
 
-test("unapproved hotels can edit existing prices but cannot add another", async ({ page }) => {
+test("unapproved hotels can add and edit prices", async ({ page }) => {
   await fixture(page, false, "pending");
   await page.goto("/partner/rooms?propertyId=hotel-one&section=types");
   await page.getByRole("button", { name: "Manage prices", exact: true }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByText("You can add room prices after Helpkey approves your hotel.")).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Set up hourly stays" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Set up hourly stays" })).toBeVisible();
   await dialog.getByRole("button", { name: "Edit", exact: true }).click();
   await expect(dialog.getByLabel("Price per room, per night (₹)")).toBeVisible();
 });

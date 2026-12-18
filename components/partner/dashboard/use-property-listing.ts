@@ -183,10 +183,14 @@ function buildChecklist(data: ListingResponse): ChecklistItem[] {
   const roomsComplete = sellableRooms.size > 0;
   const policiesComplete = property.cancellationPolicyIds.length > 0;
 
+  const safetyDocsComplete = (
+    ["pan", "government_id_front", "government_id_back"] as const
+  ).every((kind) => documentKinds.has(kind));
+
   return [
     {
       id: "photos",
-      label: "Photos",
+      label: "Photos and videos",
       complete: photoCheck.complete,
       hint: photoCheck.complete ? "Cover, exterior and room photos ready." : photoCheck.missing.join("; "),
     },
@@ -225,8 +229,10 @@ function buildChecklist(data: ListingResponse): ChecklistItem[] {
     {
       id: "safetyDocs",
       label: "Safety Docs",
-      complete: true,
-      hint: documentKinds.size ? "Documents uploaded." : "Upload verification documents if available.",
+      complete: safetyDocsComplete,
+      hint: safetyDocsComplete
+        ? "Verification documents uploaded."
+        : "Upload PAN card and Government ID (front & back).",
     },
   ];
 }
